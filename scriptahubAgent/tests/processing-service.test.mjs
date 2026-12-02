@@ -755,3 +755,110 @@ test('a new image without the receipt or a checkout edited during capture is ref
   assert.match(check.reason.message,/predates mounted skill sources/);assert.equal(check.reason.status,503);
   assert.equal(f.service.store.db.prepare('SELECT COUNT(*) AS count FROM task_processing_jobs').get().count,0);
 });
+
+// The default moderation renderer, end to end through the private IPC; only the sandbox child is replaced. The real
+// sandboxCommand still builds the plan, so a missing or invalid runtime view fails here as it does in production.
+async function moderation(t,script) {
+  const f=await fixture(t,'process.exit(0)'),{sandboxCommand}=await import('../processing-sandbox.mjs');
+  const {prepareReviewUnits}=await import('../content-moderation.mjs'),seen=[];
+  f.service.launch=(input,options)=>{
+    sandboxCommand(input,options);
+    const runtimeId=path.basename(input.view.snapshot).slice(3);
+    seen.push({input,options,pinned:f.service.pins.has(runtimeId)});
+    return {command:process.execPath,args:['-e',script,input.jobDirectory,input.args.at(-1).split('/tasks/'+input.taskId+'/')[1]]};
+  };
+  await f.service.listen();
+  const review=(name,bytes='<p>Book</p>')=>prepareReviewUnits({taskId:'task',stage:'artifact',dataDir:f.source.dataDir},[{path:name,bytes:Buffer.from(bytes)}]);
+  return {...f,review,seen};
+}
+const RENDERED="const fs=require('fs'),out=process.argv[1]+'/'+process.argv[2];fs.mkdirSync(out,{recursive:true});fs.writeFileSync(out+'/page.png','image');fs.writeFileSync(out+'/units.json',JSON.stringify([{image:'page.png',text:'Readable page'}]));";
+const until=async check=>{for(let i=0;i<200;i++){if(await check())return;await new Promise(resolve=>setTimeout(resolve,20));}throw new Error('Condition not reached');};
+
+test('moderation renders HTML, PDF and images on the pinned supervisor runtime view',async t=>{
+  const f=await moderation(t,RENDERED);
+  for(const name of ['sources/book.html','download.pdf','cover.png']) {
+    const {units}=await f.review(name);
+    assert.deepEqual(units.map(unit=>[unit.file,unit.text,unit.image.toString()]),[[name,'Readable page','image']]);
+  }
+  assert.equal(f.seen.length,3);
+  for(const {input,options,pinned} of f.seen) {
+    assert.equal(pinned,true);assert.equal(path.dirname(input.view.snapshot),f.options.snapshotRoot);
+    assert.deepEqual(options,{imageRoot:f.options.runtimeRoot});assert.equal(input.skill,'book-pdf');assert.equal(input.args[0],'moderation-render');
+    await assert.rejects(fs.access(input.jobDirectory),{code:'ENOENT'},'the review workspace is removed');
+  }
+  assert.equal(f.service.pins.size,0);
+});
+
+test('a task artifact review reaches the supervisor renderer through moderateTask',async t=>{
+  const f=await moderation(t,RENDERED),tasks=f.service.tasks,bytes=Buffer.from('<p>Book</p>'),file='sources/book.html';
+  tasks.saveModeration('execution','submission');
+  const artifact={executionId:'execution',stage:'artifact'};
+  const {artifactId}=await tasks.moderateTask(owner,{...artifact,action:'prepare',file,files:[{path:file,sha256:hash(bytes),size:bytes.length}]});
+  await tasks.moderateTask(owner,{...artifact,artifactId,action:'upload',file,offset:0,data:bytes.toString('base64')});
+  const unit=await tasks.moderateTask(owner,{...artifact,artifactId,action:'next'});
+  assert.deepEqual([unit.status,unit.file,unit.text],['review',file,'Readable page']);assert.equal(f.seen.length,1);
+  assert.equal((await tasks.moderateTask(owner,{...artifact,artifactId,action:'record',position:unit.position,digest:unit.digest,verdict:'passed'})).status,'passed');
+});
+
+test('a moderation render that exceeds its time limit is killed, and a cancelled request never starts one',async t=>{
+  const f=await moderation(t,'setInterval(()=>{},1000)'),{invokeSupervisor}=await import('../processing-ipc.mjs');f.service.renderMs=100;
+  await assert.rejects(f.review('book.html'),{status:503,code:'MODERATION_UNAVAILABLE'});
+  assert.equal(f.service.pins.size,0);assert.equal(f.service.renders.size,0);
+  await assert.rejects(invokeSupervisor(f.source.dataDir,{tool:'scriptahub_moderation_render',input:{}},{signal:AbortSignal.abort()}),{name:'AbortError'});
+  assert.equal(f.seen.length,1);
+});
+
+test('moderation separates unreviewable material from an unavailable renderer',async t=>{
+  const unreviewable=await moderation(t,'process.exit(42)');
+  assert.equal((await unreviewable.review('book.html')).finding.category,'unreviewable');
+  const broken=await moderation(t,'process.exit(1)'),unavailable={status:503,code:'MODERATION_UNAVAILABLE',message:'Content moderation is temporarily unavailable.'};
+  await assert.rejects(broken.review('book.html'),unavailable);assert.equal(broken.service.pins.size,0);
+  await broken.source.writeReceipt('{}');
+  await assert.rejects(broken.review('book.html'),unavailable,'a refused runtime capture never reaches the robot as an internal error');
+  assert.equal(broken.seen.length,1);
+  await broken.service.drain();
+  await assert.rejects(broken.review('book.html'),unavailable);
+  assert.equal((await broken.review('notes.md','Plain text')).units.length,1,'text needs no renderer');
+});
+
+test('a moderation render keeps its snapshot across a checkout edit and ends when its caller disconnects',async t=>{
+  const f=await moderation(t,"require('fs').writeFileSync(process.argv[1]+'/pid',String(process.pid));setInterval(()=>{},1000)");
+  const {processingSocketPath}=await import('../processing-ipc.mjs'),{connect}=await import('node:net');
+  const directory=await fs.mkdtemp(path.join(os.tmpdir(),'scripta-moderation-'));t.after(()=>fs.rm(directory,{recursive:true,force:true}));
+  const socket=connect(processingSocketPath(f.source.dataDir));socket.on('error',()=>{});
+  socket.once('connect',()=>socket.write(JSON.stringify({tool:'scriptahub_moderation_render',input:{directory,taskId:'task',filename:'inputs/book.html',output:'moderation-output/0'}})+'\n'));
+  let pid;await until(async()=>(pid=Number(await fs.readFile(path.join(directory,'pid'),'utf8').catch(()=>''))));
+  const old=path.basename(f.seen[0].input.view.snapshot);
+  await f.source.write('skills/AGENTS.md','edited\n');
+  const next=await f.service.runtime();assert.notEqual('rt-'+next.runtimeId,old);
+  assert.deepEqual(await f.source.snapshots(),[old,'rt-'+next.runtimeId].sort(),'the running render keeps its snapshot');
+  socket.destroy();
+  await until(()=>f.service.pins.size===0);
+  assert.throws(()=>process.kill(pid,0),{code:'ESRCH'});
+});
+
+test('drain stops moderation renders before it closes, and a draining supervisor starts none',async t=>{
+  const f=await moderation(t,"require('fs').writeFileSync(process.argv[1]+'/pid',String(process.pid));setInterval(()=>{},1000)");
+  const directory=await fs.mkdtemp(path.join(os.tmpdir(),'scripta-moderation-'));t.after(()=>fs.rm(directory,{recursive:true,force:true}));
+  const input={directory,taskId:'task',filename:'inputs/book.html',output:'moderation-output/0'};
+  const render=assert.rejects(f.service.renderModeration(input),{status:503});
+  let pid;await until(async()=>(pid=Number(await fs.readFile(path.join(directory,'pid'),'utf8').catch(()=>''))));
+  await f.service.drain();await render;
+  assert.throws(()=>process.kill(pid,0),{code:'ESRCH'});assert.equal(f.service.pins.size,0);
+  await assert.rejects(f.service.renderModeration(input),{status:503});assert.equal(f.seen.length,1);
+});
+
+test('the moderation render operation accepts only a private review workspace and is not an MCP tool',async t=>{
+  const f=await moderation(t,RENDERED),{executionTools}=await import('../task-execution.mjs');
+  assert.equal(executionTools.has('scriptahub_moderation_render'),false);
+  const directory=await fs.mkdtemp(path.join(os.tmpdir(),'scripta-moderation-')),link=directory+'-link',other=await fs.mkdtemp(path.join(os.tmpdir(),'other-'));
+  await fs.symlink(directory,link);t.after(()=>Promise.all([directory,link,other].map(name=>fs.rm(name,{recursive:true,force:true}))));
+  const input={directory,taskId:'task',filename:'inputs/book.html',output:'moderation-output/0'};
+  for(const change of [{directory:f.source.dataDir},{directory:other},{directory:link},{directory:directory+'/missing'},{directory:'relative/scripta-moderation-x'},
+    {filename:'../book.html'},{filename:'/etc/passwd'},{output:'moderation-output/../x'},{taskId:'../task'},{extra:true}]) {
+    await assert.rejects(f.service.dispatch('scriptahub_moderation_render',undefined,{...input,...change}),{status:400},JSON.stringify(change));
+  }
+  await fs.chmod(directory,0o755);
+  await assert.rejects(f.service.dispatch('scriptahub_moderation_render',undefined,input),{status:400});
+  assert.equal(f.seen.length,0);assert.equal(f.service.pins.size,0);
+});

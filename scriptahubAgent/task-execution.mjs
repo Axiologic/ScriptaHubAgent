@@ -331,7 +331,7 @@ export class TaskExecution {
       if (unit) return {status:'review',...unit};
       const files = preview ? moderationArtifact(db,executionId,action,artifact)
         : await this.moderationFiles(executor,row,stage,publication);
-      const prepared = await this.prepareModeration({taskId:row.task_id,stage},files);
+      const prepared = await this.prepareModeration({taskId:row.task_id,stage,dataDir:this.dataDir},files);
       const current = this.execution(executor,executionId);
       if (current.state !== 'running' || current.finished_at) return this.status(executor,{executionId});
       if (this.moderationPassed(executionId,stage,packageDigest)) return {status:'passed'};

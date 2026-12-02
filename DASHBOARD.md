@@ -183,4 +183,4 @@ The batch selectors confirm that their child workflow is runnable before reservi
 
 ### Content moderation
 
-The assigned RoboTeam model reviews the submission and the frozen publication package. The ScriptaHub service prepares the review units, renders documents and artwork in its networkless sandbox, and binds each unit to the execution and package digest. The robot uses its existing model selection, including its existing visual capability. If it cannot inspect a required image, the task is blocked with that reason. See the [moderation policy](skills/scriptahub-tasks/SKILL.md#content-moderation).
+The assigned RoboTeam model reviews the submission and the frozen publication package. The ScriptaHub service prepares the review units, renders documents and artwork in its networkless sandbox on the processing supervisor's runtime view, and binds each unit to the execution and package digest. The robot uses its existing model selection, including its existing visual capability. If it cannot inspect a required image, the task is blocked with that reason. See the [moderation policy](skills/scriptahub-tasks/SKILL.md#content-moderation).

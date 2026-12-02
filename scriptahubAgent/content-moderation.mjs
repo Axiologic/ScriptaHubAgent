@@ -2,9 +2,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
-import {execFile} from 'node:child_process';
-import {promisify} from 'node:util';
-import {sandboxCommand} from './processing-sandbox.mjs';
+import {invokeSupervisor} from './processing-ipc.mjs';
 
 export const policyVersion = 4;
 export function portableVisualKey(filename, sha256) {
@@ -12,7 +10,6 @@ export function portableVisualKey(filename, sha256) {
   if (['.pdf','.jpg','.png','.webp'].includes(extension)) return extension + ':' + sha256;
   return null;
 }
-const execute = promisify(execFile);
 export const categories = new Set(['sexual_exploitation','sexually_explicit','child_endangerment',
   'graphic_violence','violent_extremism','hate_or_harassment','self_harm','dangerous_activity',
   'privacy_or_abuse','harmful_advice','extreme_presentation','unreviewable']);
@@ -21,20 +18,19 @@ export const blockedMessage = category => category === 'unreviewable'
   : 'The book request contains material outside the ScriptaHub content policy (' + category.replaceAll('_',' ') + ').';
 const unavailable = () => Object.assign(Error('Content moderation is temporarily unavailable.'),{status:503,code:'MODERATION_UNAVAILABLE'});
 
-// Untrusted documents are prepared in the existing, networkless processing sandbox.
-async function render(directory, taskId, filename, output,signal) {
-  const virtualCwd = '/workspace/moderation', prefix = virtualCwd + '/tasks/' + taskId + '/';
-  const command = sandboxCommand({virtualCwd,taskId,jobDirectory:directory,skill:'book-pdf',
-    args:['moderation-render',prefix+filename,'--output',prefix+output],input:''});
-  try { await execute(command.command,command.args,{timeout:180000,maxBuffer:65536,signal}); }
-  catch (error) {
-    if (error.code === 42) return false;
-    throw unavailable();
-  }
-  return true;
+// Untrusted documents are prepared in the existing, networkless processing sandbox. The supervisor runs it: it owns the
+// runtime view, and a capture in this per-call process would prune the snapshots its jobs are using.
+async function render(dataDir, directory, taskId, filename, output, signal) {
+  let response;
+  try {
+    response = await invokeSupervisor(dataDir,{tool:'scriptahub_moderation_render',
+      input:{directory,taskId,filename,output}},{signal});
+  } catch { throw unavailable(); }
+  if (typeof response.rendered !== 'boolean') throw unavailable();
+  return response.rendered;
 }
 
-export async function prepareReviewUnits(context, files, {prepare=render}={}) {
+export async function prepareReviewUnits(context, files, {prepare=render.bind(null,context.dataDir)}={}) {
   const units = [];
   const signal = AbortSignal.timeout(540000);
   const directory = await fs.mkdtemp(path.join(os.tmpdir(),'scripta-moderation-'));

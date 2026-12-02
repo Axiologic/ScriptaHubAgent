@@ -125,8 +125,8 @@ export class ProcessingService {
     const rootStat=fs.lstatSync(this.root);if(!rootStat.isDirectory()||rootStat.isSymbolicLink())fail('Invalid processing storage',503);
     this.rootIdentity={dev:rootStat.dev,ino:rootStat.ino};
     this.store=new DashboardStore(dataDir); this.tasks=new TaskExecution(this.store,dataDir); this.jobs=new ProcessingStore(this.tasks);
-    this.children=new Map(); this.logMetadata=new Map(); this.draining=false; this.receipt=null;
-    this.available=freeBytes;this.durationMs=2*60*60*1000;
+    this.children=new Map(); this.renders=new Map(); this.logMetadata=new Map(); this.draining=false; this.receipt=null;
+    this.available=freeBytes;this.durationMs=2*60*60*1000;this.renderMs=180000;
     this.owner=processIdentity(process.pid);
     this.store.db.exec('CREATE TABLE IF NOT EXISTS processing_supervisor (id INTEGER PRIMARY KEY CHECK(id=1), pid INTEGER NOT NULL, identity TEXT NOT NULL)');
     try {this.store.transaction(()=>{
@@ -587,7 +587,44 @@ export class ProcessingService {
     if(length){const fd=fs.openSync(filename,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW);try{if(fs.readSync(fd,bytes,0,length,input.offset)!==length)fail('Result unavailable',503);}finally{fs.closeSync(fd);}}
     return {data:bytes.toString('base64'),encoding:'base64',size:entry.size,sha256:entry.sha256,offset:input.offset,nextOffset:input.offset+length,eof:input.offset+length===entry.size};
   }
-  async dispatch(tool,executor,input) {
+  // Renders one untrusted file of a private review workspace (content-moderation.mjs). Only service processes reach this
+  // operation: it is not an MCP tool. It resolves after the sandbox has exited.
+  async renderModeration(input,signal) {
+    required(input,['directory','taskId','filename','output']);
+    const {directory,taskId,filename,output}=input;
+    const relative=value=>typeof value==='string'&&!!value&&!value.includes('\0')&&!value.startsWith('/')
+      &&path.posix.normalize(value)===value&&!value.split('/').includes('..');
+    let workspace;try {if(path.isAbsolute(directory))workspace=fs.lstatSync(directory);} catch {}
+    if(!workspace?.isDirectory()||!path.basename(directory).startsWith('scripta-moderation-')||workspace.uid!==(process.getuid?.()??0)
+      ||(workspace.mode&0o777)!==0o700||!relative(filename)||!relative(output))fail('Invalid moderation render request');
+    if(this.draining)fail('Processing supervisor is draining',503);
+    const runtime=await this.runtime();
+    if(this.draining)fail('Processing supervisor is draining',503);
+    if(signal?.aborted)fail('Moderation render was cancelled',503);
+    const virtualCwd='/workspace/moderation',prefix=virtualCwd+'/tasks/'+taskId+'/';
+    // Nothing awaits between the capture and this pin, so no other capture can prune the snapshot first.
+    this.pin(runtime.runtimeId);
+    let result;
+    try {
+      const plan=this.launchPlan({virtualCwd,taskId,jobDirectory:directory,skill:'book-pdf',args:['moderation-render',prefix+filename,'--output',prefix+output],input:''},runtime.view);
+      const child=spawn(plan.command,plan.args,{detached:true,stdio:'ignore',env:{PATH:'/usr/local/bin:/usr/bin:/bin'}});
+      const kill=()=>{try {process.kill(-child.pid,'SIGKILL');} catch {}};
+      const done=new Promise(resolve=>{child.once('error',()=>resolve({code:null}));child.once('close',(code,childSignal)=>resolve({code,childSignal}));});
+      this.renders.set(child,{kill,done});
+      const timer=setTimeout(kill,this.renderMs);signal?.addEventListener('abort',kill,{once:true});
+      try {result=await done;}
+      finally {clearTimeout(timer);signal?.removeEventListener('abort',kill);this.renders.delete(child);}
+    } finally {this.unpin(runtime.runtimeId);}
+    if(result.code===0)return {rendered:true};
+    if(result.code===42)return {rendered:false};
+    fail(`Moderation render failed (${result.childSignal||(result.code===null?'not started':'exit '+result.code)})`,503);
+  }
+  async dispatch(tool,executor,input,signal) {
+    if(tool==='scriptahub_moderation_render') {
+      // Callers see one generic message; the cause stays in the service log.
+      try {return await this.renderModeration(input,signal);}
+      catch(error) {console.error('Content moderation renderer:',error.status?error.message:'unexpected error');throw error;}
+    }
     if(tool==='scriptahub_skills_preflight'){required(input,[]);return this.preflight();}
     if(tool==='scriptahub_skill_job_prepare')return this.prepare(executor,input);
     if(tool==='scriptahub_skill_job_upload')return this.upload(executor,input);
@@ -619,8 +656,12 @@ export class ProcessingService {
       fs.unlinkSync(socket);
     } catch(error) {if(error.code!=='ENOENT')throw error;}
     this.connections=new Set();
-    this.server=net.createServer(connection=>{this.connections.add(connection);connection.once('close',()=>this.connections.delete(connection));connection.setTimeout(610000,()=>connection.destroy());let buffer='';connection.on('data',bytes=>{buffer+=bytes.toString('utf8');if(Buffer.byteLength(buffer)>131072){connection.destroy();return;}const end=buffer.indexOf('\n');if(end<0)return;connection.pause();
-      Promise.resolve().then(()=>{let request;try{request=JSON.parse(buffer.slice(0,end));}catch{fail('Invalid processing request');}const {tool,executor,input}=request;return this.dispatch(tool,executor,input);}).then(value=>connection.end(JSON.stringify(value)),error=>connection.end(JSON.stringify({error:error.status?error.message:'Processing operation failed',status:error.status||503,code:error.status===404?'not_found':error.status===409?'conflict':error.status===400?'invalid':error.status===410?'gone':'unavailable',...(error.admissionRejected===true?{admissionRejected:true}:{})})));
+    this.server=net.createServer(connection=>{this.connections.add(connection);connection.once('close',()=>this.connections.delete(connection));connection.on('error',()=>{});connection.setTimeout(610000,()=>connection.destroy());let buffer='';connection.on('data',bytes=>{buffer+=bytes.toString('utf8');if(Buffer.byteLength(buffer)>131072){connection.destroy();return;}const end=buffer.indexOf('\n');if(end<0)return;connection.pause();
+      Promise.resolve().then(()=>{let request;try{request=JSON.parse(buffer.slice(0,end));}catch{fail('Invalid processing request');}const {tool,executor,input}=request;
+      // A paused socket never reports that its peer left. Renders have no job to cancel, so they watch the connection.
+      if(tool!=='scriptahub_moderation_render')return this.dispatch(tool,executor,input);
+      const gone=new AbortController();connection.once('close',()=>gone.abort());connection.removeAllListeners('data');connection.resume();
+      return this.dispatch(tool,executor,input,gone.signal);}).then(value=>connection.end(JSON.stringify(value)),error=>connection.end(JSON.stringify({error:error.status?error.message:'Processing operation failed',status:error.status||503,code:error.status===404?'not_found':error.status===409?'conflict':error.status===400?'invalid':error.status===410?'gone':'unavailable',...(error.admissionRejected===true?{admissionRejected:true}:{})})));
     });});
     let bound;
     try {
@@ -650,7 +691,9 @@ export class ProcessingService {
     if(this.preflightChild) {try{process.kill(-this.preflightChild.pid,'SIGKILL');}catch{} try{await this.preflightPromise;}catch{}}
     for(const connection of this.connections || [])connection.destroy();
     for(const record of this.children.values())this.stop(record,'Supervisor draining');
+    for(const render of this.renders.values())render.kill();
     await Promise.all([...this.children.values()].map(record=>new Promise(resolve=>record.child.once('close',resolve))));
+    await Promise.all([...this.renders.values()].map(render=>render.done));
     await new Promise(resolve=>this.server?.close(resolve) ?? resolve());
     this.store.db.prepare('DELETE FROM processing_supervisor WHERE id=1 AND pid=? AND identity=?').run(process.pid,this.owner);this.store.close();this.closedStore=true;
   }
