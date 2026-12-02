@@ -56,6 +56,14 @@ test('batch startup is outside traversal loops for both book and edit workflows'
   }
 });
 
+test('each add-books selector lists its response fields once, with the handoff first',async()=>{
+  const graph=await flow('add-books');
+  for(const id of ['select-task','select-next-task']) {
+    const fields=[...graph.tasks.find(task=>task.id===id).prompt.matchAll(/^# (\w+)$/gm)].map(match=>match[1]);
+    assert.deepEqual(fields,['nextNodePrompt','nextEdgeId','afterWorkflowsEdgeId','workflow','prompt'],id);
+  }
+});
+
 test('a normal edit reaches publication only after package preparation and validation',async()=>{
   const parent=await flow('edit-book'),child=await flow('edit-edition');
   assert.match(parent.tasks.find(task=>task.id==='select-task').prompt,/workflow=edit-edition/);
