@@ -34,7 +34,7 @@ export async function jobInputScope(root, {skill,args,taskDirectory,virtualCwd,s
     return name;
   };
   const {values,positionals:[input]} = parseArgs({args:args.slice(1),allowPositionals:true,
-    options:{...Object.fromEntries(['batch','batch-sha256','replace-sha256','language','minutes','wpm','count','synonyms','job-dir','output','html','to','from'].map(name=>[name,{type:'string'}])),'shared-editorial':{type:'boolean'},'max-duration':{type:'boolean'},overwrite:{type:'boolean'},help:{type:'boolean',short:'h'}}});
+    options:{...Object.fromEntries(['batch','batch-sha256','replace-sha256','language','minutes','wpm','count','synonyms','job-dir','output','cover','html','to','from'].map(name=>[name,{type:'string'}])),'shared-editorial':{type:'boolean'},'max-duration':{type:'boolean'},overwrite:{type:'boolean'},help:{type:'boolean',short:'h'}}});
   const option = flag => values[flag.slice(2)];
   const addFile = value => { const name=relative(value); files.add(name); return name; };
   const prepare = ['prepare','analyze'].includes(args[0]);
@@ -42,6 +42,7 @@ export async function jobInputScope(root, {skill,args,taskDirectory,virtualCwd,s
   if (skill === 'book-pdf') {
     addFile(input);
     addFile(option('--output'));
+    if (values.cover) addFile(values.cover);
   } else if (jobCommand) {
     const jobPath = prepare ? option('--job-dir') : input;
     if (!jobPath) throw Error('Remote editorial preparation requires --job-dir to isolate parallel jobs');

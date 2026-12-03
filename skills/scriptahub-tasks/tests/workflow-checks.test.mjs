@@ -422,6 +422,7 @@ test('final edit approval requires every affected reader and binds the exact inv
   const digest = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
   const editions = [], audits = [], files = [], readers = {};
   const bookDirectory = 'books/current/' + context.bookId;
+  const coverBytes = '<svg xmlns="http://www.w3.org/2000/svg"/>';
   try {
     await fs.mkdir(directory + '/run-state', {recursive: true});
     await fs.mkdir('package/' + bookDirectory,{recursive:true});
@@ -429,7 +430,7 @@ test('final edit approval requires every affected reader and binds the exact inv
     await fs.writeFile('bin/git', `#!${process.execPath}\nprocess.stdout.write('${commit}\\trefs/heads/main\\n');\n`, {mode: 0o700});
     process.env.PATH = path.join(root, 'bin') + path.delimiter + previousPath;
     const requests = [{language: 'en'}, {language: 'ro'}];
-    await save(directory + '/run-state/claimed.json', {task: {...context, type: 'scriptahub.edit', requests}});
+    await save(directory + '/run-state/claimed.json', {task: {...context, type: 'scriptahub.edit', requests, editionCover:{mode:'generate'}}});
     await saveDestination(directory,1,commit);
     for (const {language} of requests) {
       const file = bookDirectory + '/' + language + '.html', candidateHtml = 'package/' + file, baselineHtml = language + '-original.html', changesPath = language + '-changes.json';
@@ -443,9 +444,16 @@ test('final edit approval requires every affected reader and binds the exact inv
         candidate:{file:path.join(root, candidateHtml), sha256:digest(candidate)},
         baseline:{file:path.join(root, baselineHtml), sha256:baselineSha256},
         inputs:[{file:path.join(root, changesPath), sha256:changesSha256}]});
-      readers[language] = {fullContent: file};
+      const pdf = bookDirectory + '/editions/edition-2/' + language + '/book.pdf';
+      const pdfBytes = '%PDF-1.7\n' + language;
+      const pdfExport = language + '-pdf-export.json';
+      await fs.mkdir(path.dirname('package/' + pdf),{recursive:true});
+      await fs.writeFile('package/' + pdf,pdfBytes);
+      await save(pdfExport,{status:'exported',sourceSha256:digest(candidate),sha256:digest(pdfBytes),size:Buffer.byteLength(pdfBytes),coverSha256:digest(coverBytes)});
+      readers[language] = {fullContent: file,pdf};
       files.push({path:file, size:Buffer.byteLength(candidate), sha256:digest(candidate)});
-      editions.push({language, baselineHtml, baselineSha256, candidateHtml, changesPath, changesSha256});
+      files.push({path:pdf, size:Buffer.byteLength(pdfBytes), sha256:digest(pdfBytes)});
+      editions.push({language, baselineHtml, baselineSha256, candidateHtml, changesPath, changesSha256,pdfExport});
       audits.push({language, report});
     }
     const stage = async (file, content) => {
@@ -454,7 +462,10 @@ test('final edit approval requires every affected reader and binds the exact inv
     };
     const input = {...context, directory, packageRoot:'package', inventory:'inventory.json', editionPlan:'edition-plan.json',
       catalogue:'https://github.com/example/books/blob/main/collection.json', branch:'main', finalize:true};
-    const book = {id:context.bookId, editions:readers, keywordIds:[], keywords:emptyKeywords};
+    const cover = bookDirectory+'/cover.svg';
+    await stage(cover,coverBytes);
+    const artwork = Object.fromEntries(Object.keys(readers).map(language=>[language,cover]));
+    const book = {id:context.bookId, editions:readers, coverUrl:artwork, thumbnailUrl:artwork, keywordIds:[], keywords:emptyKeywords};
     const writeCollection = async () => {
       const collection = JSON.stringify(combineCollections([book]));
       await stage('collection.json',collection);
@@ -476,12 +487,18 @@ test('final edit approval requires every affected reader and binds the exact inv
     await verifyPackage({...input,finalize:false});
     await assert.rejects(verifyPackage({...input, audits:audits.slice(0, 1)}), /cover every required edition/);
     await save('edition-plan.json', {editions:editions.slice(0, 1)});
-    await assert.rejects(verifyPackage({...input, audits:audits.slice(0, 1)}), /omits a language/);
+    await assert.rejects(verifyPackage({...input, audits:audits.slice(0, 1)}), /Plan must cover|plan must cover/);
     await save('edition-plan.json', {editions});
+    const receipt = JSON.parse(await fs.readFile(editions[0].pdfExport));
+    await save(editions[0].pdfExport,{...receipt,sourceSha256:'0'.repeat(64)});
+    await assert.rejects(verifyPackage({...input,audits}),/PDF export evidence does not match/);
+    await save(editions[0].pdfExport,{...receipt,coverSha256:'0'.repeat(64)});
+    await assert.rejects(verifyPackage({...input,audits}),/PDF export evidence does not match/);
+    await save(editions[0].pdfExport,receipt);
     const approved = await verifyPackage({...input, audits});
     assert.equal(approved.audit.scope, 'edition_layout_regression');
     const verified = JSON.parse(await fs.readFile(approved.approval.inventory));
-    assert.deepEqual(verified.files.map(entry => entry.path), [bookDirectory+'/en.html',bookDirectory+'/ro.html','collection.json',
+    assert.deepEqual(verified.files.map(entry => entry.path), [bookDirectory+'/en.html',readers.en.pdf,bookDirectory+'/ro.html',readers.ro.pdf,cover,'collection.json',
       bookDirectory+'/manifest.json',bookDirectory+'/editions.json']);
     const validation = JSON.parse(await fs.readFile(approved.approval.validation));
     assert.deepEqual(validation.reports.map(report => report.language), ['en', 'ro']);

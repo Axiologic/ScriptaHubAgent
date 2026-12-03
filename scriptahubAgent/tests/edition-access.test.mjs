@@ -42,6 +42,9 @@ for (const manageApprovals of [false,true]) test(`edition requests require owner
   const result=store.submitEdition(contributor,'bk-first',crypto.randomUUID(),5);
   assert.ok(result.taskId);
   if(manageApprovals){assert.equal(store.cycles.read(result.id).owner,contributor.id);assert.equal(store.cycles.read(result.id).cost,5);}
+  assert.throws(()=>store.submitEdition(admin,'bk-second',crypto.randomUUID(),5),{status:409});
+  store.submit({id:crypto.randomUUID(),owner:owner.id,createdAt:new Date().toISOString(),files:[],
+    metadata:{kind:'edit',bookId:'bk-second',values:{feedback:'Replace the inaccurate caption'}}});
   const adminEdition=store.submitEdition(admin,'bk-second',crypto.randomUUID(),5);
   assert.ok(adminEdition.taskId);
   if(manageApprovals){assert.equal(store.cycles.read(adminEdition.id).owner,admin.id);assert.equal(store.cycles.read(adminEdition.id).cost,5);}

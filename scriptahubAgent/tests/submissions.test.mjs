@@ -60,6 +60,55 @@ test('authenticated PDF intake persists one pending task', async t => {
   assert.equal((await fetch(endpoint, { method: 'POST', body: forged, headers: { 'x-test-user': 'user:alice' } })).status, 400);
 });
 
+test('a revision proposal saves its instructions and attachment before any edition task is created', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'scripta-revision-proposal-'));
+  const user = {id:'user:alice', email:'alice@example.test', installationAdministratorId:'user:alice'};
+  const server = createSiteServer(root, {dataDir:root, verifyUser:async()=>user});
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(async()=>{await new Promise(resolve=>server.close(resolve));await fs.rm(root,{recursive:true,force:true});});
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const store = server.getDashboardStore();
+  const bookId = 'bk-existing';
+  store.remember(user, [{id:bookId,title:'Existing book'}]);
+  function propose(feedback, cover, coverSettings = {}) {
+    const body = new FormData();
+    body.set('metadata', JSON.stringify({submissionId:crypto.randomUUID(),kind:'edit',bookId,
+      agreementVersion:'2026-09-10',agreementAccepted:true,language:'ro',
+      values:{feedback,...(cover && {coverMode:'upload'}),...coverSettings}}));
+    if (cover) body.append('coverImage',cover);
+    else if (!coverSettings.coverMode) body.append('documents',new File(['%PDF-1.7\nReference'], 'references.pdf'));
+    return fetch(base+'/api/submissions',{method:'POST',body});
+  }
+  assert.equal((await propose('  ')).status,400);
+  const response = await propose('Update the historical sources in chapter two.');
+  assert.equal(response.status,202);
+  const contribution = await response.json();
+  assert.equal(contribution.bookId,bookId);
+  assert.equal(contribution.task,null);
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jXioAAAAASUVORK5CYII=','base64');
+  const artwork = await propose('',new File([png],'replacement.png'));
+  assert.equal(artwork.status,202);
+  assert.equal((await artwork.json()).task,null);
+  const edition = store.submitEdition(user,bookId,crypto.randomUUID());
+  const [snapshot] = store.editionRequests(edition.taskId);
+  assert.equal(snapshot.id,contribution.submissionId);
+  assert.equal(JSON.parse(snapshot.payload).metadata.values.feedback,'Update the historical sources in chapter two.');
+  assert.equal(JSON.parse(snapshot.payload).files[0].originalName,'references.pdf');
+  const service = new TaskExecution(store,root);
+  const executor = 'agent:test/revision';
+  const {task} = service.claim(executor,{runId:'edition-cover',taskType:'edit'});
+  assert.equal(task.editionCover.originalName,'replacement.png');
+  assert.equal(task.editionCover.index,1);
+  const image = await service.document(executor,{executionId:task.executionId,index:task.editionCover.index});
+  assert.deepEqual(Buffer.from(image.data,'base64'),png);
+  service.finish(executor,{executionId:task.executionId,state:'failed',error:'End fixture run'});
+  const generated = await propose('',null,{coverMode:'generate',coverDescription:'A coastal village',coverStyle:'Literary',coverPalette:'Soft pastels',coverComposition:'Large title'});
+  assert.equal(generated.status,202);
+  store.submitEdition(user,bookId,crypto.randomUUID());
+  const next = service.claim(executor,{runId:'edition-cover-generated',taskType:'edit'}).task;
+  assert.deepEqual(next.editionCover,{mode:'generate',description:'A coastal village',style:'Literary',palette:'Soft pastels',composition:'Large title'});
+});
+
 test('a description without attachments reaches the Add book executor with its instructions', async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'scripta-proposal-'));
   const server = createSiteServer(root, { dataDir: root, verifyUser: async () => ({ id: 'user:alice', email: 'alice@example.test' }) }).listen(0, '127.0.0.1');

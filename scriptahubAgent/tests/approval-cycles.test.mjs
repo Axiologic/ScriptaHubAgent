@@ -167,6 +167,7 @@ test('a paid edition waits for debit, survives a lost confirmation and blocks re
 
 test('an automatically cancelled paid edition refunds once, queues notification and blocks retry until restoration', async t => {
   const {store,executorApi}=await fixture(t);
+  store.submit(record('edit',admin,{feedback:'Fix the caption'},'bk-source'));
   const request=store.submitEdition(admin,'bk-source',crypto.randomUUID(),8);
   const operations=new Set(),notices=[];
   let balance=10,refundUnavailable=true,mailUnavailable=true;
@@ -416,30 +417,16 @@ test('a restored unpaid edition cannot lock a public book or race another userâ€
   assert.equal(store.cycles.read(first.id).phase,'retryable');
 });
 
-test('a standalone edition request stays out of corrections and preserves its instructions on retry',async t=>{
-  const fixtureStore=await fixture(t);
-  let {store,executorApi}=fixtureStore;
-  const first=store.submitEdition(admin,'bk-source',crypto.randomUUID(),8);
-  const send=async()=>({providerMessageId:'mail'});
-  await advanceCycles(store,{apply:async()=>({insufficient:true,missing:8}),send});
-  store.db.prepare("UPDATE changes SET kind='edit' WHERE id=(SELECT change_id FROM tasks WHERE id=?)").run(first.taskId);
-  ({store,executorApi}=fixtureStore.open());
-  assert.equal(store.overview(admin).editions[0].pendingCount,0);
-  assert.equal(store.overview(admin).changes.length,0);
-
+test('new editions require approved changes before creating a task or funding cycle',async t=>{
+  const {store}=await fixture(t);
+  const submissionId=crypto.randomUUID();
+  assert.throws(()=>store.submitEdition(admin,'bk-source',submissionId,8),{status:409});
   const correction=store.submit(record('edit',author,{feedback:'Fix the caption'},'bk-source'));
+  assert.throws(()=>store.submitEdition(admin,'bk-source',submissionId,8),{status:409});
+  assert.equal(store.cycles.read(submissionId),undefined);
+  assert.equal(store.db.prepare("SELECT count(*) AS count FROM tasks WHERE kind='edit'").get().count,0);
   store.decide(admin,correction.submissionId,'accept');
-  const retry=store.transaction(()=>store.cycles.retry(admin,first.id,1));
-  await advanceCycles(store,{apply:async()=>({}),send});
-  const {task}=executorApi.claim(executor,{runId:'retry-standalone-edition',taskType:'edit'});
-  assert.equal(task.taskId,retry.taskId);
-  assert.equal(task.requests.length,1);
-  assert.equal(task.requests[0].kind,'edit');
-  assert.match(task.requests[0].values.feedback,/prepare a complete new edition/);
-  executorApi.finish(executor,{executionId:task.executionId,state:'failed',error:'Test failure'});
-  await advanceCycles(store,{apply:async()=>({}),send});
-  await advanceCycles(store,{apply:async()=>({}),send});
-  const next=store.submitEdition(admin,'bk-source',crypto.randomUUID(),8);
+  const next=store.submitEdition(admin,'bk-source',submissionId,8);
   assert.deepEqual(store.editionRequests(next.taskId).map(item=>item.id),[correction.submissionId]);
 });
 

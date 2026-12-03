@@ -5,7 +5,6 @@ import vm from 'node:vm';
 import { webcrypto } from 'node:crypto';
 import { uploadLimits, submissionBodyLimit, validateDocuments, validateCoverImage, coverImageBytes, newSubmissionId } from '../site/assets/submission-policy.js';
 import { annotations } from '../annotations.mjs';
-import { standaloneReaderUrl } from '../site/assets/suggest.js';
 import { dashboardLanguages, dashboardMessages, dashboardText } from '../site/assets/dashboard-copy.js';
 
 test('upload contract accepts its advertised boundaries and rejects excess before upload', () => {
@@ -162,19 +161,16 @@ test('submit is disabled until all required fields and consent are valid', async
   button.dataset.submissionComplete='true';form.updateContributionState();assert.equal(button.disabled,true);
 });
 
-test('an English edition can be annotated from the Romanian interface without weakening language validation',async()=>{
-  const fixture=await bridgeFixture({language:'ro'});fixture.respond({ok:true,status:202,value:{submissionId:'received'}});
-  const values={baseRevision:'0',annotations:JSON.stringify([{id:'one',quote:'Text',start:0,end:4,kind:'Editorial structure',feedback:'Improve this',edition:'edition-en',language:'en'}])};
-  await fixture.bridge.submitContribution({returnUrl:'https://deployment.example/prefix/feedback/?lang=ro',language:'en',lines:['Book ID: bk-test'],values,agreementAccepted:true},[],{},{dataset:{}});
+test('one revision submits instructions, an English annotation and an attachment from the Romanian interface',async()=>{
+  const fixture=await bridgeFixture({language:'ro'});fixture.respond({ok:true,status:202,value:{submissionId:'received',bookId:'bk-test'}});
+  const values={feedback:'Rewrite the introduction',sources:'See attached notes',baseRevision:'0',annotations:JSON.stringify([{id:'one',quote:'Text',start:0,end:4,kind:'Editorial structure',feedback:'Improve this',edition:'edition-en',language:'en'}])};
+  const file = new File(['%PDF-1.7'], 'notes.pdf');
+  const receipt = await fixture.bridge.submitContribution({returnUrl:'https://deployment.example/prefix/feedback/?lang=ro',kind:'edit',language:'en',lines:['Book ID: bk-test'],values,agreementAccepted:true},[file],{},{dataset:{}});
   const metadata=JSON.parse(fixture.requests[0].get('metadata'));
+  assert.equal(receipt.bookId,'bk-test');
+  assert.equal(fixture.requests.length,1);
+  assert.deepEqual(metadata.values,values);
+  assert.deepEqual(fixture.requests[0].getAll('documents').map(file=>file.name),['notes.pdf']);
   assert.equal(metadata.language,'en');assert.doesNotThrow(()=>annotations(metadata));
   assert.throws(()=>annotations({...metadata,language:'ro'}),/Invalid annotation edition/);
-});
-test('standalone return from Suggest retains deployment prefix and book context but restores normal reader controls',()=>{
-  const embedded=new URL('https://deployment.example/prefix/reader/index.html?id=book%3Aedition%3Aen&language=en&lang=ro&view=suggest&back=..%2Fbook.html#chapter');
-  const standalone=standaloneReaderUrl(embedded);
-  assert.equal(standalone.searchParams.has('view'),false);assert.equal(embedded.searchParams.get('view'),'suggest');
-  assert.equal(standalone.origin,embedded.origin);assert.equal(standalone.pathname,embedded.pathname);
-  for(const key of ['id','language','lang','back'])assert.equal(standalone.searchParams.get(key),embedded.searchParams.get(key));
-  assert.equal(standalone.hash,'#chapter');
 });

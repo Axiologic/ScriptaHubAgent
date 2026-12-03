@@ -150,12 +150,16 @@ test('HTTP dashboard connects existing forms to owner and collaborator workflows
   assert.equal((await request('charlie', '/api/dashboard/book-context?bookId='+bookId)).status,404);
   const context=await request('alice','/api/dashboard/book-context?bookId='+bookId);
   assert.equal(context.value.owner,true);assert.equal(context.value.revision,0);
+  assert.equal(context.value.canManageBook,true);
   const editorContext = await request('editor','/api/dashboard/book-context?bookId='+bookId);
   assert.equal(editorContext.status,200);
   assert.equal(editorContext.value.owner,false);
   assert.equal(editorContext.value.canManageBook,true);
   await request('bob', '/api/session');
   assert.equal((await request('editor', '/api/dashboard/access', { bookId, email: user('bob').email })).status, 200);
+  const collaboratorContext = await request('bob','/api/dashboard/book-context?bookId='+bookId);
+  assert.equal(collaboratorContext.status,200);
+  assert.equal(collaboratorContext.value.canManageBook,false);
   const proposal = await submit('bob', 'edit', bookId); assert.equal(proposal.value.task, null);
   const owner = await request('alice', '/api/dashboard'); assert.equal(owner.value.changes.length, 2);
   assert.equal((await request('charlie', '/api/dashboard')).value.books.length, 0);
@@ -216,6 +220,47 @@ test('annotations are reviewed individually, owner edits auto-accept, and typed 
   const own=service.claim('agent:test/robot',{runId:'next-edit',taskType:'edit'}).task;assert.equal(own.annotations.length,3);assert.equal(own.requests.length,2);
   store.db.prepare('UPDATE books SET revision=revision+1 WHERE id=?').run('bk-annotated');
   const stale=make(author,0);assert.throws(()=>store.submit(stale),/book has changed/);
+});
+
+test('a mixed proposal sends the approved general changes and passage corrections independently', async t => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'scripta-mixed-revision-'));
+  const store = new DashboardStore(directory);
+  t.after(async () => { store.close(); await fs.rm(directory, {recursive:true, force:true}); });
+  const owner = user('system'), author = user('writer');
+  store.remember(owner, [{id:'bk-mixed', title:'Mixed revisions'}]);
+  store.remember(author);
+  const propose = (feedback, file) => {
+    const submission = record(author, 'bk-mixed');
+    submission.metadata.language = 'en';
+    submission.metadata.values = {feedback, sources:'See notes', baseRevision:'0', annotations:JSON.stringify([
+      {id:'passage', quote:'Text', start:0, end:4, kind:'Other', feedback:'Clarify this', edition:'edition-en', language:'en'},
+    ])};
+    submission.files = [{originalName:file, sha256:'a'.repeat(64)}];
+    store.submit(submission);
+    return submission.id;
+  };
+  const general = propose('Expand the conclusion', 'accepted.pdf');
+  const passage = propose('Remove the conclusion', 'rejected.pdf');
+  const both = propose('Improve the introduction', 'both.pdf');
+  assert.equal(store.decide(owner, general, 'accept', '', {passage:'reject'}).state, 'accepted');
+  assert.equal(store.decide(owner, passage, 'reject', '', {passage:'accept'}).state, 'accepted');
+  assert.equal(store.decide(owner, both, 'accept', '', {passage:'accept'}).state, 'accepted');
+  assert.equal(store.decide(owner, passage, 'reject', '', {passage:'accept'}).state, 'accepted');
+  assert.throws(() => store.decide(owner, passage, 'accept', '', {passage:'accept'}), /already been decided/);
+  store.submitEdition(owner, 'bk-mixed', crypto.randomUUID());
+  const {TaskExecution} = await import('../task-execution.mjs');
+  const service = new TaskExecution(store, directory);
+  const {task} = service.claim('agent:test/robot', {runId:'mixed-edition', taskType:'edit'});
+  const requests = new Map(task.requests.map(request => [request.id, request]));
+  assert.equal(requests.get(general).values.feedback, 'Expand the conclusion');
+  assert.deepEqual(requests.get(general).annotations, []);
+  assert.deepEqual(requests.get(passage).values, {});
+  assert.deepEqual(requests.get(passage).files, []);
+  assert.equal(requests.get(passage).annotations[0].id, 'passage');
+  assert.equal(requests.get(both).values.feedback, 'Improve the introduction');
+  assert.equal(requests.get(both).annotations[0].id, 'passage');
+  assert.deepEqual(task.files.map(file => file.originalName), ['accepted.pdf','both.pdf']);
+  await assert.rejects(service.documentBytes('agent:test/robot', task.executionId, 2), /Document not found/);
 });
 
 test('change requests expose processing status while technical tasks require the admin role', async t => {

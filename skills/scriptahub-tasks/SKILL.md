@@ -49,7 +49,7 @@ Use `task.values` for the brief and editorial requirements and `task.files` for 
 | book-proposal | Generate the complete book as semantic HTML from description and instructions. |
 | fork | Start from the verified pinned source HTML, produce a distinct HTML book and retain task.source for attribution. |
 | manuscript | Preserve original uploads. Normalize uploaded DOC/DOCX through doc2pdf, or retain an uploaded PDF unchanged; use the verified manuscript PDF reference for pdf2html conversion. |
-| edit | Apply the snapshotted approved requests/general revision instructions to immutable baseline HTML. Preserve book identity, attribution and edition history. |
+| edit | Apply the approved general instructions (`request.values`), passage corrections (`request.annotations`) and supporting documents (`request.files`) from each snapshotted request to immutable baseline HTML. Process both kinds of edits when present. Preserve book identity, attribution and edition history. |
 
 Book proposals publish semantic HTML and a PDF exported from the staged full reader for each included language. Use supplied manuscript PDFs as source references. Keep private briefs, downloaded fork sources, adapters and diagnostics outside the public package.
 

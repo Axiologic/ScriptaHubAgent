@@ -155,7 +155,12 @@ test('Romanian-only books render and route through available languages and forma
     assert.match(html, /data-download-pdf[^>]+ro\/book.pdf/);
     assert.doesNotMatch(html, /undefined/);
     assert.match(html, /aria-disabled="true"/, 'missing summary is disabled');
+    assert.match(html, /data-book-contributors data-manage-book-collaborators hidden>/);
   }
+  const withCredits = {...book, contributions:[{number:1, entries:[{name:'Ana'}]}]};
+  assert.match(renderBookPage(withCredits, 'ro'), /data-book-contributors href="[^"]*contributors\/index.html\?[^"]*">Colaboratori</);
+  const emptyCreditList = {...book, contributions:[{number:1, entries:[]}]};
+  assert.match(renderBookPage(emptyCreditList, 'ro'), /data-book-contributors data-manage-book-collaborators hidden>Colaboratori</);
   const context = vm.createContext({ URL, URLSearchParams });
   vm.runInContext(await fs.readFile(new URL('../site/assets/reading.js', import.meta.url), 'utf8'), context);
   const reading = context.ScriptaReading;

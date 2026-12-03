@@ -504,6 +504,26 @@ test('the audio models are handed to the setup programs as prepared directories,
 // --exact also governs permissions and directories, not only file names.
 const modes = async (f, change) => { await prepare(f, 'linux-arm64', { fetch: server(f).fetch }); await verify(f, 'linux-arm64', { exact: true }); await change(); };
 
+async function checkFixtureMode(t, file, mode, check) {
+  await fs.chmod(file, mode);
+  const actual = (await fs.lstat(file)).mode & 0o7777;
+  const missing = mode ^ actual;
+  // macOS can report chmod success while discarding special bits.
+  if (process.platform === 'darwin' && missing && (missing & ~0o7000) === 0 && (actual | mode) === mode) {
+    const lstat = fs.lstat;
+    const mock = t.mock.method(fs, 'lstat', async (entry, ...options) => {
+      const stat = await lstat(entry, ...options);
+      if (entry === file) stat.mode |= missing;
+      return stat;
+    });
+    try { await check(); }
+    finally { mock.mock.restore(); }
+    return;
+  }
+  assert.equal(actual, mode, 'fixture permission bits must match');
+  await check();
+}
+
 test('--exact refuses group- or world-writable entries and setuid, setgid and sticky bits', async t => {
   const model = f => path.join(f.runtime, NATIVE, 'models/layout.onnx');
   const cases = [
@@ -517,8 +537,8 @@ test('--exact refuses group- or world-writable entries and setuid, setgid and st
   ];
   for (const [label, mode, target] of cases) {
     const f = await fixture(t);
-    await modes(f, async () => { await fs.chmod(target(f), mode); });
-    await assert.rejects(verify(f, 'linux-arm64', { exact: true }), /^Error: Asset mode refused: /, label);
+    await modes(f, () => checkFixtureMode(t, target(f), mode,
+      () => assert.rejects(verify(f, 'linux-arm64', { exact: true }), /^Error: Asset mode refused: /, label)));
     await verify(f, 'linux-arm64');
   }
   // Read-only and executable-for-all entries are ordinary, and the default check never looks at modes.
@@ -546,8 +566,11 @@ test('--exact applies the same permission and directory rules to an AMD64 native
   await prepare(f, 'linux-x64', { fetch: server(f).fetch });
   await x64Build(f);
   await verify(f, 'linux-x64', { exact: true });
+  const binary = path.join(f.build, 'linux-x64/docling.node');
+  await checkFixtureMode(t, binary, 0o4755,
+    () => assert.rejects(verify(f, 'linux-x64', { exact: true }), /Asset mode refused: native-build\/linux-x64\/docling\.node/));
+  await fs.chmod(binary, 0o644);
   const checks = [
-    ['setuid binary', () => fs.chmod(path.join(f.build, 'linux-x64/docling.node'), 0o4755), /Asset mode refused: native-build\/linux-x64\/docling\.node/, () => fs.chmod(path.join(f.build, 'linux-x64/docling.node'), 0o644)],
     ['writable library directory', () => fs.chmod(path.join(f.build, 'linux-x64/lib'), 0o777), /Asset mode refused: native-build\/linux-x64\/lib/, () => fs.chmod(path.join(f.build, 'linux-x64/lib'), 0o755)],
     ['writable notice', () => fs.chmod(path.join(f.build, 'linux-x64/notices/docling-LICENSE'), 0o666), /Asset mode refused: native-build\/linux-x64\/notices\/docling-LICENSE/, () => fs.chmod(path.join(f.build, 'linux-x64/notices/docling-LICENSE'), 0o644)],
     ['writable build root', () => fs.chmod(f.build, 0o775), /Asset mode refused: native-build\/\./, () => fs.chmod(f.build, 0o755)],

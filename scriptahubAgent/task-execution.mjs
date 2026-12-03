@@ -14,6 +14,7 @@ import { createProcessingTables, requireNoActiveProcessing } from './processing-
 const fail = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
 const identifier = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(value);
 const timestamp = () => new Date().toISOString();
+const editionRequestFiles = payload => payload.generalDecision === 'reject' ? [] : payload.files;
 const taskKinds = new Map([
   ['manuscript', ['manuscript']], ['book-proposal', ['book-proposal']],
   ['add-book', ['manuscript', 'book-proposal', 'fork']], ['edit', ['edit']],
@@ -79,16 +80,23 @@ export class TaskExecution {
       const requests = this.store.editionRequests(row.task_id).map(request => {
         const input=JSON.parse(request.payload);
         return {id:request.id,authorId:request.author,kind:input.metadata.kind,baseRevision:request.base_revision,language:input.metadata.language,
-          values:Object.fromEntries(Object.entries(input.metadata.values).filter(([key])=>!['annotations','annotationDraftKey','baseRevision'].includes(key))),
+          values:input.generalDecision === 'reject' ? {} : Object.fromEntries(Object.entries(input.metadata.values).filter(([key])=>!['annotations','annotationDraftKey','baseRevision'].includes(key))),
           annotations:approvedAnnotations(input),
-          files:input.files.map(file=>({index:fileIndex++,originalName:file.originalName,sha256:file.sha256}))};
+          files:editionRequestFiles(input).map(file=>({index:fileIndex++,originalName:file.originalName,sha256:file.sha256,...(file.role && {role:file.role})}))};
       });
       if (!requests.length) fail('The edition task has no approved request snapshot',409);
       const languages=[...new Set(requests.map(request=>request.language).filter(Boolean))];
+      const files = requests.flatMap(request => request.files);
+      const coverRequest = requests.findLast(request => ['generate','upload'].includes(request.values.coverMode));
+      const editionCover = coverRequest?.values.coverMode === 'upload'
+        ? {mode:'upload', ...coverRequest.files.find(file => file.role === 'cover')}
+        : coverRequest && {mode:'generate', description:coverRequest.values.coverDescription || '',
+          style:coverRequest.values.coverStyle || '', palette:coverRequest.values.coverPalette || '',
+          composition:coverRequest.values.coverComposition || ''};
       return {executionId:row.id,runId:row.run_id,taskId:row.task_id,state:row.state,bookId:book.id,ownerId:book.owner,
         type:'scriptahub.edit',baseRevision:row.base_revision,requests,values:{},language:languages.length===1?languages[0]:undefined,
         annotations:requests.flatMap(request=>request.annotations.map(item=>({...item,changeId:request.id}))),
-        files:requests.flatMap(request=>request.files),result:row.result,error:row.error};
+        ...(editionCover && {editionCover}),files,result:row.result,error:row.error};
     }
     return { executionId: row.id, runId: row.run_id, taskId: row.task_id, state: row.state,
       bookId: book.id, ownerId: book.owner, authorId: change.author, createdAt: change.created_at, type: `scriptahub.${row.kind}`,
@@ -410,7 +418,8 @@ export class TaskExecution {
       : this.store.editionRequests(row.task_id);
     const sources = members.flatMap(change => {
       const payload=JSON.parse(change.payload);
-      return payload.files.map(file=>({change,payload,file}));
+      const files = row.base_revision === null ? payload.files : editionRequestFiles(payload);
+      return files.map(file=>({change,payload,file}));
     });
     const source = sources[index];
     if (!source) fail('Document not found',404);

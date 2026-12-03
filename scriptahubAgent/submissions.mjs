@@ -5,7 +5,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { verifyRouterUser } from './identity.mjs';
 import { sealRecord, verifyRecord } from './record-integrity.mjs';
-import { submissionBodyLimit, validateDocuments, validateCoverImage } from './site/assets/submission-policy.js';
+import { hasRevisionInstructions, submissionBodyLimit, validateDocuments, validateCoverImage } from './site/assets/submission-policy.js';
 
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const KINDS = new Set(['manuscript', 'book-proposal', 'fork', 'edit', 'animation', 'translation', 'librarian-feedback']);
@@ -62,11 +62,17 @@ export async function saveSubmission({ body, contentType, user, dataDir, store, 
   store.validateSubmission(user, meta);
   const uploads = form.getAll('documents');
   validateDocuments(uploads);
+  if (meta.kind === 'edit' && meta.values.coverMode !== undefined && !['generate','upload'].includes(meta.values.coverMode)) {
+    throw new Error('Choose a supported cover option for the edition.');
+  }
+  if (meta.kind === 'edit' && !annotations(meta) && !hasRevisionInstructions(meta.values)) {
+    throw new Error('Describe the proposed changes before submitting.');
+  }
   const covers = form.getAll('coverImage');
   if (covers.length > 1) throw new Error('Choose one cover image.');
   const cover = covers[0];
   if (cover) {
-    if (!['book-proposal', 'manuscript'].includes(meta.kind)) throw new Error('A cover image is only supported for a new book.');
+    if (!['book-proposal', 'manuscript', 'edit'].includes(meta.kind)) throw new Error('This contribution does not support a cover image.');
     validateCoverImage(cover);
     if (meta.values.coverMode !== 'upload') throw new Error('Choose the uploaded image as the book cover.');
   } else if (meta.values.coverMode === 'upload') throw new Error('Choose a cover image before submitting.');

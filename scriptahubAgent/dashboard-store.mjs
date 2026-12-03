@@ -2,6 +2,7 @@ import { submissionCreditCost } from './points-policy.mjs';
 import { ApprovalCycles, createCycleTables } from './approval-cycles.mjs';
 import { prepareTaskSchema } from './task-schema.mjs';
 import { annotations } from './annotations.mjs';
+import { hasRevisionInstructions } from './site/assets/submission-policy.js';
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync, chmodSync } from 'node:fs';
 import path from 'node:path';
@@ -239,8 +240,11 @@ export class DashboardStore {
         if (!annotationDecisions || typeof annotationDecisions !== 'object' || Array.isArray(annotationDecisions)
           || Object.keys(annotationDecisions).length !== items.length
           || items.some(item => !['accept','reject'].includes(annotationDecisions[item.id]))) fail('Decide every annotation before finishing the review');
-        decision = items.some(item => annotationDecisions[item.id] === 'accept') ? 'accept' : 'reject';
-        if (change.state !== 'open' && items.some(item => payload.annotationDecisions?.[item.id] !== annotationDecisions[item.id])) fail('This proposal has already been decided',409);
+        const generalDecision = hasRevisionInstructions(payload.metadata.values) ? decision : undefined;
+        if (change.state !== 'open' && (items.some(item => payload.annotationDecisions?.[item.id] !== annotationDecisions[item.id])
+          || (generalDecision && (payload.generalDecision ?? 'accept') !== generalDecision))) fail('This proposal has already been decided',409);
+        if (generalDecision) payload.generalDecision = generalDecision;
+        decision = generalDecision === 'accept' || items.some(item => annotationDecisions[item.id] === 'accept') ? 'accept' : 'reject';
         payload.annotationDecisions = annotationDecisions;
       }
       const state = decision === 'accept' ? 'accepted' : 'rejected';
@@ -293,13 +297,7 @@ export class DashboardStore {
       (SELECT 1 FROM task_changes tc JOIN tasks t ON t.id=tc.task_id WHERE tc.change_id=c.id AND t.state NOT IN ('failed','cancelled'))
       ORDER BY c.created_at,c.rowid`).all(bookId);
     const changeCount = requests.length;
-    if (!changeCount) {
-      const requestId=crypto.randomUUID(), time=now();
-      this.db.prepare(`INSERT INTO changes(id,book_id,author,kind,state,base_revision,payload,created_at,decided_at,decided_by)
-        VALUES(?,?,?,'edition-request','accepted',?,?,?,?,?)`).run(requestId,book.id,user.id,book.revision,
-          JSON.stringify({metadata:{kind:'edit',bookId:book.id,values:{feedback:standaloneEditionInstructions}},files:[]}),time,time,user.id);
-      requests.push(this.db.prepare('SELECT * FROM changes WHERE id=?').get(requestId));
-    }
+    if (!changeCount) fail('There are no approved changes for a new edition.',409);
     const time=now();
     this.db.prepare("INSERT INTO tasks(id,change_id,kind,base_revision,state,created_at,updated_at) VALUES(?,?,'edit',?,'queued',?,?)")
       .run(taskId,requests[0].id,book.revision,time,time);

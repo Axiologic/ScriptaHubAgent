@@ -10,50 +10,50 @@
     en: {
       createKicker: "Create with the community", createTitle: "Propose a book worth making.",       files: "Source documents", prompt: "Instructions for the book", promptHint: "Audience, purpose, scope, structure, viewpoints to include, quality criteria…", titles: "Proposed titles", titlesHint: "One or several possible titles", propose: "Propose book", createSubject: "ScriptaHub book proposal",
       contractTitle: "Contribution agreement", contractIntro: "Before proposing a book, you agree to these submission terms:", contractItems: ["You own the intellectual-property rights in everything you submit, have permission to submit it, or it is public-domain or compatibly licensed material.", "You give ScriptaHub a worldwide, non-exclusive permission to review, store, edit, translate, combine and adapt the submission to evaluate and create book editions.", "Any part incorporated into a published edition may be released under Creative Commons Attribution 4.0 (CC BY 4.0), which permits sharing and adaptation, including commercially, with attribution.", "You will not submit confidential, unlawfully obtained, privacy-violating or infringing material. You remain responsible for the submission and keep ownership of your original material."], contractAccept: "I have read and accept this contribution agreement.", contractLink: "Read the CC BY 4.0 licence summary",
-      feedbackKicker: "Improve this edition", feedbackTitle: "Suggest a valuable change.", feedbackLead: "Point to a stylistic, editorial, factual or conceptual improvement. Be specific enough that editors can evaluate and incorporate it.", promise: "Suggestions considered valuable by AI-assisted checks and human reviewers can be incorporated into the next edition. Material contributors may be credited in the book; acceptance and credit are editorial decisions, not automatic promises.", kind: "Type of contribution", kinds: ["Editorial structure", "Writing style", "Factual correction", "Argument or viewpoint", "Accessibility", "Other"], feedback: "Your proposed change or feedback", feedbackHint: "Quote or identify the passage when possible, explain the issue and propose a better version.", sources: "Sources or supporting context", sourcesHint: "Links, citations, examples or reasoning", send: "Send feedback", feedbackSubject: "ScriptaHub edition feedback", missingBook: "The book context is missing or invalid. Open this page from a book page so the proposal can be linked to the correct edition.",
-      editionsKicker: "Publication history", editionsTitle: "Editions", editionsLead: "Publication dates, change logs and durable PDF downloads for every published edition.", current: "Current", published: "Published", changes: "What changed", download: "Download PDF", back: "View Book", noPdf: "No PDF was published for this edition.", loadError: "The edition history could not be loaded.",
+      feedbackKicker: "Improve this edition", feedbackTitle: "Suggest a valuable change.", feedbackLead: "Point to a stylistic, editorial, factual or conceptual improvement. Be specific enough that editors can evaluate and incorporate it.", promise: "Suggestions considered valuable by AI-assisted checks and human reviewers can be incorporated into the next edition. Collaborators who make substantial contributions may be credited in the book; acceptance and credit are editorial decisions, not automatic promises.", kind: "Type of contribution", kinds: ["Editorial structure", "Writing style", "Factual correction", "Argument or viewpoint", "Accessibility", "Other"], feedback: "Your proposed change or feedback", feedbackHint: "Quote or identify the passage when possible, explain the issue and propose a better version.", sources: "Sources or supporting context", sourcesHint: "Links, citations, examples or reasoning", send: "Send feedback", feedbackSubject: "ScriptaHub edition feedback", missingBook: "The book context is missing or invalid. Open this page from a book page so the proposal can be linked to the correct edition.",
+      editionsKicker: "Publication history", editionsTitle: "Editions", editionsLead: "Publication dates, change logs and durable PDF downloads for every published edition.", current: "Current", published: "Published", changes: "What changed", download: "Download PDF", back: "View Book", loadError: "The edition history could not be loaded.",
     },
     fr: {
       createKicker: "Créer avec la communauté", createTitle: "Proposez un livre qui mérite d’exister.",       files: "Documents sources", prompt: "Instructions pour le livre", promptHint: "Public, objectif, périmètre, structure, points de vue, critères de qualité…", titles: "Titres proposés", titlesHint: "Un ou plusieurs titres possibles", propose: "Proposer le livre", createSubject: "Proposition de livre ScriptaHub",
       contractTitle: "Accord de contribution", contractIntro: "Avant de proposer un livre, vous acceptez les conditions suivantes :", contractItems: ["Vous détenez les droits de propriété intellectuelle sur tout élément envoyé, avez l’autorisation de l’envoyer, ou il appartient au domaine public ou dispose d’une licence compatible.", "Vous accordez à ScriptaHub une autorisation mondiale et non exclusive d’examiner, conserver, modifier, traduire, combiner et adapter l’envoi afin d’évaluer et de créer des éditions.", "Toute partie intégrée à une édition publiée pourra être diffusée sous licence Creative Commons Attribution 4.0 (CC BY 4.0), qui autorise partage et adaptation, y compris commerciale, avec attribution.", "Vous n’enverrez aucun contenu confidentiel, obtenu illégalement, portant atteinte à la vie privée ou aux droits d’autrui. Vous restez responsable de l’envoi et propriétaire de votre contenu original."], contractAccept: "J’ai lu et j’accepte cet accord de contribution.", contractLink: "Lire le résumé de la licence CC BY 4.0",
       feedbackKicker: "Améliorer cette édition", feedbackTitle: "Proposez une modification utile.", feedbackLead: "Signalez une amélioration stylistique, éditoriale, factuelle ou conceptuelle, assez précise pour être évaluée et intégrée.", promise: "Les suggestions jugées utiles par les vérifications assistées par IA et les relecteurs humains pourront entrer dans la prochaine édition. Les contributions substantielles peuvent être créditées ; acceptation et crédit relèvent du choix éditorial.", kind: "Type de contribution", kinds: ["Structure éditoriale", "Style d’écriture", "Correction factuelle", "Argument ou point de vue", "Accessibilité", "Autre"], feedback: "Modification ou retour proposé", feedbackHint: "Citez ou localisez le passage, expliquez le problème et proposez une meilleure version.", sources: "Sources ou contexte", sourcesHint: "Liens, références, exemples ou raisonnement", send: "Envoyer le retour", feedbackSubject: "Retour sur une édition ScriptaHub", missingBook: "Le contexte du livre manque ou n’est pas valide. Ouvrez cette page depuis une page de livre.",
-      editionsKicker: "Historique de publication", editionsTitle: "Éditions", editionsLead: "Dates, journaux des modifications et PDF durables de chaque édition publiée.", current: "Actuelle", published: "Publiée le", changes: "Modifications", download: "Télécharger le PDF", back: "Voir le livre", noPdf: "Aucun PDF n’a été publié pour cette édition.", loadError: "Impossible de charger l’historique des éditions.",
+      editionsKicker: "Historique de publication", editionsTitle: "Éditions", editionsLead: "Dates, journaux des modifications et PDF durables de chaque édition publiée.", current: "Actuelle", published: "Publiée le", changes: "Modifications", download: "Télécharger le PDF", back: "Voir le livre", loadError: "Impossible de charger l’historique des éditions.",
     },
     de: {
       createKicker: "Mit der Gemeinschaft erstellen", createTitle: "Ein Buch vorschlagen, das sich lohnt.",       files: "Quelldokumente", prompt: "Anweisungen für das Buch", promptHint: "Zielgruppe, Zweck, Umfang, Struktur, Perspektiven, Qualitätskriterien…", titles: "Titelvorschläge", titlesHint: "Ein oder mehrere mögliche Titel", propose: "Buch vorschlagen", createSubject: "ScriptaHub-Buchvorschlag",
       contractTitle: "Vereinbarung für Beiträge", contractIntro: "Bevor Sie ein Buch vorschlagen, stimmen Sie diesen Bedingungen zu:", contractItems: ["Sie besitzen die Rechte an allem Eingereichten, dürfen es einreichen oder das Material ist gemeinfrei beziehungsweise kompatibel lizenziert.", "Sie erteilen ScriptaHub eine weltweite, nicht ausschließliche Erlaubnis, die Einreichung zur Prüfung und Erstellung von Buchausgaben zu prüfen, zu speichern, zu bearbeiten, zu übersetzen, zu kombinieren und anzupassen.", "Jeder in eine veröffentlichte Ausgabe übernommene Teil darf unter Creative Commons Namensnennung 4.0 (CC BY 4.0) erscheinen; dies erlaubt Teilen und Bearbeiten, auch kommerziell, bei Namensnennung.", "Sie reichen keine vertraulichen, rechtswidrig beschafften, persönlichkeits- oder rechtsverletzenden Inhalte ein. Sie bleiben verantwortlich und behalten das Eigentum an Ihrem Originalmaterial."], contractAccept: "Ich habe diese Vereinbarung gelesen und akzeptiere sie.", contractLink: "Zusammenfassung von CC BY 4.0 lesen",
       feedbackKicker: "Diese Ausgabe verbessern", feedbackTitle: "Eine wertvolle Änderung vorschlagen.", feedbackLead: "Beschreiben Sie eine stilistische, redaktionelle, sachliche oder konzeptionelle Verbesserung so genau, dass sie geprüft und eingearbeitet werden kann.", promise: "Vorschläge, die KI-gestützte Prüfungen und menschliche Gutachter für wertvoll halten, können in die nächste Ausgabe einfließen. Wesentliche Mitwirkende können genannt werden; Annahme und Nennung sind redaktionelle Entscheidungen.", kind: "Art des Beitrags", kinds: ["Redaktionelle Struktur", "Schreibstil", "Sachliche Korrektur", "Argument oder Perspektive", "Barrierefreiheit", "Sonstiges"], feedback: "Vorgeschlagene Änderung oder Rückmeldung", feedbackHint: "Nennen Sie möglichst die Stelle, erklären Sie das Problem und schlagen Sie eine bessere Fassung vor.", sources: "Quellen oder Kontext", sourcesHint: "Links, Zitate, Beispiele oder Begründung", send: "Feedback senden", feedbackSubject: "Feedback zu einer ScriptaHub-Ausgabe", missingBook: "Der Buchkontext fehlt oder ist ungültig. Öffnen Sie diese Seite von einer Buchseite aus.",
-      editionsKicker: "Publikationsverlauf", editionsTitle: "Ausgaben", editionsLead: "Daten, Änderungsprotokolle und dauerhafte PDF-Downloads aller veröffentlichten Ausgaben.", current: "Aktuell", published: "Veröffentlicht", changes: "Änderungen", download: "PDF herunterladen", back: "Buch ansehen", noPdf: "Für diese Ausgabe wurde kein PDF veröffentlicht.", loadError: "Der Ausgabenverlauf konnte nicht geladen werden.",
+      editionsKicker: "Publikationsverlauf", editionsTitle: "Ausgaben", editionsLead: "Daten, Änderungsprotokolle und dauerhafte PDF-Downloads aller veröffentlichten Ausgaben.", current: "Aktuell", published: "Veröffentlicht", changes: "Änderungen", download: "PDF herunterladen", back: "Buch ansehen", loadError: "Der Ausgabenverlauf konnte nicht geladen werden.",
     },
     es: {
       createKicker: "Crear con la comunidad", createTitle: "Propón un libro que merezca existir.",       files: "Documentos fuente", prompt: "Instrucciones para el libro", promptHint: "Público, objetivo, alcance, estructura, perspectivas, criterios de calidad…", titles: "Títulos propuestos", titlesHint: "Uno o varios títulos posibles", propose: "Proponer libro", createSubject: "Propuesta de libro para ScriptaHub",
       contractTitle: "Acuerdo de contribución", contractIntro: "Antes de proponer un libro, aceptas estas condiciones:", contractItems: ["Posees los derechos de propiedad intelectual de todo lo enviado, tienes permiso para enviarlo o es material de dominio público o con licencia compatible.", "Concedes a ScriptaHub un permiso mundial y no exclusivo para revisar, almacenar, editar, traducir, combinar y adaptar el envío con el fin de evaluarlo y crear ediciones.", "Cualquier parte incorporada a una edición publicada podrá difundirse bajo Creative Commons Atribución 4.0 (CC BY 4.0), que permite compartir y adaptar, incluso comercialmente, con atribución.", "No enviarás material confidencial, obtenido ilegalmente, que vulnere la privacidad o infrinja derechos. Sigues siendo responsable y conservas la propiedad de tu material original."], contractAccept: "He leído y acepto este acuerdo de contribución.", contractLink: "Leer el resumen de CC BY 4.0",
       feedbackKicker: "Mejorar esta edición", feedbackTitle: "Propón un cambio valioso.", feedbackLead: "Señala una mejora de estilo, editorial, factual o conceptual con suficiente precisión para evaluarla e incorporarla.", promise: "Las sugerencias que las comprobaciones asistidas por IA y los revisores humanos consideren valiosas podrán incorporarse a la próxima edición. Las contribuciones sustanciales pueden acreditarse; aceptación y crédito son decisiones editoriales.", kind: "Tipo de contribución", kinds: ["Estructura editorial", "Estilo de escritura", "Corrección factual", "Argumento o perspectiva", "Accesibilidad", "Otro"], feedback: "Cambio o comentario propuesto", feedbackHint: "Identifica el pasaje, explica el problema y propone una versión mejor cuando sea posible.", sources: "Fuentes o contexto", sourcesHint: "Enlaces, citas, ejemplos o razonamiento", send: "Enviar comentarios", feedbackSubject: "Comentarios sobre una edición de ScriptaHub", missingBook: "Falta el contexto del libro o no es válido. Abre esta página desde la página de un libro.",
-      editionsKicker: "Historial de publicación", editionsTitle: "Ediciones", editionsLead: "Fechas, registros de cambios y descargas PDF duraderas de cada edición publicada.", current: "Actual", published: "Publicada", changes: "Cambios", download: "Descargar PDF", back: "Ver libro", noPdf: "No se publicó un PDF para esta edición.", loadError: "No se pudo cargar el historial de ediciones.",
+      editionsKicker: "Historial de publicación", editionsTitle: "Ediciones", editionsLead: "Fechas, registros de cambios y descargas PDF duraderas de cada edición publicada.", current: "Actual", published: "Publicada", changes: "Cambios", download: "Descargar PDF", back: "Ver libro", loadError: "No se pudo cargar el historial de ediciones.",
     },
     pt: {
       createKicker: "Criar com a comunidade", createTitle: "Proponha um livro que valha a pena.",       files: "Documentos de origem", prompt: "Instruções para o livro", promptHint: "Público, objetivo, escopo, estrutura, perspectivas, critérios de qualidade…", titles: "Títulos propostos", titlesHint: "Um ou vários títulos possíveis", propose: "Propor livro", createSubject: "Proposta de livro ScriptaHub",
       contractTitle: "Acordo de contribuição", contractIntro: "Antes de propor um livro, você aceita estas condições:", contractItems: ["Você possui os direitos de propriedade intelectual de tudo o que envia, tem permissão para enviar ou o material é de domínio público ou tem licença compatível.", "Você concede ao ScriptaHub uma permissão mundial e não exclusiva para revisar, armazenar, editar, traduzir, combinar e adaptar o envio a fim de avaliá-lo e criar edições.", "Qualquer parte incorporada a uma edição publicada poderá ser lançada sob Creative Commons Atribuição 4.0 (CC BY 4.0), que permite partilha e adaptação, inclusive comercial, com atribuição.", "Você não enviará material confidencial, obtido ilegalmente, que viole privacidade ou direitos. Continua responsável e mantém a propriedade do material original."], contractAccept: "Li e aceito este acordo de contribuição.", contractLink: "Ler o resumo da CC BY 4.0",
       feedbackKicker: "Melhorar esta edição", feedbackTitle: "Sugira uma mudança valiosa.", feedbackLead: "Indique uma melhoria de estilo, editorial, factual ou conceitual com precisão suficiente para ser avaliada e incorporada.", promise: "Sugestões consideradas valiosas por verificações assistidas por IA e revisores humanos podem entrar na próxima edição. Contribuições substanciais podem receber crédito; aceitação e crédito são decisões editoriais.", kind: "Tipo de contribuição", kinds: ["Estrutura editorial", "Estilo de escrita", "Correção factual", "Argumento ou perspectiva", "Acessibilidade", "Outro"], feedback: "Mudança ou feedback proposto", feedbackHint: "Identifique a passagem, explique o problema e proponha uma versão melhor quando possível.", sources: "Fontes ou contexto", sourcesHint: "Links, citações, exemplos ou raciocínio", send: "Enviar feedback", feedbackSubject: "Feedback sobre edição ScriptaHub", missingBook: "O contexto do livro está ausente ou é inválido. Abra esta página a partir de uma página de livro.",
-      editionsKicker: "Histórico de publicação", editionsTitle: "Edições", editionsLead: "Datas, registros de alterações e PDFs duradouros de todas as edições publicadas.", current: "Atual", published: "Publicada", changes: "Alterações", download: "Baixar PDF", back: "Ver livro", noPdf: "Nenhum PDF foi publicado para esta edição.", loadError: "Não foi possível carregar o histórico de edições.",
+      editionsKicker: "Histórico de publicação", editionsTitle: "Edições", editionsLead: "Datas, registros de alterações e PDFs duradouros de todas as edições publicadas.", current: "Atual", published: "Publicada", changes: "Alterações", download: "Baixar PDF", back: "Ver livro", loadError: "Não foi possível carregar o histórico de edições.",
     },
     it: {
       createKicker: "Creare con la comunità", createTitle: "Proponi un libro che valga la pena creare.",       files: "Documenti sorgente", prompt: "Istruzioni per il libro", promptHint: "Pubblico, obiettivo, ambito, struttura, punti di vista, criteri di qualità…", titles: "Titoli proposti", titlesHint: "Uno o più titoli possibili", propose: "Proponi il libro", createSubject: "Proposta di libro ScriptaHub",
       contractTitle: "Accordo di contribuzione", contractIntro: "Prima di proporre un libro, accetti queste condizioni:", contractItems: ["Possiedi i diritti di proprietà intellettuale su tutto ciò che invii, hai il permesso di inviarlo oppure il materiale è di pubblico dominio o con licenza compatibile.", "Concedi a ScriptaHub un permesso mondiale e non esclusivo per esaminare, conservare, modificare, tradurre, combinare e adattare l’invio al fine di valutarlo e creare edizioni.", "Ogni parte incorporata in un’edizione pubblicata potrà essere distribuita con licenza Creative Commons Attribuzione 4.0 (CC BY 4.0), che consente condivisione e adattamento, anche commerciale, con attribuzione.", "Non invierai materiali riservati, ottenuti illegalmente, lesivi della privacy o dei diritti altrui. Resti responsabile e conservi la proprietà del materiale originale."], contractAccept: "Ho letto e accetto questo accordo di contribuzione.", contractLink: "Leggi il riepilogo della CC BY 4.0",
       feedbackKicker: "Migliora questa edizione", feedbackTitle: "Proponi una modifica utile.", feedbackLead: "Indica un miglioramento stilistico, editoriale, fattuale o concettuale con precisione sufficiente per valutarlo e integrarlo.", promise: "I suggerimenti ritenuti validi dai controlli assistiti dall’IA e dai revisori umani potranno entrare nella prossima edizione. I contributi sostanziali possono essere accreditati; accettazione e credito sono decisioni editoriali.", kind: "Tipo di contributo", kinds: ["Struttura editoriale", "Stile di scrittura", "Correzione fattuale", "Argomento o punto di vista", "Accessibilità", "Altro"], feedback: "Modifica o feedback proposto", feedbackHint: "Individua il passaggio, spiega il problema e proponi una versione migliore quando possibile.", sources: "Fonti o contesto", sourcesHint: "Link, citazioni, esempi o ragionamento", send: "Invia feedback", feedbackSubject: "Feedback su un’edizione ScriptaHub", missingBook: "Il contesto del libro manca o non è valido. Apri questa pagina dalla pagina di un libro.",
-      editionsKicker: "Cronologia di pubblicazione", editionsTitle: "Edizioni", editionsLead: "Date, registri delle modifiche e PDF permanenti di ogni edizione pubblicata.", current: "Attuale", published: "Pubblicata", changes: "Modifiche", download: "Scarica PDF", back: "Vedi il libro", noPdf: "Nessun PDF è stato pubblicato per questa edizione.", loadError: "Impossibile caricare la cronologia delle edizioni.",
+      editionsKicker: "Cronologia di pubblicazione", editionsTitle: "Edizioni", editionsLead: "Date, registri delle modifiche e PDF permanenti di ogni edizione pubblicata.", current: "Attuale", published: "Pubblicata", changes: "Modifiche", download: "Scarica PDF", back: "Vedi il libro", loadError: "Impossibile caricare la cronologia delle edizioni.",
     },
     ro: {
       createKicker: "Creează împreună cu comunitatea", createTitle: "Propune o carte care merită creată.",       files: "Documente-sursă", prompt: "Indicații pentru carte", promptHint: "Public, scop, domeniu, structură, perspective de inclus, criterii de calitate…", titles: "Titluri propuse", titlesHint: "Unul sau mai multe titluri posibile", propose: "Propune cartea", createSubject: "Propunere de carte ScriptaHub",
       contractTitle: "Acord de contribuție", contractIntro: "Înainte să propui o carte, accepți următoarele condiții:", contractItems: ["Deții drepturile de proprietate intelectuală pentru tot ce trimiți, ai permisiunea de a trimite materialul sau acesta este în domeniul public ori are o licență compatibilă.", "Acorzi ScriptaHub o permisiune neexclusivă, valabilă la nivel mondial, de a analiza, stoca, edita, traduce, combina și adapta contribuția pentru evaluare și crearea edițiilor.", "Orice parte încorporată într-o ediție publicată poate fi distribuită sub Creative Commons Atribuire 4.0 (CC BY 4.0), licență care permite distribuirea și adaptarea, inclusiv comercială, cu atribuire.", "Nu vei trimite materiale confidențiale, obținute ilegal, care încalcă viața privată sau drepturile altora. Rămâi responsabil pentru contribuție și păstrezi proprietatea materialului original."], contractAccept: "Am citit și accept acest acord de contribuție.", contractLink: "Citește rezumatul licenței CC BY 4.0",
-      feedbackKicker: "Îmbunătățește ediția", feedbackTitle: "Propune o modificare valoroasă.", feedbackLead: "Semnalează o îmbunătățire de stil, editorială, factuală sau conceptuală suficient de precisă pentru a putea fi evaluată și încorporată.", promise: "Sugestiile considerate valoroase de verificările asistate de AI și de reviewerii umani pot fi încorporate în ediția următoare. Contribuitorii substanțiali pot fi menționați; acceptarea și creditarea sunt decizii editoriale, nu promisiuni automate.", kind: "Tipul contribuției", kinds: ["Structură editorială", "Stil de scriere", "Corecție factuală", "Argument sau perspectivă", "Accesibilitate", "Altceva"], feedback: "Modificarea sau feedbackul propus", feedbackHint: "Indică pasajul când este posibil, explică problema și propune o versiune mai bună.", sources: "Surse sau context ajutător", sourcesHint: "Linkuri, citări, exemple sau argumente", send: "Trimite feedbackul", feedbackSubject: "Feedback pentru o ediție ScriptaHub", missingBook: "Contextul cărții lipsește sau nu este valid. Deschide această pagină din pagina cărții, ca propunerea să fie asociată ediției corecte.",
-      editionsKicker: "Istoric de publicare", editionsTitle: "Ediții", editionsLead: "Datele publicării, jurnalele schimbărilor și PDF-urile păstrate pentru fiecare ediție publicată.", current: "Curentă", published: "Publicată", changes: "Ce s-a schimbat", download: "Descarcă PDF", back: "Vezi cartea", noPdf: "Această ediție nu are un PDF publicat.", loadError: "Istoricul edițiilor nu a putut fi încărcat.",
+      feedbackKicker: "Îmbunătățește ediția", feedbackTitle: "Propune o modificare valoroasă.", feedbackLead: "Semnalează o îmbunătățire de stil, editorială, factuală sau conceptuală suficient de precisă pentru a putea fi evaluată și încorporată.", promise: "Sugestiile considerate valoroase de verificările asistate de AI și de reviewerii umani pot fi încorporate în ediția următoare. Colaboratorii care contribuie substanțial pot fi menționați; acceptarea și creditarea sunt decizii editoriale, nu promisiuni automate.", kind: "Tipul contribuției", kinds: ["Structură editorială", "Stil de scriere", "Corecție factuală", "Argument sau perspectivă", "Accesibilitate", "Altceva"], feedback: "Modificarea sau feedbackul propus", feedbackHint: "Indică pasajul când este posibil, explică problema și propune o versiune mai bună.", sources: "Surse sau context ajutător", sourcesHint: "Linkuri, citări, exemple sau argumente", send: "Trimite feedbackul", feedbackSubject: "Feedback pentru o ediție ScriptaHub", missingBook: "Contextul cărții lipsește sau nu este valid. Deschide această pagină din pagina cărții, ca propunerea să fie asociată ediției corecte.",
+      editionsKicker: "Istoric de publicare", editionsTitle: "Ediții", editionsLead: "Datele publicării, jurnalele schimbărilor și PDF-urile păstrate pentru fiecare ediție publicată.", current: "Curentă", published: "Publicată", changes: "Ce s-a schimbat", download: "Descarcă PDF", back: "Vezi cartea", loadError: "Istoricul edițiilor nu a putut fi încărcat.",
     },
     pl: {
       createKicker: "Twórz ze społecznością", createTitle: "Zaproponuj książkę wartą stworzenia.",       files: "Dokumenty źródłowe", prompt: "Wytyczne do książki", promptHint: "Odbiorcy, cel, zakres, struktura, perspektywy, kryteria jakości…", titles: "Proponowane tytuły", titlesHint: "Jeden lub kilka możliwych tytułów", propose: "Zaproponuj książkę", createSubject: "Propozycja książki ScriptaHub",
       contractTitle: "Umowa dotycząca wkładu", contractIntro: "Przed zaproponowaniem książki akceptujesz następujące warunki:", contractItems: ["Posiadasz prawa własności intelektualnej do wszystkiego, co przesyłasz, masz zgodę na przesłanie albo materiał jest w domenie publicznej lub ma zgodną licencję.", "Udzielasz ScriptaHub ogólnoświatowej, niewyłącznej zgody na przeglądanie, przechowywanie, redagowanie, tłumaczenie, łączenie i adaptowanie zgłoszenia w celu oceny i tworzenia wydań.", "Każda część włączona do opublikowanego wydania może zostać udostępniona na licencji Creative Commons Uznanie autorstwa 4.0 (CC BY 4.0), która pozwala dzielić się i adaptować, także komercyjnie, z podaniem autorstwa.", "Nie prześlesz materiałów poufnych, uzyskanych nielegalnie, naruszających prywatność lub cudze prawa. Odpowiadasz za zgłoszenie i zachowujesz własność oryginalnego materiału."], contractAccept: "Przeczytałem(-am) i akceptuję tę umowę.", contractLink: "Przeczytaj podsumowanie CC BY 4.0",
-      feedbackKicker: "Ulepsz to wydanie", feedbackTitle: "Zaproponuj wartościową zmianę.", feedbackLead: "Opisz poprawkę stylistyczną, redakcyjną, rzeczową lub koncepcyjną na tyle dokładnie, aby można ją było ocenić i włączyć.", promise: "Sugestie uznane za wartościowe przez kontrole wspomagane AI i ludzkich recenzentów mogą trafić do kolejnego wydania. Istotni współtwórcy mogą zostać wymienieni; przyjęcie i uznanie autorstwa to decyzje redakcyjne.", kind: "Rodzaj wkładu", kinds: ["Struktura redakcyjna", "Styl pisania", "Korekta faktów", "Argument lub perspektywa", "Dostępność", "Inne"], feedback: "Proponowana zmiana lub opinia", feedbackHint: "Wskaż fragment, wyjaśnij problem i w miarę możliwości zaproponuj lepszą wersję.", sources: "Źródła lub kontekst", sourcesHint: "Linki, cytowania, przykłady lub uzasadnienie", send: "Wyślij opinię", feedbackSubject: "Opinia o wydaniu ScriptaHub", missingBook: "Brakuje kontekstu książki lub jest on nieprawidłowy. Otwórz tę stronę ze strony książki.",
-      editionsKicker: "Historia publikacji", editionsTitle: "Wydania", editionsLead: "Daty, rejestry zmian i trwałe pliki PDF wszystkich opublikowanych wydań.", current: "Aktualne", published: "Opublikowano", changes: "Zmiany", download: "Pobierz PDF", back: "Zobacz książkę", noPdf: "Dla tego wydania nie opublikowano pliku PDF.", loadError: "Nie udało się wczytać historii wydań.",
+      feedbackKicker: "Ulepsz to wydanie", feedbackTitle: "Zaproponuj wartościową zmianę.", feedbackLead: "Opisz poprawkę stylistyczną, redakcyjną, rzeczową lub koncepcyjną na tyle dokładnie, aby można ją było ocenić i włączyć.", promise: "Sugestie uznane za wartościowe przez kontrole wspomagane AI i ludzkich recenzentów mogą trafić do kolejnego wydania. Współpracownicy, którzy wnoszą istotny wkład, mogą zostać wymienieni; przyjęcie i uznanie autorstwa to decyzje redakcyjne.", kind: "Rodzaj wkładu", kinds: ["Struktura redakcyjna", "Styl pisania", "Korekta faktów", "Argument lub perspektywa", "Dostępność", "Inne"], feedback: "Proponowana zmiana lub opinia", feedbackHint: "Wskaż fragment, wyjaśnij problem i w miarę możliwości zaproponuj lepszą wersję.", sources: "Źródła lub kontekst", sourcesHint: "Linki, cytowania, przykłady lub uzasadnienie", send: "Wyślij opinię", feedbackSubject: "Opinia o wydaniu ScriptaHub", missingBook: "Brakuje kontekstu książki lub jest on nieprawidłowy. Otwórz tę stronę ze strony książki.",
+      editionsKicker: "Historia publikacji", editionsTitle: "Wydania", editionsLead: "Daty, rejestry zmian i trwałe pliki PDF wszystkich opublikowanych wydań.", current: "Aktualne", published: "Opublikowano", changes: "Zmiany", download: "Pobierz PDF", back: "Zobacz książkę", loadError: "Nie udało się wczytać historii wydań.",
     },
   };
 
@@ -336,13 +336,9 @@
     it: ["Usa una tua immagine per la copertina", "Crea con l’IA o carica la tua immagine.", "Scegli un’immagine", "Rimuovi immagine", "La copertina scelta", "Questa immagine sarà usata come copertina. Rimuovila se vuoi crearne una nuova.", "Scegli un’immagine PNG, JPG o WebP che si apra correttamente.", "Scegli un’immagine di massimo 10 MB.", "Preparazione dell’immagine…", "PNG, JPG o WebP, fino a 10 MB. La tua immagine sarà usata così com’è."],
     pl: ["Użyj własnego obrazu na okładkę", "Stwórz z AI lub prześlij swój obraz.", "Wybierz obraz", "Usuń obraz", "Wybrana okładka", "Ten obraz zostanie użyty jako okładka. Usuń go, jeśli chcesz utworzyć nową.", "Wybierz obraz PNG, JPG lub WebP, który otwiera się poprawnie.", "Wybierz obraz o rozmiarze do 10 MB.", "Przygotowywanie obrazu…", "PNG, JPG lub WebP, do 10 MB. Twój obraz zostanie użyty bez zmian."],
   };
-  function bookCover(lang, panelId) {
-    const copy = coverCopy[lang];
+  function coverUpload(lang, panelId) {
     const upload = coverUploadCopy[lang];
-    return bookInstructions(copy[0], copy.slice(2, 5), lang, {
-      fields: coverFields, idPrefix: panelId, options: coverOptions[lang].map(row => row.split(";")), hints: copy.slice(5, 8), cover: true,
-      note: upload[1], description: textarea(copy[8], "coverDescription", copy[9], false, "cover-description-field", 4000),
-      upload: `<div class="cover-upload">
+    return `<div class="cover-upload">
         <span class="form-file-label" id="${panelId}-cover-image-label">${escape(upload[0])}</span>
         <div class="cover-upload-body">
           <label class="form-file-field cover-upload-picker"><input class="form-file-input" type="file" name="coverImage" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" aria-labelledby="${panelId}-cover-image-label" aria-describedby="${panelId}-cover-image-hint ${panelId}-cover-image-status"><span class="form-file-picker"><span id="${panelId}-cover-image-hint" class="form-file-hint">${escape(upload[9])}</span><span class="form-file-button"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8.5 12.8 14 7.3a3.2 3.2 0 0 1 4.5 4.5l-7.1 7.1a5 5 0 0 1-7.1-7.1l7.5-7.5"/></svg>${escape(upload[2])}</span></span></label>
@@ -350,7 +346,15 @@
           <p id="${panelId}-cover-image-status" class="cover-upload-status" role="status"></p>
           <button type="button" class="cover-upload-remove" hidden>${escape(upload[3])}</button>
         </div>
-      </div>`,
+      </div>`;
+  }
+  function bookCover(lang, panelId) {
+    const copy = coverCopy[lang];
+    const upload = coverUploadCopy[lang];
+    return bookInstructions(copy[0], copy.slice(2, 5), lang, {
+      fields: coverFields, idPrefix: panelId, options: coverOptions[lang].map(row => row.split(";")), hints: copy.slice(5, 8), cover: true,
+      note: upload[1], description: textarea(copy[8], "coverDescription", copy[9], false, "cover-description-field", 4000),
+      upload: coverUpload(lang, panelId),
     });
   }
 
@@ -366,6 +370,10 @@
     const remove = upload.querySelector('.cover-upload-remove');
     const generated = form.querySelectorAll('[data-cover-generated]');
     const note = form.querySelector('.create-cover-field .cover-note');
+    const coverMode = form.elements.coverMode;
+    const defaultMode = coverMode.defaultValue;
+    const uploadedMessage = defaultMode ? copy[5] : copy[4];
+    const refreshValidity = () => form.dispatchEvent(new Event('input'));
     let previewUrl, version = 0;
     function setUploadedMode(uploaded) {
       for (const section of generated) {
@@ -382,7 +390,7 @@
           for (const choices of section.querySelectorAll('.instruction-choices')) choices.dispatchEvent(new Event('change', {bubbles:true}));
         }
       }
-      note.textContent = uploaded ? copy[5] : copy[1];
+      if (note) note.textContent = uploaded ? uploadedMessage : copy[1];
     }
     function clearPreview() {
       if (previewUrl) URL.revokeObjectURL(previewUrl);
@@ -394,12 +402,12 @@
       const current = ++version;
       clearPreview();
       const file = input.files[0];
-      form.elements.coverMode.value = 'generate';
+      coverMode.value = defaultMode;
       setUploadedMode(false);
       remove.hidden = !file;
       status.textContent = '';
       input.setCustomValidity(file ? copy[8] : '');
-      form.updateContributionState?.();
+      refreshValidity();
       if (!file) return;
       status.textContent = copy[8];
       let url;
@@ -414,9 +422,9 @@
         if (current !== version) return;
         filename.textContent = file.name;
         preview.hidden = false;
-        status.textContent = copy[5];
+        status.textContent = uploadedMessage;
         input.setCustomValidity('');
-        form.elements.coverMode.value = 'upload';
+        coverMode.value = 'upload';
         setUploadedMode(true);
       } catch {
         if (current !== version) return;
@@ -425,7 +433,7 @@
         status.textContent = message;
         input.setCustomValidity(message);
       } finally {
-        if (current === version) form.updateContributionState?.();
+        if (current === version) refreshValidity();
       }
     }
     input.addEventListener('change', update);
@@ -601,6 +609,7 @@
     return href ? `<nav class="workflow-back"><a class="button button-quiet" href="${escape(href)}">${escape(backLabels[lang])}</a></nav>` : "";
   };
   const bookWorkflowHeader = (title, book, lang) => `<div class="book-workflow-header"><p class="eyebrow">${escape(title)}</p>${backToBook(book, lang)}</div>`;
+  const workflowCover = (presentation, className) => `<img class="${className}" data-book-cover data-book-id="${escape(presentation.id)}" ${presentation.thumbnail ? `src="${escape(presentation.thumbnail)}"` : ""} alt="" decoding="async">`;
   const agreementTerms = (words) => `<p>${escape(words.contractIntro)}</p><ol>${words.contractItems.map(item => `<li>${escape(item)}</li>`).join("")}</ol><a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">${escape(words.contractLink)}</a>`;
   const submitLabels = {en:'Submit proposal',ro:'Trimite propunerea',fr:'Soumettre la proposition',de:'Vorschlag einreichen',es:'Enviar propuesta',pt:'Enviar proposta',it:'Invia proposta',pl:'Prześlij propozycję'};
   function prepareContributionForm(form, lang) {
@@ -608,7 +617,7 @@
     section.className='inline-contribution-agreement';
     section.innerHTML=`<details><summary>${escape(words.contractTitle)}</summary><div class="contribution-agreement">${agreementTerms(words)}</div></details><label class="contract-accept"><input type="checkbox" data-contract-accept required><span>${escape(words.contractAccept)}</span></label>`;
     const button=form.querySelector('button[type="submit"]');
-    form.insertBefore(section,form.querySelector('.create-form-footer, .suggest-submit-bar, .animation-contribution-actions') || button);
+    form.insertBefore(section,form.querySelector('.create-form-footer, .animation-contribution-actions') || button);
     button.textContent=submitLabels[lang];
     ScriptaContributionBridge.bindFormValidity(form);
   }
@@ -655,7 +664,8 @@
       let files=[...(form.elements.documents?.files || [])];
       if(!files.length && expectedNames.length) files=await ScriptaContributionBridge.loadDraftFiles(params().get('draft'),expectedNames);
       const values=Object.fromEntries([...(data || new FormData(form))].filter(([,value])=>typeof value==='string'));
-      const coverImage=form.elements.coverImage?.files[0];
+      const coverInput = form.elements.coverImage;
+      const coverImage = coverInput && !coverInput.matches(':disabled') ? coverInput.files[0] : undefined;
       const submitted=await ScriptaContributionBridge.submitContribution({subject,lines,values,language:lang,returnUrl:location.href,agreementAccepted:accepted,coverImage,kind},files,status,button);
       if(submitted && params().get('draft')) {
         sessionStorage.removeItem(draftPrefix+params().get('draft'));
@@ -750,6 +760,29 @@
   };
   const creationForm = (contents, label, lang, attrs = '') =>
     `<section class="workflow-layout create-workflow-layout" ${attrs}><form class="workflow-form create-workflow-form" data-workflow-form><div class="form-grid create-form-grid">${contents}</div><div class="create-form-footer"><p class="workflow-note">${escape(ScriptaContributionBridge.note(lang))}</p><button class="workflow-submit" type="submit">${escape(label)}</button></div><p class="workflow-status" data-workflow-status aria-live="polite"></p></form></section>`;
+  const sourceDocuments = (lang, id, required = false) => `<label class="form-file-field">
+    <input class="form-file-input" type="file" name="documents" accept=".pdf,.doc,.docx" multiple${required ? ' required' : ''} aria-labelledby="${id}-file-label" aria-describedby="${id}-file-formats">
+    <span class="manuscript-file-caption">
+      <span class="form-file-label" id="${id}-file-label">${escape(text[lang].files)}${required ? '<span class="required-indicator" aria-hidden="true"> *</span>' : ''}</span>
+      <span class="form-file-hint" id="${id}-file-formats">PDF, DOC, DOCX</span>
+    </span>
+    <span class="form-file-picker">${escape(createFieldLabels[lang].chooseFiles)}</span>
+    <span class="form-file-selection" data-file-selection aria-live="polite"></span>
+  </label>`;
+
+  function showSelectedDocuments(form) {
+    const documents = form.elements.documents;
+    const selection = form.querySelector('[data-file-selection]');
+    documents.addEventListener('change', () => {
+      const list = document.createElement('ul');
+      for (const file of documents.files) {
+        const item = document.createElement('li');
+        item.textContent = file.name;
+        list.append(item);
+      }
+      selection.replaceChildren(...(list.childElementCount ? [list] : []));
+    });
+  }
 
   function renderCreate(lang) {
     const words = text[lang], copy = creationCopy[lang] || creationCopy.en, fields = createFieldLabels[lang];
@@ -759,15 +792,7 @@
     const select = (name, label, options) => `<label class="form-field"><span>${escape(label)}</span><select name="${name}">${options.map(([value,caption]) => `<option value="${value}">${escape(caption)}</option>`).join('')}</select></label>`;
     const manuscript = `<div class="create-book-brief">
       ${field(copy.displayedTitle,"titles","text",false,fields.titleHint,false,"create-title-field")}
-      <label class="form-file-field">
-        <input class="form-file-input" type="file" name="documents" accept=".pdf,.doc,.docx" required multiple aria-labelledby="manuscript-file-label" aria-describedby="manuscript-file-formats">
-        <span class="manuscript-file-caption">
-          <span class="form-file-label" id="manuscript-file-label">${escape(words.files)}<span class="required-indicator" aria-hidden="true"> *</span></span>
-          <span class="form-file-hint" id="manuscript-file-formats">PDF, DOC, DOCX</span>
-        </span>
-        <span class="form-file-picker">${escape(fields.chooseFiles)}</span>
-        <span class="form-file-selection" data-file-selection aria-live="polite"></span>
-      </label>
+      ${sourceDocuments(lang, 'manuscript', true)}
       ${select('readerLayout',copy.layout,[['source',copy.sourceLayout],['reflow',copy.reflow]])}
       ${select('readerTypography',copy.typography,[['source',copy.sourceType],['readable',copy.readable]])}
     </div>
@@ -795,15 +820,7 @@
       prepareContributionForm(form,lang);
       form.querySelector('[type="submit"]').textContent = kind === 'manuscript' ? copy.sendManuscript : copy.sendPrompt;
       const cost = kind === 'book-proposal' ? costNotice(form,lang,'promptBookCost') : null;
-      const documents = form.elements.documents;
-      const selection = form.querySelector('[data-file-selection]');
-      if (documents) documents.addEventListener('change', () => {
-        const list = document.createElement('ul');
-        for (const file of documents.files) {
-          const item = document.createElement('li');item.textContent = file.name;list.append(item);
-        }
-        selection.replaceChildren(...(list.childElementCount ? [list] : []));
-      });
+      if (form.elements.documents) showSelectedDocuments(form);
       form.addEventListener('submit',async event => {
         event.preventDefault();
         if (section.hidden || form.dataset.contributionReady === 'false') return;
@@ -852,16 +869,103 @@
     };
   }
 
+  const revisionLabels = {
+    en: ['Propose changes', 'Annotate passages', 'General changes', 'Describe broader edits to the book, such as a new section or a revised chapter.'],
+    ro: ['Propune modificări', 'Adnotează pasaje', 'Modificări generale', 'Descrie schimbările de ansamblu, de exemplu o secțiune nouă sau rescrierea unui capitol.'],
+    fr: ['Proposer des modifications', 'Annoter des passages', 'Modifications générales', 'Décrivez les changements d’ensemble, par exemple une nouvelle section ou la révision d’un chapitre.'],
+    de: ['Änderungen vorschlagen', 'Textstellen kommentieren', 'Allgemeine Änderungen', 'Beschreibe größere Änderungen, etwa einen neuen Abschnitt oder ein überarbeitetes Kapitel.'],
+    es: ['Proponer cambios', 'Anotar pasajes', 'Cambios generales', 'Describe cambios amplios, como una sección nueva o la revisión de un capítulo.'],
+    pt: ['Propor alterações', 'Anotar passagens', 'Alterações gerais', 'Descreva alterações mais amplas, como uma nova secção ou a revisão de um capítulo.'],
+    it: ['Proponi modifiche', 'Annota i passaggi', 'Modifiche generali', 'Descrivi interventi più ampi, come una nuova sezione o la revisione di un capitolo.'],
+    pl: ['Zaproponuj zmiany', 'Dodaj uwagi do fragmentów', 'Zmiany ogólne', 'Opisz szersze zmiany, na przykład nową sekcję lub przeredagowanie rozdziału.'],
+  };
+  const changeCoverLabels = {
+    en:'Change the cover', ro:'Schimbă coperta', fr:'Modifier la couverture', de:'Cover ändern',
+    es:'Cambiar la portada', pt:'Alterar a capa', it:'Cambia la copertina', pl:'Zmień okładkę',
+  };
+  function renderRevisionProposal(book, lang) {
+    const words = text[lang];
+    const [title, annotate, general, generalHint] = revisionLabels[lang];
+    const header = bookWorkflowHeader(title, book, lang);
+    if (!book) { root.innerHTML = `${header}<p class="workflow-message">${escape(words.missingBook)}</p>`; return; }
+    document.title = `${title} · ScriptaHub`;
+    const presentation = ScriptaBookView.model(book, lang);
+    const reader = ScriptaReading.readingUrl(book, lang, 'read', lang, siteRoot);
+    const bookLanguage = reader?.searchParams.get('language')
+      || (book.editions?.[lang] ? lang : book.editions?.en ? 'en' : Object.keys(book.editions || {})[0]) || lang;
+    const annotations = reader ? `<button type="button" class="button button-quiet button-no-icon revision-annotation-trigger" aria-expanded="false" aria-controls="revision-annotation-editor">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v16l4-4h8m-2-6 6-6 3 3-6 6-4 1 1-4Z"/></svg>
+        <span>${escape(annotate)} <span data-annotation-count aria-live="polite"></span></span>
+        <svg class="revision-annotation-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+      </button>` : '';
+    const inputs = `<section class="create-cover-panel">
+      <label class="contract-accept"><input type="checkbox" data-replace-cover aria-controls="revision-cover-options"> <span>${escape(changeCoverLabels[lang])}</span></label>
+      <fieldset id="revision-cover-options" class="revision-cover-options" hidden disabled>
+        <input type="hidden" name="coverMode" value="generate">
+        ${bookCover(lang, 'revision')}
+      </fieldset>
+    </section>
+    <div class="create-book-brief">
+      ${textarea(general, 'feedback', generalHint, false, 'create-description-field', 16000)}
+      ${textarea(words.sources, 'sources', words.sourcesHint, false, 'revision-sources-field', 16000)}
+      <div class="revision-documents">
+        ${sourceDocuments(lang, 'revision')}
+        ${annotations}
+      </div>
+      ${reader ? '<div id="revision-annotation-editor" data-annotation-editor hidden></div>' : ''}
+    </div>`;
+    const cover = workflowCover(presentation, "revision-current-cover");
+    const description = presentation.description ? `<p class="revision-hero-description">${escape(presentation.description)}</p>` : '';
+    root.innerHTML = header + `<section class="workflow-hero revision-hero">${cover}<div class="revision-hero-copy">
+      <h1 title="${escape(presentation.title)}">${escape(presentation.title)}</h1>${description}
+    </div></section>`
+      + creationForm(inputs, submitLabels[lang], lang);
+    const form = root.querySelector('form');
+    showSelectedDocuments(form);
+    const changeCover = form.querySelector('[data-replace-cover]');
+    const coverOptions = form.querySelector('#revision-cover-options');
+    changeCover.addEventListener('change', () => {
+      coverOptions.disabled = coverOptions.hidden = !changeCover.checked;
+    });
+    function updateReady() {
+      form.dataset.contributionReady = String(Boolean(form.elements.feedback.value.trim() || form.elements.annotations?.value || changeCover.checked));
+    }
+    form.addEventListener('input', updateReady);
+    form.addEventListener('change', updateReady);
+    updateReady();
+    prepareContributionForm(form, lang);
+    bindInstructionPickers(form, lang);
+    bindCoverUpload(form, lang);
+    const editor = root.querySelector('[data-annotation-editor]');
+    if (editor) {
+      const trigger = form.querySelector('.revision-annotation-trigger');
+      trigger.addEventListener('click', () => {
+        const opening = editor.hidden;
+        editor.hidden = !opening;
+        trigger.setAttribute('aria-expanded', String(opening));
+      });
+      import('./suggest.js?v=annotation-action-2').then(({renderSuggest}) => {
+        if (editor.isConnected) return renderSuggest({root:editor,form,book,lang,siteRoot,words});
+      }).catch(() => { editor.textContent = 'Could not open the annotation editor. Reload to try again.'; });
+    }
+    form.onsubmit = async event => {
+      event.preventDefault();
+      updateReady();
+      if (form.dataset.contributionReady === 'false') return;
+      const data = creationData(form, lang);
+      if (!changeCover.checked) data.delete('coverDescription');
+      const received = await submitContribution(words.feedbackSubject, [`Book ID: ${book.id}`], form.dataset.annotationLanguage || bookLanguage, form, [], data, 'edit');
+      if (received?.bookId) {
+        const destination = new URL('account/dashboard.html', siteRoot);
+        destination.search = new URLSearchParams({lang, tab:'books', book:received.bookId});
+        location.assign(destination.href);
+      }
+    };
+  }
+
   function renderFeedback(lang, animation = false) {
     if (!animation) {
-      const book = activeBook();
-      const words = text[lang];
-      const editor = document.createElement('div');
-      root.innerHTML = bookWorkflowHeader(words.feedbackTitle, book, lang);
-      root.append(editor);
-      import('./suggest.js').then(({renderSuggest}) => {
-        if (editor.isConnected) return renderSuggest({root:editor,book,lang,siteRoot,words,submitContribution,prepareContributionForm});
-      }).catch(() => { editor.textContent = 'Could not open the annotation editor. Reload to try again.'; });
+      renderRevisionProposal(activeBook(), lang);
       return;
     }
     const labels = proposalLabels[lang];
@@ -914,10 +1018,37 @@
     });
   }
 
+  const editionLanguageLabels = {
+    en:'Edition language', ro:'Limba ediției', fr:'Langue de l’édition', de:'Sprache der Ausgabe',
+    es:'Idioma de la edición', pt:'Idioma da edição', it:'Lingua dell’edizione', pl:'Język wydania',
+  };
+  function editionDownloads(book, edition, lang) {
+    const words = text[lang], readingWords = ScriptaReading.labels[lang];
+    const languages = [...new Set([...Object.keys(edition.pdf || {}), ...Object.keys(edition.readers || {})])]
+      .filter(code => edition.pdf?.[code] || Object.values(edition.readers?.[code] || {}).some(Boolean));
+    if (!languages.length) return '';
+    const selected = languages.includes(lang) ? lang : languages.includes('en') ? 'en' : languages[0];
+    const languageName = code => collection.supportedLanguages.find(item => item.code === code)?.name || code;
+    const selector = languages.length > 1
+      ? `<select data-edition-language aria-label="${escape(editionLanguageLabels[lang])}">${languages.map(code =>
+        `<option value="${escape(code)}"${code === selected ? ' selected' : ''}>${escape(languageName(code))}</option>`).join('')}</select>`
+      : `<span class="workflow-note">${escape(languageName(selected))}</span>`;
+    const path = file => `../${escape(book.directory)}/${escape(file)}`;
+    const actions = languages.map(code => {
+      const pdf = edition.pdf?.[code];
+      const downloads = pdf ? `<a href="${path(pdf)}" download="${escape(ScriptaReading.pdfDownloadName(ScriptaBookView.model(book, code).title, edition.number))}">${escape(words.download)}</a>` : '';
+      const readers = Object.entries(edition.readers?.[code] || {}).filter(([, file]) => file).map(([format, file]) =>
+        `<a href="${path(file)}">${escape(format === 'shortContent' ? readingWords.short : readingWords.full)}</a>`).join('');
+      return `<div class="edition-language-actions" data-edition-actions="${escape(code)}"${code === selected ? '' : ' hidden'}>${downloads}${readers}</div>`;
+    }).join('');
+    return `<div class="edition-downloads">${selector}${actions}</div>`;
+  }
+
   async function renderEditions(lang) {
     const words = text[lang];
     const book = activeBook();
-    const bookTitle = book && ScriptaBookView.model(book, lang).title;
+    const presentation = book && ScriptaBookView.model(book, lang);
+    const bookTitle = presentation?.title;
     const header = bookWorkflowHeader(words.editionsTitle, book, lang);
     document.title = `${words.editionsTitle} · ${bookTitle || "ScriptaHub"}`;
     if (!book) {
@@ -925,39 +1056,44 @@
       return;
     }
     root.innerHTML = `${header}<h2 class="book-workflow-title">${escape(bookTitle)}</h2><section class="editions-list" data-editions-list><p class="workflow-message">…</p></section>`;
+    const list = root.querySelector("[data-editions-list]");
     try {
       const response = await fetch(`../${book.directory}/editions.json`);
       if (!response.ok) throw new Error(String(response.status));
       const history = await response.json();
-      const list = root.querySelector("[data-editions-list]");
+      if (!list.isConnected) return;
       list.innerHTML = [...history.editions].sort((a, b) => Number(b.number) - Number(a.number)).map((edition) => {
         const preparing = edition.status === "preparing";
-        const current = preparing ? `<span class="publication-status">${escape(globalThis.ScriptaReading.preparationLabels[lang])}</span>` : edition.id === history.currentEdition ? `<span class="edition-date">${escape(words.current)}</span>` : "";
+        const isCurrent = edition.id === history.currentEdition;
+        const current = preparing ? `<span class="publication-status">${escape(globalThis.ScriptaReading.preparationLabels[lang])}</span>` : isCurrent ? `<span class="edition-date">${escape(words.current)}</span>` : "";
         const label = edition.label?.[lang] || edition.label?.en || `Edition ${edition.number}`;
         const changes = edition.changes?.[lang] || edition.changes?.en || "";
         const date = preparing ? "" : edition.datePrecision === "year" ? edition.publishedAt.slice(0, 4) : new Intl.DateTimeFormat(lang, { dateStyle: "long" }).format(new Date(`${edition.publishedAt}T12:00:00`));
-        const downloads = Object.entries(edition.pdf || {}).map(([code, path]) => `<a href="../${escape(book.directory)}/${escape(path)}" download="${escape(globalThis.ScriptaReading.pdfDownloadName(book.title.en, edition.number))}">${escape(words.download)} · ${escape(collection.supportedLanguages.find((item) => item.code === code)?.name || code)}</a>`).join("");
-        const readingWords = globalThis.ScriptaReading.labels[lang];
-        const readers = Object.entries(edition.readers || {}).flatMap(([code, formats]) => Object.entries(formats).map(([format, path]) => `<a href="../${escape(book.directory)}/${escape(path)}">${escape(format === "shortContent" ? readingWords.short : readingWords.full)} · ${escape(collection.supportedLanguages.find((item) => item.code === code)?.name || code)}</a>`)).join("");
-        const coverPath = edition.covers?.[lang] || edition.covers?.en;
-        const cover = `<img class="edition-history-cover" data-book-cover data-book-id="${escape(book.id)}" ${coverPath ? `src="../${escape(book.directory)}/${escape(coverPath)}"` : ""} alt="${escape(`${book.title[lang] || book.title.en} · ${label}`)}" loading="lazy">`;
-        return `<article class="edition-card${cover ? "" : " edition-card-no-cover"}">${cover}
+        const coverPath = edition.covers?.[lang] || edition.covers?.en || Object.values(edition.covers || {}).find(Boolean);
+        const coverUrl = coverPath ? `../${book.directory}/${coverPath}` : isCurrent ? presentation.thumbnail : '';
+        const cover = `<img class="edition-history-cover" data-book-cover data-book-id="${escape(book.id)}" ${coverUrl ? `src="${escape(coverUrl)}"` : ""} alt="${escape(`${bookTitle} · ${label}`)}" loading="lazy">`;
+        return `<article class="edition-card">${cover}
           <div class="edition-card-details">
             <div class="edition-card-toolbar">
               <div class="edition-card-meta">${current}${date ? `<time class="edition-date" datetime="${escape(edition.publishedAt)}">${escape(date)}</time>` : ""}</div>
-              <div class="edition-downloads">${downloads || `<span class="workflow-note">${escape(words.noPdf)}</span>`}${readers}</div>
+              ${editionDownloads(book, edition, lang)}
             </div>
             <h3>${escape(label)}</h3>
             <p class="edition-changes"><strong>${escape(words.changes)}:</strong> ${escape(changes)}</p>
           </div>
         </article>`;
       }).join("");
+      list.addEventListener('change', ({target}) => {
+        if (!target.matches('[data-edition-language]')) return;
+        for (const actions of target.parentElement.querySelectorAll('[data-edition-actions]')) {
+          actions.hidden = actions.dataset.editionActions !== target.value;
+        }
+      });
     } catch {
-      root.querySelector("[data-editions-list]").innerHTML = `<p class="workflow-message">${escape(words.loadError)}</p>`;
+      list.innerHTML = `<p class="workflow-message">${escape(words.loadError)}</p>`;
     }
   }
 
-  const contributorLabels = {en:"Contributors",ro:"Contribuitori",fr:"Contributeurs",de:"Mitwirkende",es:"Colaboradores",pt:"Colaboradores",it:"Collaboratori",pl:"Współtwórcy"};
   const contributionLink = (name, href) => {
     try { const url = new URL(href); if (!["https:", "http:"].includes(url.protocol)) return escape(name); return `<a href="${escape(url.href)}" rel="noopener noreferrer">${escape(name)}</a>`; }
     catch { return escape(name); }
@@ -965,16 +1101,46 @@
   function contributionDescription(value) {
     return (Array.isArray(value) ? value : [value || ""]).map(part => typeof part === "string" ? escape(part) : contributionLink(part.label, part.url)).join("");
   }
-  const contributorColumns = {en:["Author","Contribution"],ro:["Autor","Contribuție"],fr:["Auteur","Contribution"],de:["Autor","Beitrag"],es:["Autor","Contribución"],pt:["Autor","Contribuição"],it:["Autore","Contributo"],pl:["Autor","Wkład"]};
-  function renderContributors(lang) {
-    const book = activeBook(), words = text[lang], title = contributorLabels[lang];
-    const bookTitle = book && ScriptaBookView.model(book, lang).title;
+  function contributionCard(release, lang) {
+    const label = release.label?.[lang] || release.label?.en || release.edition;
+    const entries = release.entries.map(entry => `<li class="contributor-entry">
+      <strong>${contributionLink(entry.name, entry.url)}</strong>
+      <p>${contributionDescription(entry.description?.[lang] || entry.description?.en)}</p>
+    </li>`).join("");
+    return `<article class="contribution-edition" data-contribution-edition="${escape(release.edition)}">
+      <h3>${escape(label)}</h3>
+      <ul class="contribution-entries" role="list">${entries}</ul>
+    </article>`;
+  }
+
+  async function renderCollaborators(lang) {
+    const [{dashboardText}, {creditedEditions, revealCollaboratorManagement}] = await Promise.all([
+      import(new URL("assets/dashboard-copy.js?v=published-contributions-1", siteRoot)),
+      import(new URL("assets/book-collaborators.js", siteRoot)),
+    ]);
+    const book = activeBook(), words = text[lang], title = dashboardText(lang, "Collaborators");
+    const presentation = book && ScriptaBookView.model(book, lang);
+    const bookTitle = presentation?.title;
     const header = bookWorkflowHeader(title, book, lang);
     document.title = `${title} · ${bookTitle || "ScriptaHub"}`;
     if (!book) { root.innerHTML = `${header}<p class="workflow-message">${escape(words.missingBook)}</p>`; return; }
-    const releases = [...(book.contributions || [])].sort((a,b) => Number(b.number) - Number(a.number));
-    const columns = contributorColumns[lang];
-    root.innerHTML = `${header}<h2 class="book-workflow-title contributors-book-title">${escape(bookTitle)}</h2><section class="contributors-list">${releases.map(release => `<table class="contribution-edition" data-contribution-edition="${escape(release.edition)}"><caption>${escape(release.label?.[lang] || release.label?.en || release.edition)}</caption><thead><tr><th scope="col">${escape(columns[0])}</th><th scope="col">${escape(columns[1])}</th></tr></thead><tbody>${release.entries.map(entry => `<tr class="contributor-entry"><th scope="row">${contributionLink(entry.name, entry.url)}</th><td><p>${contributionDescription(entry.description?.[lang] || entry.description?.en)}</p></td></tr>`).join("")}</tbody></table>`).join("")}</section>`;
+    const releases = creditedEditions(book).sort((a,b) => Number(b.number) - Number(a.number));
+    const credits = releases.map(release => contributionCard(release, lang)).join("");
+    root.innerHTML = `${header}
+      <div class="collaborators-title">
+        <div class="collaborators-book">
+          ${workflowCover(presentation, "collaborators-cover")}
+          <h1 class="book-workflow-title">${escape(bookTitle)}</h1>
+        </div>
+        <a class="button button-quiet" data-manage-book-collaborators hidden>${escape(dashboardText(lang, "Manage collaborator access"))}</a>
+      </div>
+      <section class="contributors-list" aria-labelledby="published-contributions">
+        <h2 id="published-contributions">${escape(dashboardText(lang, "Published contributions"))}</h2>
+        ${credits
+          ? `<p class="contributors-scope">${escape(dashboardText(lang, "People and organizations credited in each published edition."))}</p>${credits}`
+          : `<p class="contributors-scope">${escape(dashboardText(lang, "No published contributions listed."))}</p>`}
+      </section>`;
+    void revealCollaboratorManagement(root.querySelector("[data-manage-book-collaborators]"), siteRoot, book.id, lang);
   }
 
   function renderTranslation(lang) {
@@ -1022,10 +1188,11 @@
 
   function render(lang = language()) {
     const page = document.body.dataset.workflowPage;
+    root.toggleAttribute('data-revision-workflow', page === 'feedback' && !document.body.dataset.animationBook);
     document.body.toggleAttribute("data-book-workflow", ["feedback","editions","contributors","translate","fork","animation-request","agreement"].includes(page));
     if (page === "agreement") renderAgreement(lang);
     else if (page === "animation-request" || document.body.dataset.animationBook) renderFeedback(lang, true);
-    else if (page === "contributors") renderContributors(lang);
+    else if (page === "contributors") void renderCollaborators(lang);
     else if (page === "fork") renderFork(lang);
     else if (page === "translate") renderTranslation(lang);
     else if (page === "create") renderCreate(lang);

@@ -1,12 +1,6 @@
 import {newSubmissionId} from './submission-policy.js';
-// Embedded reader presentation must never leak into standalone navigation.
-export function standaloneReaderUrl(readerURL) {
-  const url = new URL(readerURL);
-  url.searchParams.delete('view');
-  return url;
-}
-// Suggest builds one contribution; annotations never submit independently.
-export async function renderSuggest({root,book,lang,siteRoot,words,submitContribution,prepareContributionForm}) {
+// The editor contributes annotation fields to the revision form.
+export async function renderSuggest({root,form,book,lang,siteRoot,words}) {
   const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
   const icon=(paths)=>{const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('fill','none');svg.setAttribute('stroke','currentColor');svg.setAttribute('stroke-width','1.8');svg.setAttribute('stroke-linecap','round');svg.setAttribute('stroke-linejoin','round');svg.setAttribute('aria-hidden','true');for(const d of paths){const p=document.createElementNS(svg.namespaceURI,'path');p.setAttribute('d',d);svg.append(p);}return svg;};
   root.replaceChildren();
@@ -29,16 +23,16 @@ export async function renderSuggest({root,book,lang,siteRoot,words,submitContrib
     const help=el('p','Select a passage, then choose “Suggest a change”. Review all annotations before submitting.','workflow-note');
     const add=el('button',undefined,'button button-no-icon suggest-selection-action');add.append(icon(['M21 11V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v16l4-4h8','m13 11 6-6 3 3-6 6-4 1 1-4Z']),el('span','Suggest a change'));add.type='button';add.title='Suggest a change';add.setAttribute('aria-label','Suggest a change');add.setAttribute('aria-haspopup','dialog');add.disabled=true;add.hidden=true;
     readerURL.searchParams.set('view','suggest');
-    const frame=el('iframe');frame.title='Book to annotate';frame.src=readerURL.href;frame.className='suggest-reader';
+    const frame=el('iframe');frame.title='Book to annotate';frame.loading='lazy';frame.src=readerURL.href;frame.className='suggest-reader';
     const list=el('details',undefined,'suggest-annotations');list.setAttribute('aria-label','Draft annotations');
     const summary=el('summary');const count=el('span','0','suggest-annotation-count');count.setAttribute('aria-live','polite');
     summary.append(el('span','Annotations'),count,icon(['m6 9 6 6 6-6']));
     const annotationBody=el('div',undefined,'suggest-annotation-list');list.append(summary,annotationBody);
-    const form=el('form',undefined,'workflow-form suggest-proposal-form');
     const hidden=(name,value)=>{const n=el('input');n.type='hidden';n.name=name;n.value=value;form.append(n);return n;};
-    const annotationsField=hidden('annotations','');hidden('baseRevision',String(context.revision));hidden('annotationDraftKey',draftKey);
-    const submitInfo=el('span','','suggest-submit-info');submitInfo.setAttribute('aria-live','polite');
-    const submit=el('button','Submit','workflow-submit');submit.type='submit';const submitBar=el('div',undefined,'workflow-form suggest-submit-bar');submitBar.append(submitInfo,submit);form.append(submitBar);prepareContributionForm(form,lang);
+    const annotationsField=hidden('annotations','');
+    const revisionField=hidden('baseRevision',String(context.revision));
+    const draftField=hidden('annotationDraftKey',draftKey);
+    const heading=form.querySelector('[data-annotation-count]');
     const dialog=el('dialog',undefined,'suggest-dialog');dialog.setAttribute('aria-labelledby','suggest-dialog-title');
     const dialogHeader=el('header',undefined,'suggest-dialog-header');const dialogTitle=el('h2','Suggest a change');dialogTitle.id='suggest-dialog-title';
     const close=el('button',undefined,'site-icon-button suggest-dialog-close');close.type='button';close.title='Close';close.setAttribute('aria-label','Close suggestion');close.append(icon(['M6 6l12 12M18 6 6 18']));close.onclick=()=>dialog.close();dialogHeader.append(dialogTitle,close);
@@ -66,7 +60,11 @@ export async function renderSuggest({root,book,lang,siteRoot,words,submitContrib
     // Keep pointer activation from clearing the reader's selection before click.
     add.addEventListener('mousedown',event=>event.preventDefault());
     const persist=()=>{sessionStorage.setItem(draftKey,JSON.stringify(items));};
-    const show=()=>{count.textContent=String(items.length);count.setAttribute('aria-label',`${items.length} draft annotations`);annotationBody.replaceChildren();form.dataset.contributionReady=String(items.length>0);form.updateContributionState();submitInfo.textContent=items.length?`${items.length} annotation${items.length===1?'':'s'} ready`:'Add an annotation to submit';
+    const show=()=>{count.textContent=String(items.length);count.setAttribute('aria-label',`${items.length} draft annotations`);annotationBody.replaceChildren();
+      if (heading) heading.textContent = items.length ? `(${items.length})` : '';
+      annotationsField.value = items.length ? JSON.stringify(items) : '';
+      for (const field of [annotationsField, revisionField, draftField]) field.disabled = !items.length;
+      form.dispatchEvent(new Event('input'));
       if(!items.length)annotationBody.append(el('p','No annotations yet. Select a passage to add one.','workflow-note'));
       for(const item of items){const card=el('article',undefined,'dashboard-card');card.append(el('blockquote',item.quote),el('p',item.feedback));
         const controls=el('div',undefined,'dashboard-actions');
@@ -130,18 +128,11 @@ export async function renderSuggest({root,book,lang,siteRoot,words,submitContrib
       if(next.length>50||JSON.stringify(next).length>16000){status.textContent='This proposal is too large. Shorten the annotations or submit a smaller set.';return;}
       items=next;persist();show();dialog.close();
     };
-    form.onsubmit=async event=>{event.preventDefault();if(!items.length)return;annotationsField.value=JSON.stringify(items);
-      const submitted=await submitContribution(`ScriptaHub edition feedback: ${book.title?.[lang]||book.title?.en}`, [`Book ID: ${book.id}`,`Edition language: ${language}`,`Annotations: ${items.length}`],language,form);
-      if(submitted!==true)return;
-      const previous=document.referrer?new URL(document.referrer):null;
-      if(previous&&previous.origin===siteRoot.origin&&previous.pathname.startsWith(siteRoot.pathname)&&previous.pathname!==location.pathname&&history.length>1) {
-        history.back();
-      } else {
-        location.replace(standaloneReaderUrl(readerURL).href);
-      }
-    };
+    form.dataset.annotationLanguage = language;
     window.addEventListener('scroll',queuePosition,{capture:true,passive:true});window.addEventListener('resize',queuePosition);
     window.visualViewport?.addEventListener('scroll',queuePosition,{passive:true});window.visualViewport?.addEventListener('resize',queuePosition);
-    root.replaceChildren(help,add,frame,list,form,dialog);form.append(status);layoutObserver.observe(frame);show();
+    root.replaceChildren(help,add,frame,list,status);
+    form.after(dialog);
+    layoutObserver.observe(frame);show();
   }catch(error){status.textContent=error.message;}
 }

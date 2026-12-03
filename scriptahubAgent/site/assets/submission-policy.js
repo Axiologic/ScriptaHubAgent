@@ -2,6 +2,9 @@
 export const uploadLimits = Object.freeze({ count: 8, fileBytes: 50_000_000, totalBytes: 100_000_000 });
 export const coverImageBytes = 10_000_000;
 export const submissionBodyLimit = uploadLimits.totalBytes + coverImageBytes + 1024 * 1024;
+export function hasRevisionInstructions(values) {
+  return ['generate','upload'].includes(values.coverMode) || ['feedback','instructions','prompt','description'].some(field => values[field]?.trim());
+}
 
 export function validateCoverImage(file) {
   if (!file || !Number.isSafeInteger(file.size) || file.size < 1 || file.size > coverImageBytes) {

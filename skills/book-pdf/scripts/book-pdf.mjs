@@ -92,7 +92,7 @@ function protectHyphenatedWords() {
     node.replaceWith(fragment);
   }
 }
-async function exportPdf(input, output, language) {
+async function exportPdf(input, output, language, coverFile) {
   const root = await fs.realpath(process.cwd());
   const source = await fs.realpath(input);
   const target = path.resolve(root,output);
@@ -102,6 +102,11 @@ async function exportPdf(input, output, language) {
   }
   const locale = new Intl.Locale(language).language;
   const sourceHash = digest(await fs.readFile(source));
+  const cover = coverFile && await fs.realpath(coverFile);
+  const mime = cover && {'.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp','.svg':'image/svg+xml'}[path.extname(cover).toLowerCase()];
+  if (cover && (!cover.startsWith(root + path.sep) || !mime)) throw Error('Use a supported cover image inside the current run');
+  const coverBytes = cover && await fs.readFile(cover);
+  const coverSha256 = coverBytes && digest(coverBytes);
   await makeOutputDirectory(root,target);
   const temporary = target + '.' + randomUUID() + '.tmp';
   const browser = await openBrowser(process.env.VALIDATEBOOK_CHROMIUM || 'chromium-browser');
@@ -117,6 +122,19 @@ async function exportPdf(input, output, language) {
     const expected = readerWords(reader.text);
     if (!expected.length) throw Error('The full reader has no printable text');
     if (reader.brokenImages) throw Error('The full reader contains images that could not be loaded for the PDF');
+    if (coverBytes) {
+      const coverUrl = 'data:' + mime + ';base64,' + coverBytes.toString('base64');
+      await browser.evaluate(`(async () => {
+        const page = document.createElement('div');
+        page.style.cssText = 'display:grid;place-items:center;min-height:220mm;break-after:page;';
+        const image = new Image();
+        image.style.cssText = 'display:block;width:auto;height:auto;max-width:100%;max-height:220mm;object-fit:contain;';
+        image.src = ${JSON.stringify(coverUrl)};
+        await image.decode();
+        page.append(image);
+        document.body.prepend(page);
+      })()`);
+    }
     await browser.evaluate(`(${protectHyphenatedWords.toString()})()`);
     await browser.evaluate(`(() => {
       const style = document.createElement('style');
@@ -151,8 +169,9 @@ async function exportPdf(input, output, language) {
     await verifyPdfText(temporary,expected,footerText);
     await verifyPdfPages(temporary,browser);
     if (digest(await fs.readFile(source)) !== sourceHash) throw Error('HTML changed during PDF export');
+    if (cover && digest(await fs.readFile(cover)) !== coverSha256) throw Error('Cover changed during PDF export');
     await fs.rename(temporary,target);
-    return {status:'exported',sourceSha256:sourceHash,sha256:hash.digest('hex'),size:total};
+    return {status:'exported',sourceSha256:sourceHash,sha256:hash.digest('hex'),size:total,...(cover && {coverSha256})};
   } finally {
     await browser.close();
     await fs.rm(temporary,{force:true});
@@ -161,7 +180,7 @@ async function exportPdf(input, output, language) {
 
 try {
   const {positionals:[command,input,...extra],values} = parseArgs({allowPositionals:true,options:{
-    output:{type:'string'},language:{type:'string'}
+    output:{type:'string'},language:{type:'string'},cover:{type:'string'}
   }});
   if (command === 'moderation-render' && input && !extra.length && values.output) {
     try {
@@ -172,9 +191,9 @@ try {
     }
   } else {
     if (command !== 'export' || !input || extra.length || !values.output || !values.language) {
-      throw Error('Usage: book-pdf export INPUT.html --output FILE.pdf --language TAG');
+      throw Error('Usage: book-pdf export INPUT.html --output FILE.pdf --language TAG [--cover IMAGE]');
     }
-    console.log(JSON.stringify(await exportPdf(input,values.output,values.language)));
+    console.log(JSON.stringify(await exportPdf(input,values.output,values.language,values.cover)));
   }
 } catch (error) {
   console.error('book-pdf: ' + error.message);

@@ -1,7 +1,7 @@
 import { showToast } from './notifications.js';
 import './reading.js';
-import { newSubmissionId } from './submission-policy.js';
-import { dashboardText } from './dashboard-copy.js?v=admin-books-1';
+import { hasRevisionInstructions, newSubmissionId } from './submission-policy.js';
+import { dashboardText } from './dashboard-copy.js?v=collaborator-access-copy-1';
 import { currentChangeStatus } from './change-status.js';
 const root = new URL('../', import.meta.url);
 const t = (key, values) => dashboardText(document.documentElement.lang, key, values);
@@ -11,12 +11,32 @@ const adminContent = document.querySelector('#dashboard-admin-content');
 const tabs = [...document.querySelectorAll('[data-view]')];
 const adminTabs = [...adminPanel.querySelectorAll('[data-admin-view]')];
 const administrationTab = document.querySelector('#dashboard-admin-tab');
-const editionsTab = document.querySelector('#dashboard-editions-tab');
+const bookDialog = document.querySelector('#dashboard-book-dialog');
+const bookDialogBody = document.querySelector('#dashboard-book-dialog-body');
+const bookDialogTitle = document.querySelector('#dashboard-book-dialog-title');
+const bookDialogBook = document.querySelector('#dashboard-book-dialog-book');
+const bookDialogClose = bookDialog.querySelector('button');
+let bookDialogSelection, bookDialogContentKey;
 let data, view = 'books', adminView = 'settings', mutation = false, initialViewApplied = false;
 let publishedBooks = globalThis.SCRIPTA_COLLECTION?.books || [];
 const disclosureStates = new Map();
+const requestRowSnapshots = new WeakMap();
+const requestTypes = {
+  'book-proposal': 'Create book', manuscript: 'Create book', edit: 'Book corrections',
+  fork: 'Create derived book', animation: 'Book animation', translation: 'Book translation',
+  'librarian-feedback': 'Library feedback',
+};
 let refreshing = false;
 const editionSubmissionIds = new Map();
+const bookSearch = element('label', undefined, 'form-field dashboard-book-search');
+const bookSearchLabel = element('span');
+const bookSearchInput = element('input');
+bookSearchInput.type = 'search';
+bookSearch.append(bookSearchLabel, bookSearchInput);
+const bookList = element('div', undefined, 'dashboard-book-list');
+const bookSearchStatus = element('p', undefined, 'dashboard-meta');
+bookSearchStatus.setAttribute('role', 'status');
+bookSearchInput.addEventListener('input', filterBooks);
 const states = { open: 'Awaiting review', accepted: 'Accepted', rejected: 'Rejected', queued: 'Queued', cancelled: 'Cancelled', running: 'Running', stop_requested: 'Stop requested', completed: 'Completed', failed: 'Failed' };
 
 function element(tag, text, className) {
@@ -26,15 +46,29 @@ function element(tag, text, className) {
 function button(text, action) {
   const node = element('button', t(text), 'button button-no-icon'); node.type = 'button'; node.addEventListener('click', action); return node;
 }
+function lineIcon(shape) {
+  const icon = document.createElementNS('http://www.w3.org/2000/svg','svg');
+  for (const [name,value] of Object.entries({viewBox:'0 0 24 24',fill:'none',stroke:'currentColor','stroke-width':'1.8','stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'})) icon.setAttribute(name,value);
+  const path = document.createElementNS(icon.namespaceURI,'path');
+  path.setAttribute('d',shape);
+  icon.append(path);
+  return icon;
+}
 function reviewButton(decision, action) {
   const label = t(decision === 'accept' ? 'Approve' : 'Reject');
   const node = element('button', undefined, 'site-icon-button dashboard-review-action');
   node.type = 'button';node.dataset.decision = decision;node.title = label;node.setAttribute('aria-label',label);
-  const icon = document.createElementNS('http://www.w3.org/2000/svg','svg');
-  for (const [name,value] of Object.entries({viewBox:'0 0 24 24',fill:'none',stroke:'currentColor','stroke-width':'1.8','stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'})) icon.setAttribute(name,value);
-  const path = document.createElementNS(icon.namespaceURI,'path');
-  path.setAttribute('d',decision === 'accept' ? 'M7 10H3v11h4zM7 10l5-7a2 2 0 0 1 2 2v4h5a2 2 0 0 1 2 2l-1 8a2 2 0 0 1-2 2H7z' : 'M7 14H3V3h4zM7 14l5 7a2 2 0 0 0 2-2v-4h5a2 2 0 0 0 2-2l-1-8a2 2 0 0 0-2-2H7z');icon.append(path);node.append(icon);
+  node.append(lineIcon(decision === 'accept' ? 'M7 10H3v11h4zM7 10l5-7a2 2 0 0 1 2 2v4h5a2 2 0 0 1 2 2l-1 8a2 2 0 0 1-2 2H7z' : 'M7 14H3V3h4zM7 14l5 7a2 2 0 0 0 2-2v-4h5a2 2 0 0 0 2-2l-1-8a2 2 0 0 0-2-2H7z'));
   node.addEventListener('click',action);return node;
+}
+function annotationState(decision) {
+  const [state, label, icon] = decision === 'accept' ? ['accepted', 'Approved', 'm5 12 4 4L19 6']
+    : decision === 'reject' ? ['rejected', 'Rejected', 'm6 6 12 12M18 6 6 18']
+      : ['open', 'Awaiting review', 'M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z'];
+  const badge = element('span', t(label), 'dashboard-state dashboard-annotation-state');
+  badge.dataset.state = state;
+  badge.prepend(lineIcon(icon));
+  return badge;
 }
 function disclosure(key, className) {
   const node = element('details', undefined, className);
@@ -70,6 +104,13 @@ async function load({ background = false } = {}) {
     const nestedTab = adminTabs.find(tab => tab.dataset.adminView === requested);
     const tab = nestedTab ? administrationTab : tabs.find(tab => tab.dataset.view === requested);
     if (requested) selectView(tab && !tab.hidden ? tab : tabs[0], nestedTab ? requested : query.get('section') || 'settings');
+    if (view === 'books' && query.get('dialog') === 'collaborators') {
+      [...bookList.querySelectorAll('[data-book-dialog="collaborators"]')]
+        .find(action => action.dataset.bookId === query.get('book'))?.click();
+      const url = new URL(location.href);
+      url.searchParams.delete('dialog');
+      history.replaceState(history.state, '', url);
+    }
   }
 }
 async function refresh({ background = false } = {}) {
@@ -84,7 +125,8 @@ async function refresh({ background = false } = {}) {
 async function mutate(endpoint, body) {
   if (mutation) return false; mutation = true;
   const panel = view === 'admin' ? adminContent : content;
-  const controls = new Map([...panel.querySelectorAll('button')].map(node=>[node,node.disabled]));
+  const buttons = [...panel.querySelectorAll('button'), ...bookDialogBody.querySelectorAll('button')];
+  const controls = new Map(buttons.map(node=>[node,node.disabled]));
   for (const node of controls.keys()) node.disabled = true;
   try {
     const result = await api(endpoint, body);await load();
@@ -122,18 +164,138 @@ async function suggest(book) {
     location.assign(url.href);
   } catch (error) { showToast(error.message, 'error'); }
 }
-function bookCard(book) {
+function bookCard(book, edition, editionCycle, requests) {
   const owner = book.owner === data.user.id;
   const canManage = owner || data.canManageTasks;
   const title = catalogueTitle(book.id, book.title);
   const creation = book.creation, cycle = creation?.cycle;
   const publishedBook = Boolean(book.revision || book.origin === 'catalogue');
-  const status = publishedBook ? (creation ? states.completed : null) : cycle?.phase === 'funding' ? cycleCopy.funding : states[creation?.state];
+  const status = cycle?.phase === 'funding' ? cycleCopy.funding : states[creation?.state];
   const origin = t(book.origin === 'catalogue' ? 'Imported book' : 'Created book');
-  const node = card(title,status,publishedBook ? t('Accepted revision {revision} · {origin}', {revision:book.revision,origin}) : origin);
+  const node = card(title, null);
+  node.classList.add('dashboard-book-card');
   if (new URL(location.href).searchParams.get('book') === book.id) node.classList.add('dashboard-book-new');
-  if (!publishedBook && cycle?.phase === 'retryable') addCycleState(node,cycle,owner || (canManage && cycle.cost === 0));
-  if (!publishedBook && creation?.error && creation.error !== cycle?.issue) node.append(element('p',creation.error,'dashboard-meta'));
+  const header = node.querySelector('.dashboard-card-header');
+  header.classList.add('dashboard-book-hero');
+  const copy = header.querySelector('.dashboard-card-copy');
+  const catalogueBook = publishedBooks.find(item => item.id === book.id);
+  const presentation = catalogueBook && ScriptaBookView.model(catalogueBook);
+  const cover = element('img', undefined, 'dashboard-book-cover');
+  cover.alt = '';
+  cover.loading = 'lazy';
+  cover.decoding = 'async';
+  cover.dataset.bookCover = '';
+  cover.dataset.bookId = book.id;
+  if (presentation?.thumbnail) cover.src = presentation.thumbnail;
+  header.prepend(cover);
+  if (presentation?.category) copy.prepend(element('p', presentation.category, 'eyebrow dashboard-book-category'));
+  if (presentation?.subtitle) copy.append(element('p', presentation.subtitle, 'dashboard-book-subtitle'));
+  if (!book.contributionOnly) {
+    const meta = element('div', undefined, 'dashboard-meta dashboard-book-meta');
+    meta.append(bookOwnership(owner, canManage), element('span', publishedBook
+      ? t('Accepted revision {revision} · {origin}', {revision:book.revision, origin})
+      : origin));
+    copy.append(meta);
+  }
+  if (presentation?.description) copy.append(element('p', presentation.description, 'dashboard-book-description'));
+  const actions = element('div', undefined, 'dashboard-actions');
+  if (publishedBook || book.contributionOnly) {
+    const link = viewBookLink(book.id);
+    if (link) {
+      link.classList.add('button', 'button-quiet', 'button-no-icon');
+      actions.append(link);
+    }
+    if (publishedBook && !book.contributionOnly) {
+      const suggestChange = button('Propose changes', () => suggest(book));
+      suggestChange.classList.add('button-quiet');
+      actions.append(suggestChange);
+    }
+  }
+  const editionMessages = edition && (edition.pendingCount > 0 || edition.activeTask || editionCycle)
+    && appendEditionActions(actions, edition, editionCycle);
+  const notices = element('div', undefined, 'dashboard-book-notices');
+  if (!publishedBook && (status || cycle?.phase === 'retryable' || creation?.error)) {
+    const notice = element('div', undefined, 'dashboard-book-notice');
+    notice.dataset.tone = creation?.error || creation?.state === 'failed' ? 'error'
+      : cycle?.phase === 'retryable' ? 'warning' : 'info';
+    if (cycle?.phase === 'retryable') addCycleState(notice,cycle,owner || (canManage && cycle.cost === 0),actions);
+    else if (status) notice.append(element('p',t(status)));
+    if (creation?.error && (cycle?.phase !== 'retryable' || creation.error !== cycle.issue)) {
+      notice.append(element('p',creation.error));
+    }
+    notices.append(notice);
+  }
+  if (editionMessages) notices.append(editionMessages);
+  if (notices.childElementCount) header.prepend(notices);
+  if (requests) actions.append(bookDialogAction(book.id, 'requests', 'Editorial requests'));
+  if (canManage && !book.contributionOnly) actions.append(bookDialogAction(book.id, 'collaborators', 'Collaborators'));
+  if (actions.childElementCount) {
+    const controls = element('div', undefined, 'dashboard-book-actions');
+    controls.append(actions);
+    header.append(controls);
+  }
+
+  return node;
+}
+
+function bookDialogAction(bookId, kind, label) {
+  const opener = button(label, () => {
+    bookDialogSelection = {bookId, kind, label};
+    if (syncBookDialog()) bookDialog.showModal();
+    else bookDialogSelection = null;
+  });
+  opener.classList.add('button-quiet');
+  opener.dataset.bookDialog = kind;
+  opener.dataset.bookId = bookId;
+  opener.setAttribute('aria-haspopup', 'dialog');
+  opener.setAttribute('aria-controls', bookDialog.id);
+  return opener;
+}
+
+function syncBookDialog() {
+  if (!bookDialogSelection) return false;
+  const {bookId, kind, label} = bookDialogSelection;
+  const book = data.books.find(item => item.id === bookId);
+  const requests = kind === 'requests' && data.changes.filter(item => item.book_id === bookId);
+  const collaborators = kind === 'collaborators' && book && (data.canManageTasks || book.owner === data.user.id)
+    && data.collaborators.filter(item => item.book_id === bookId);
+  if (view !== 'books' || (!requests?.length && !collaborators)) {
+    bookDialog.close();
+    return false;
+  }
+  const title = catalogueTitle(bookId, book?.title || (requests && requests[0].title));
+  const key = JSON.stringify([bookId, kind, title, document.documentElement.lang, requests, collaborators, data.canManageTasks, data.user.id]);
+  if (key === bookDialogContentKey) return true;
+  for (const node of bookDialogBody.querySelectorAll('details[data-disclosure-key]')) {
+    disclosureStates.set(node.dataset.disclosureKey, node.open);
+  }
+  const focused = document.activeElement;
+  bookDialogTitle.textContent = t(label);
+  bookDialogBook.textContent = title;
+  if (requests) {
+    const list = requestList(requests, {showBookLink:false, showStatus:true, list:bookDialogBody.firstElementChild});
+    if (list.parentElement !== bookDialogBody) bookDialogBody.replaceChildren(list);
+  } else {
+    bookDialogBody.replaceChildren(collaboratorSection(bookId, collaborators));
+  }
+  if (focused && !focused.isConnected) bookDialogClose.focus();
+  bookDialogContentKey = key;
+  return true;
+}
+
+bookDialogClose.addEventListener('click', () => bookDialog.close());
+bookDialog.addEventListener('close', () => {
+  const previous = bookDialogSelection;
+  bookDialogSelection = bookDialogContentKey = null;
+  bookDialogBody.replaceChildren();
+  if (previous && view === 'books') {
+    const opener = [...bookList.querySelectorAll('[data-book-dialog]')]
+      .find(node => node.dataset.bookDialog === previous.kind && node.dataset.bookId === previous.bookId);
+    (opener || bookSearchInput).focus();
+  }
+});
+
+function bookOwnership(owner, canManage) {
   const ownership = element('span', undefined, 'dashboard-ownership');
   ownership.title = t(owner ? 'Your book' : canManage ? 'Managed as administrator' : 'Shared with you');
   ownership.setAttribute('role', 'img');
@@ -143,31 +305,28 @@ function bookCard(book) {
     : '<path d="M18 11V3H5a2 2 0 0 0-2 2v16a2 2 0 0 1 2-2h10M3 21a2 2 0 0 0 2 2h10M7 3v8l3-2 3 2V3"/><path d="m23 7 5-5a3 3 0 0 1 4 4l-6 6a2 2 0 0 1-3-3l5-5"/><circle cx="22" cy="17" r="2.5"/><circle cx="29" cy="17" r="2.5"/><path d="M17 26v-1a5 5 0 0 1 10 0v1m2-5a5 5 0 0 1 5 4v1"/>';
   ownership.classList.toggle('is-shared', !owner);
   ownership.innerHTML = `<svg viewBox="${owner ? '0 0 26 26' : '0 0 36 28'}" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${shape}</svg>`;
-  node.querySelector('.dashboard-meta').prepend(ownership);
-  const actions = element('div', undefined, 'dashboard-actions');
-  if (publishedBook) {
-    const link = viewBookLink(book.id);
-    if (link) actions.append(link);
-    actions.append(button('Suggest a change', () => suggest(book)));
+  return ownership;
+}
+
+function collaboratorSection(bookId, collaborators) {
+  const access = element('div', undefined, 'dashboard-book-collaborators');
+  access.append(element('p', t('Collaborators can view this book’s editorial requests and propose changes.'), 'dashboard-meta'));
+  for (const person of collaborators) {
+    const row = element('div', undefined, 'dashboard-collaborator');
+    row.append(element('span', person.name || person.email));
+    row.append(button('Remove access', () => {
+      if (confirm(t('Remove access for {name}?', { name: person.name || person.email }))) void mutate('/access', { bookId, email: person.email, remove: true });
+    })); access.append(row);
   }
-  node.querySelector('.dashboard-card-header').append(actions);
-  if (canManage) {
-    const access = detail('Collaborators', `book:${book.id}:collaborators`);
-    access.append(element('p', t('Collaborators can see the workspace and propose changes.'), 'dashboard-meta'));
-    for (const person of data.collaborators.filter(item => item.book_id === book.id)) {
-      const row = element('div', undefined, 'dashboard-collaborator');
-      row.append(element('span', person.name || person.email));
-      row.append(button('Remove access', () => {
-        if (confirm(t('Remove access for {name}?', { name: person.name || person.email }))) void mutate('/access', { bookId: book.id, email: person.email, remove: true });
-      })); access.append(row);
-    }
-    const invite = element('form'), label = element('label', t('Account email')), input = element('input');
-    input.type = 'email'; input.required = true; input.maxLength = 320; label.append(input);
-    const add = element('button', t('Add collaborator'), 'button button-no-icon'); add.type = 'submit'; invite.append(label, add);
-    invite.addEventListener('submit', event => { event.preventDefault(); void mutate('/access', { bookId: book.id, email: input.value }); });
-    access.append(invite, element('p', t('The account must have signed in to ScriptaHub at least once.'), 'dashboard-meta')); node.append(access);
-  }
-  return node;
+  const invite = element('form'), label = element('label', t('Account email')), input = element('input');
+  input.type = 'email'; input.required = true; input.maxLength = 320; label.append(input);
+  const add = element('button', t('Add collaborator'), 'button button-no-icon'); add.type = 'submit'; invite.append(label, add);
+  invite.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (await mutate('/access', { bookId, email: input.value })) invite.reset();
+  });
+  access.append(invite, element('p', t('The account must have signed in to ScriptaHub at least once.'), 'dashboard-meta'));
+  return access;
 }
 const cycleCopy = {
   funding: 'Confirming credits',
@@ -197,13 +356,16 @@ function viewBookLink(bookId) {
   link.href = url.href;
   return link;
 }
-function changeCard(change) {
-  const node = card(change.author_name || t('Account unavailable'), null, t('{date} · Based on revision {revision}', { date: date(change.created_at), revision: change.base_revision }), 'h3');
+function changeCard(change, showBookLink, showStatus) {
+  const revision = t('{date} · Based on revision {revision}', {date:date(change.created_at), revision:change.base_revision});
+  const subtitle = showStatus ? `${t(requestTypes[change.kind] || 'Other request')} · ${revision}` : revision;
+  const node = card(change.author_name || t('Account unavailable'), null, subtitle, 'h3');
   const statuses = element('div', undefined, 'dashboard-change-statuses');
   const current=currentChangeStatus(change);
   node.classList.remove('dashboard-card');
   node.classList.add('dashboard-change-card');node.dataset.state=current.state;
-  const link = viewBookLink(change.book_id);
+  if (showStatus) statuses.append(element('span', t(current.label), 'dashboard-state'));
+  const link = showBookLink && viewBookLink(change.book_id);
   if (link) statuses.append(link);
   if (statuses.childElementCount) node.querySelector('.dashboard-card-header').append(statuses);
   const information = detail('View proposed changes and documents', `change:${change.id}:information`);
@@ -218,18 +380,17 @@ function changeCard(change) {
     || (Boolean(change.book_id) && change.cycle?.cost === 0 && (data.canManageTasks || change.owner === data.user.id)));
   const decisions={...(change.payload.annotationDecisions || {})}, selected=new Set();
   if (annotations.length) {
-    const controls=element('div',undefined,'dashboard-actions');
-    const all=element('input');all.type='checkbox';all.setAttribute('aria-label','Select or deselect all annotations');
-    const label=element('label','Select all');label.prepend(all);controls.append(label);
+    const controls=element('div',undefined,'dashboard-actions dashboard-annotation-bulk');
+    const all=element('input');all.type='checkbox';
+    const label=element('label',t('Select all annotations'));label.prepend(all);controls.append(label);
     const checks=[];
     const bulk=decision=>{for(const [id,select] of checks)if(selected.has(id)){decisions[id]=decision;select.value=decision;}};
     if(canReview){controls.append(button('Approve selected',()=>bulk('accept')),button('Reject selected',()=>bulk('reject')));information.append(controls);}
     all.onchange=()=>{for(const [id,,check] of checks){check.checked=all.checked;if(all.checked)selected.add(id);else selected.delete(id);}};
     for(const item of annotations){
-      const row=element('article',undefined,'dashboard-card');
-      row.append(element('p',`${item.section || item.edition} · ${item.kind}`,'dashboard-meta'),element('blockquote',item.quote),element('p',item.feedback));
-      if(item.sources)row.append(element('p',item.sources,'dashboard-meta'));
-      row.append(button('View passage',async()=>{
+      const row = element('article', undefined, 'dashboard-annotation');
+      const header = element('header', undefined, 'dashboard-annotation-header');
+      const passage = button('View passage', async () => {
         try {
           const response=await fetch(new URL('collection.json',root),{cache:'no-store'});
           if(!response.ok)throw Error('Could not open the book context.');
@@ -240,17 +401,35 @@ function changeCard(change) {
           url.hash=new URLSearchParams({quote:item.quote,prefix:item.prefix||'',suffix:item.suffix||'',start:String(item.start)}).toString();
           window.open(url.href,'_blank','noopener');
         }catch(error){showToast(error.message, 'error');}
-      }));
+      });
+      passage.classList.add('button-quiet');
+      header.append(annotationState(decisions[item.id]), passage);
+
+      const comparison = element('div', undefined, 'dashboard-annotation-comparison');
+      const original = element('div', undefined, 'dashboard-annotation-original');
+      original.append(element('p', t('Original passage'), 'dashboard-annotation-label'), element('blockquote', item.quote));
+      const correction = element('div', undefined, 'dashboard-annotation-correction');
+      correction.append(element('p', t('Suggested correction'), 'dashboard-annotation-label'), element('p', item.feedback));
+      if (item.sources) correction.append(element('p', item.sources, 'dashboard-meta'));
+      comparison.append(original, correction);
+      row.append(header, element('p', `${item.section || item.edition} · ${item.kind}`, 'dashboard-meta'), comparison);
       if(canReview){
-        const check=element('input');check.type='checkbox';check.setAttribute('aria-label','Select annotation');check.onchange=()=>{if(check.checked)selected.add(item.id);else selected.delete(item.id);all.checked=selected.size===annotations.length;all.indeterminate=selected.size>0&&selected.size<annotations.length;};
-        const select=element('select');select.setAttribute('aria-label','Annotation decision');
-        for(const [value,text]of [['','Awaiting decision'],['accept','Approve'],['reject','Reject']]){const option=element('option',text);option.value=value;select.append(option);}
-        select.value=decisions[item.id]||'';select.onchange=()=>{decisions[item.id]=select.value;};checks.push([item.id,select,check]);row.prepend(check);row.append(select);
-      }else row.append(element('p',decisions[item.id]==='accept'?'Approved':decisions[item.id]==='reject'?'Rejected':'Awaiting review','dashboard-meta'));
+        const check=element('input');check.type='checkbox';check.onchange=()=>{if(check.checked)selected.add(item.id);else selected.delete(item.id);all.checked=selected.size===annotations.length;all.indeterminate=selected.size>0&&selected.size<annotations.length;};
+        const checkLabel = element('label', t('Select annotation'));
+        checkLabel.prepend(check);
+        const select=element('select');select.setAttribute('aria-label',t('Annotation decision'));
+        for(const [value,text]of [['','Awaiting decision'],['accept','Approve'],['reject','Reject']]){const option=element('option',t(text));option.value=value;select.append(option);}
+        select.value=decisions[item.id]||'';select.onchange=()=>{decisions[item.id]=select.value;};checks.push([item.id,select,check]);
+        const footer = element('div', undefined, 'dashboard-annotation-controls');
+        footer.append(checkLabel, select);
+        row.append(footer);
+      }
       information.append(row);
     }
   }
   const values = change.payload.metadata.values;
+  const mixed = annotations.length && hasRevisionInstructions(values);
+  let generalReview;
   const facts = element('dl',undefined,'dashboard-contribution-facts');
   const narrative = element('div',undefined,'dashboard-contribution-story');
   const instructionNames = new Set(['audience','purpose','scope','structure','viewpoints','qualityCriteria']);
@@ -277,6 +456,22 @@ function changeCard(change) {
     }
   }
   if (facts.childElementCount) information.append(facts);
+  if (mixed) {
+    narrative.prepend(element('h3', t('General changes')));
+    if (canReview) {
+      generalReview = element('select');
+      generalReview.setAttribute('aria-label', t('Decision on general changes'));
+      for (const [value, label] of [['', 'Awaiting decision'], ['accept', 'Approve'], ['reject', 'Reject']]) {
+        const option = element('option', t(label));
+        option.value = value;
+        generalReview.append(option);
+      }
+      narrative.append(generalReview);
+    } else {
+      const decision = change.state === 'accepted' ? 'accept' : change.state === 'rejected' ? 'reject' : '';
+      narrative.append(annotationState(change.payload.generalDecision || decision));
+    }
+  }
   if (narrative.childElementCount) information.append(narrative);
   change.payload.files.forEach((file, index) => {
     const link = element('a', file.originalName); link.href = new URL(`api/dashboard/files/${change.id}/${index}`, root);
@@ -291,7 +486,12 @@ function changeCard(change) {
     const actions=element('div',undefined,'dashboard-actions');
     actions.append(button('Finish review',()=>{
       if(annotations.some(item=>!['accept','reject'].includes(decisions[item.id]))){showToast(t('Approve or reject every annotation before finishing.'), 'error');return;}
-      if(confirm(t('Finish this review? Approved changes will wait for a new edition.'))) void mutate('/review',{changeId:change.id,decision:'accept',annotationDecisions:decisions});
+      if (generalReview && !generalReview.value) {
+        showToast(t('Approve or reject the general changes before finishing.'), 'error');
+        generalReview.focus();
+        return;
+      }
+      if(confirm(t('Finish this review? Approved changes will wait for a new edition.'))) void mutate('/review',{changeId:change.id,decision:generalReview?.value || 'accept',annotationDecisions:decisions});
     }));node.append(actions);
   } else if (canReview) {
     const actions = element('div', undefined, 'dashboard-actions dashboard-review-actions');
@@ -334,124 +534,119 @@ function taskCard(task) {
 
 async function requestEdition(bookId) {
   const edition=data.editions.find(item=>item.bookId===bookId);
-  if (!edition || mutation) return;
+  if (!edition?.pendingCount || edition.activeTask || mutation) return;
   const confirmedCost=data.pointsPolicy?.editionCost || 0;
   if (!confirm(t('Use {count} credits to create this edition?',{count:confirmedCost})))return;
   if(!editionSubmissionIds.has(bookId))editionSubmissionIds.set(bookId,newSubmissionId());
   if(await mutate('/editions',{bookId,submissionId:editionSubmissionIds.get(bookId),confirmedCost}))editionSubmissionIds.delete(bookId);
 }
-function editionRequestForm(selectedBook) {
-  const section=element('section',undefined,'dashboard-card');
-  section.append(element('h2',t('Request a new edition')));
-  const label=element('label',t('Book')), select=element('select');
-  select.dataset.editionBook = '';
-  const placeholder=element('option',t('Select a book'));placeholder.value='';select.append(placeholder);
-  for(const book of data.editions){const option=element('option',catalogueTitle(book.bookId, book.title || book.bookId));option.value=book.bookId;select.append(option);}
-  const submit=button('Submit new edition',()=>void requestEdition(select.value));
-  const note=element('p',undefined,'dashboard-meta');
-  function updateSelection() {
-    const book = data.editions.find(item => item.bookId === select.value);
-    submit.disabled = !book || Boolean(book.activeTask) || Boolean(data.editionCycles?.some(item => item.bookId === book.bookId));
-    note.textContent = !book ? '' : book.activeTask ? t('An edition is already pending or running.')
-      : t('Use {count} credits to create this edition?', {count:data.pointsPolicy?.editionCost || 0});
+function appendEditionActions(actions, edition, cycle) {
+  const messages = element('div', undefined, 'dashboard-book-notice');
+  messages.id = `dashboard-edition-status-${edition.bookId}`;
+  messages.dataset.tone = cycle?.issue ? (cycle.missing ? 'warning' : 'error') : 'info';
+  if (edition.activeTask) {
+    messages.append(element('p', t('An edition is already pending or running.'), 'dashboard-meta'));
+  } else if (edition.pendingCount > 0) {
+    messages.append(element('p', t('Approved changes awaiting publication: {count}', {count:edition.pendingCount}), 'dashboard-meta'));
   }
-  select.value = data.editions.some(book => book.bookId === selectedBook) ? selectedBook : '';
-  select.addEventListener('change', updateSelection);
-  updateSelection();
-  label.append(select);section.append(label,note,submit);return section;
+  if (!edition.activeTask || cycle?.phase !== 'active') addCycleState(messages, cycle, true, actions);
+  const submit = button('Request edition with approved changes', () => void requestEdition(edition.bookId));
+  submit.disabled = !edition.pendingCount || Boolean(edition.activeTask || cycle);
+  submit.setAttribute('aria-describedby', messages.id);
+  if (!submit.disabled) {
+    messages.append(element('p', t('Edition cost: {count} credits', {count:data.pointsPolicy?.editionCost || 0}), 'dashboard-meta'));
+  }
+  if (edition.pendingCount > 0) actions.append(submit);
+  return messages;
 }
-function renderChangeGroups(changes, target) {
+
+function groupRequests(changes) {
   const groups = new Map();
   for (const change of changes) {
     const key = change.book_id || null;
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(change);
   }
-  // The server returns newest first: preserve that order within and between books.
-  let index = 0;
-  for (const [bookId, requests] of groups) {
-    const section = disclosure(`group:${bookId || 'library'}`, 'dashboard-change-group');
-    const header = element('summary', undefined, 'dashboard-change-group-heading');
-    const title = element('h2');
-    const titleText = element('span', bookId ? catalogueTitle(bookId, requests[0].title) : t('Library feedback'), 'dashboard-change-group-title');
-    const requestTypes = {
-      'book-proposal': 'Create book', manuscript: 'Create book', edit: 'Book corrections',
-      fork: 'Create derived book', animation: 'Book animation', translation: 'Book translation',
-      'librarian-feedback': 'Library feedback',
-    };
-    const typeCounts = new Map();
-    for (const request of requests) {
-      const label = requestTypes[request.kind] || 'Other request';
-      typeCounts.set(label, (typeCounts.get(label) || 0) + 1);
+  return groups;
+}
+
+function requestList(requests, {showBookLink = true, showStatus = false, list} = {}) {
+  list ||= element('div', undefined, 'dashboard-change-group-list');
+  const existing = new Map([...list.children].map(node => [node.dataset.changeId, node]));
+  const rows = requests.map(change => {
+    const previous = existing.get(change.id);
+    const snapshot = JSON.stringify([change, document.documentElement.lang, data.user.id, data.canManageTasks]);
+    if (previous && requestRowSnapshots.get(previous) === snapshot) {
+      existing.delete(change.id);
+      return previous;
     }
-    const stateCounts = new Map();
-    for (const request of requests) {
-      const status = currentChangeStatus(request);
-      const summary = stateCounts.get(status.state) || {label:status.label,count:0};
-      summary.count++;stateCounts.set(status.state,summary);
-    }
-    const stateSummary = element('span', undefined, 'dashboard-change-group-states');
-    const icons = {
-      'Create book': '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20M6.5 3H20v19H6.5A2.5 2.5 0 0 1 4 19.5v-14A2.5 2.5 0 0 1 6.5 3Z"/><path d="M9 9h6m-3-3v6"/>',
-      'Book corrections': '<path d="m16 3 5 5-12 12-6 1 1-6L16 3Zm-2 2 5 5"/>',
-      'Create derived book': '<circle cx="6" cy="5" r="2"/><circle cx="18" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><path d="M6 7v10m0-4h6a6 6 0 0 0 6-6"/>',
-      'Book animation': '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="m10 8 6 4-6 4V8Z"/>',
-      'Book translation': '<path d="M3 5h12M9 3v2m4 0c-1 6-5 10-10 12m2-9c2 4 5 7 9 9m0 4 4-10 4 10m-6-4h4"/>',
-      'Library feedback': '<path d="M21 11a8 8 0 0 1-8 8H7l-4 3V11a9 9 0 0 1 18 0Z"/><path d="M8 9h8m-8 4h5"/>',
-    };
-    for (const [label, count] of typeCounts) {
-      const type = element('span', undefined, 'dashboard-change-group-type');
-      const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-      icon.setAttribute('viewBox', '0 0 24 24');icon.setAttribute('fill', 'none');
-      icon.setAttribute('stroke', 'currentColor');icon.setAttribute('stroke-width', '1.7');
-      icon.setAttribute('stroke-linecap', 'round');icon.setAttribute('stroke-linejoin', 'round');
-      icon.setAttribute('aria-hidden', 'true');icon.setAttribute('focusable', 'false');
-      icon.innerHTML = icons[label] || '<circle cx="12" cy="12" r="9"/><path d="M12 8v5m0 3h.01"/>';
-      type.append(icon, element('span', `${t(label)}${count > 1 ? ` (${count})` : ''}`));
-      stateSummary.append(type);
-    }
-    for (const state of ['running','stop_requested','failed','open','queued','accepted','completed','rejected','cancelled']) {
-      const summary = stateCounts.get(state);if (!summary) continue;
-      const indicator = element('span', undefined, 'dashboard-change-group-state');
-      indicator.append(element('span',t(summary.label)),element('strong',String(summary.count)));
-      indicator.dataset.state = state;indicator.title = `${t(summary.label)}: ${summary.count}`;
-      indicator.setAttribute('role','img');indicator.setAttribute('aria-label',indicator.title);
-      stateSummary.append(indicator);
-    }
-    titleText.append(stateSummary);
-    title.id = `${target.id}-change-group-${index++}`;section.setAttribute('aria-labelledby', title.id);
-    const count = element('span', String(requests.length), 'dashboard-change-group-count');
-    count.setAttribute('aria-label', `${t('Editorial requests')}: ${requests.length}`);
-    count.title = count.getAttribute('aria-label');
-    title.append(titleText, count);header.append(title);section.append(header);
-    const list = element('div', undefined, 'dashboard-change-group-list');
-    const edition = data.editions.find(item=>item.bookId === bookId);
-    const cycle = data.editionCycles?.find(item=>item.bookId === bookId);
-    if (edition && (edition.pendingCount > 0 || edition.activeTask || cycle)) {
-      const toolbar = element('div', undefined, 'dashboard-edition-toolbar');
-      const messages = element('div', undefined, 'dashboard-edition-messages');
-      const actions = element('div', undefined, 'dashboard-actions');
-      const note = element('p', edition.activeTask ? t('An edition is already pending or running.')
-        : t('{count} approved changes waiting for a new edition.', {count:edition.pendingCount}), 'dashboard-meta');
-      const submit = button('Submit new edition', async () => {
-        if (mutation) return;
-        const confirmedCost = data.pointsPolicy?.editionCost || 0;
-        if (confirmedCost && !confirm(t('Use {count} credits to create this edition?', {count:confirmedCost}))) return;
-        if (!editionSubmissionIds.has(bookId)) editionSubmissionIds.set(bookId,newSubmissionId());
-        if (await mutate('/editions',{bookId,submissionId:editionSubmissionIds.get(bookId),confirmedCost})) editionSubmissionIds.delete(bookId);
-      });
-      submit.disabled = Boolean(cycle || edition.activeTask) || !edition.pendingCount;
-      if (submit.disabled) submit.title = note.textContent;
-      messages.append(note);
-      addCycleState(messages, cycle, true, actions);
-      actions.append(submit);
-      toolbar.append(messages, actions);
-      list.append(toolbar);
-    }
-    for (const change of requests) list.append(changeCard(change));
-    section.append(list);
-    target.append(section);
+    const row = changeCard(change, showBookLink, showStatus);
+    row.dataset.changeId = change.id;
+    requestRowSnapshots.set(row, snapshot);
+    return row;
+  });
+  for (const row of existing.values()) row.remove();
+  for (const [index, row] of rows.entries()) {
+    const atIndex = list.children[index] || null;
+    if (row !== atIndex) list.insertBefore(row, atIndex);
   }
+  return list;
+}
+
+function requestGroup(requests, label, key) {
+  const section = disclosure(key, 'dashboard-change-group');
+  const header = element('summary', undefined, 'dashboard-change-group-heading');
+  const title = element('h2');
+  const titleText = element('span', label, 'dashboard-change-group-title');
+  const typeCounts = new Map();
+  for (const request of requests) {
+    const label = requestTypes[request.kind] || 'Other request';
+    typeCounts.set(label, (typeCounts.get(label) || 0) + 1);
+  }
+  const stateCounts = new Map();
+  for (const request of requests) {
+    const status = currentChangeStatus(request);
+    const summary = stateCounts.get(status.state) || {label:status.label,count:0};
+    summary.count++;stateCounts.set(status.state,summary);
+  }
+  const stateSummary = element('span', undefined, 'dashboard-change-group-states');
+  const icons = {
+    'Create book': '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20M6.5 3H20v19H6.5A2.5 2.5 0 0 1 4 19.5v-14A2.5 2.5 0 0 1 6.5 3Z"/><path d="M9 9h6m-3-3v6"/>',
+    'Book corrections': '<path d="m16 3 5 5-12 12-6 1 1-6L16 3Zm-2 2 5 5"/>',
+    'Create derived book': '<circle cx="6" cy="5" r="2"/><circle cx="18" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><path d="M6 7v10m0-4h6a6 6 0 0 0 6-6"/>',
+    'Book animation': '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="m10 8 6 4-6 4V8Z"/>',
+    'Book translation': '<path d="M3 5h12M9 3v2m4 0c-1 6-5 10-10 12m2-9c2 4 5 7 9 9m0 4 4-10 4 10m-6-4h4"/>',
+    'Library feedback': '<path d="M21 11a8 8 0 0 1-8 8H7l-4 3V11a9 9 0 0 1 18 0Z"/><path d="M8 9h8m-8 4h5"/>',
+  };
+  for (const [label, count] of typeCounts) {
+    const type = element('span', undefined, 'dashboard-change-group-type');
+    const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    icon.setAttribute('viewBox', '0 0 24 24');icon.setAttribute('fill', 'none');
+    icon.setAttribute('stroke', 'currentColor');icon.setAttribute('stroke-width', '1.7');
+    icon.setAttribute('stroke-linecap', 'round');icon.setAttribute('stroke-linejoin', 'round');
+    icon.setAttribute('aria-hidden', 'true');icon.setAttribute('focusable', 'false');
+    icon.innerHTML = icons[label] || '<circle cx="12" cy="12" r="9"/><path d="M12 8v5m0 3h.01"/>';
+    type.append(icon, element('span', `${t(label)}${count > 1 ? ` (${count})` : ''}`));
+    stateSummary.append(type);
+  }
+  for (const state of ['running','stop_requested','failed','open','queued','accepted','completed','rejected','cancelled']) {
+    const summary = stateCounts.get(state);if (!summary) continue;
+    const indicator = element('span', undefined, 'dashboard-change-group-state');
+    indicator.append(element('span',t(summary.label)),element('strong',String(summary.count)));
+    indicator.dataset.state = state;indicator.title = `${t(summary.label)}: ${summary.count}`;
+    indicator.setAttribute('role','img');indicator.setAttribute('aria-label',indicator.title);
+    stateSummary.append(indicator);
+  }
+  titleText.append(stateSummary);
+  title.id = `dashboard-${key.replaceAll(':', '-')}`;
+  section.setAttribute('aria-labelledby', title.id);
+  const count = element('span', String(requests.length), 'dashboard-change-group-count');
+  count.setAttribute('aria-label', `${t('Editorial requests')}: ${requests.length}`);
+  count.title = count.getAttribute('aria-label');
+  title.append(titleText, count);
+  header.append(title);
+  section.append(header, requestList(requests));
+  return section;
 }
 
 const dashboardSections = new Map();
@@ -462,7 +657,7 @@ function renderPointsSection(name, target) {
     node.append(element('p', t('Loading dashboard…'), 'dashboard-meta'));
     entry = {node};dashboardSections.set(name,entry);
     const modules = {
-      settings: () => import('./account-admin.js?v=animation-cost-1'),
+      settings: () => import('./account-admin.js?v=book-collaborators-1'),
       users: () => import('./account-users.js?v=user-layout-1'),
       points: () => import('./account-points.js?v=credit-release-1'),
     };
@@ -491,7 +686,10 @@ function renderAdministration() {
   adminContent.replaceChildren();
   if (adminView === 'reviews') {
     if (!data.changes.length) adminContent.append(element('div', t('No change requests.'), 'dashboard-empty'));
-    renderChangeGroups(data.changes, adminContent);
+    for (const [bookId, requests] of groupRequests(data.changes)) {
+      const label = bookId ? catalogueTitle(bookId, requests[0].title) : t('Library feedback');
+      adminContent.append(requestGroup(requests, label, `review:${bookId || 'library'}`));
+    }
   } else {
     if (!data.tasks.length) adminContent.append(element('div', t('No tasks.'), 'dashboard-empty'));
     for (const task of data.tasks) adminContent.append(taskCard(task));
@@ -502,11 +700,11 @@ function render() {
   const target = view === 'admin' ? adminContent : content;
   for (const node of target.querySelectorAll('details[data-disclosure-key]')) disclosureStates.set(node.dataset.disclosureKey, node.open);
   localize();
+  syncBookDialog();
   for (const tab of adminTabs) {
     tab.hidden = ['tasks','reviews'].includes(tab.dataset.adminView) ? !data.canManageTasks : !data.canManageUsers;
   }
   administrationTab.hidden = adminTabs.every(tab => tab.hidden);
-  editionsTab.hidden = !data.editions?.length;
   if (!data.canManageUsers) {
     for (const name of ['settings','users']) {
       dashboardSections.get(name)?.node.replaceChildren();
@@ -526,23 +724,56 @@ function render() {
     return;
   }
   if (view === 'points') { renderPointsSection(view, content); return; }
-  if (view === 'editions') {
-    if (editionsTab.hidden) selectView(tabs[0]);
-    else content.replaceChildren(editionRequestForm(content.querySelector('[data-edition-book]')?.value));
-    return;
+  renderBooks();
+}
+
+function searchableTitle(value) {
+  return String(value || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+}
+
+function filterBooks() {
+  const terms = searchableTitle(bookSearchInput.value).trim().split(/\s+/).filter(Boolean);
+  let matches = 0;
+  for (const card of bookList.children) {
+    card.hidden = !terms.every(term => card.dataset.searchTitle.includes(term));
+    if (!card.hidden) matches++;
   }
-  content.replaceChildren();
-  if (view === 'changes') {
-    const bookIds = new Set(data.books.map(book => book.id));
-    const changes = data.changes.filter(change => change.author === data.user.id || bookIds.has(change.book_id));
-    if (!changes.length) content.append(element('div', t('No change requests.'), 'dashboard-empty'));
-    renderChangeGroups(changes, content);
+  bookSearchStatus.textContent = matches ? '' : t('No books match your search.');
+}
+
+function renderBooks() {
+  const requestsByBook = groupRequests(data.changes);
+  const editions = new Map(data.editions.map(edition => [edition.bookId, edition]));
+  const cycles = new Map(data.editionCycles?.map(cycle => [cycle.bookId, cycle]));
+  const books = new Map(data.books.map(book => [book.id, book]));
+
+  // The dashboard also returns a contributor's own requests for books outside their workspace list.
+  for (const [bookId, requests] of requestsByBook) {
+    if (bookId && !books.has(bookId)) books.set(bookId, {id:bookId, title:requests[0].title, contributionOnly:true});
+  }
+  const libraryRequests = requestsByBook.get(null);
+  const library = libraryRequests && requestGroup(libraryRequests, t('Library feedback'), 'books:library');
+  if (!books.size) {
+    bookSearchInput.value = '';
+    content.replaceChildren(library || element('div', t('No books yet. Create a book to get started.'), 'dashboard-empty'));
     return;
   }
   const selectedBook = new URL(location.href).searchParams.get('book');
-  const books = selectedBook ? [...data.books].sort((a,b) => Number(b.id === selectedBook) - Number(a.id === selectedBook)) : data.books;
-  if (!books.length) content.append(element('div', t('No books yet. Create a book to get started.'), 'dashboard-empty'));
-  for (const book of books) content.append(bookCard(book));
+  const orderedBooks = [...books.values()];
+  if (selectedBook) orderedBooks.sort((a,b) => Number(b.id === selectedBook) - Number(a.id === selectedBook));
+
+  bookSearchLabel.textContent = t('Search books');
+  bookSearchInput.placeholder = t('Book title');
+  bookList.replaceChildren(...orderedBooks.map(book => {
+    const title = catalogueTitle(book.id, book.title);
+    const node = bookCard(book, editions.get(book.id), cycles.get(book.id), requestsByBook.get(book.id));
+    node.dataset.searchTitle = searchableTitle(title + ' ' + (book.title || ''));
+    return node;
+  }));
+  filterBooks();
+  if (bookSearch.parentElement !== content) content.replaceChildren(bookSearch, bookSearchStatus, bookList);
+  content.querySelector(':scope > .dashboard-change-group')?.remove();
+  if (library) content.append(library);
 }
 
 function markSelectedTab(tabList, selected) {
@@ -606,9 +837,9 @@ void refresh();
 // Keep asynchronous funding, publication and restoration status visible.
 setInterval(()=>{
   const activeAdminView = view === 'admin' && ['tasks','reviews'].includes(adminView);
-  if (!mutation && !refreshing && data && (view === 'books' || view === 'changes' || view === 'editions' || activeAdminView) && document.visibilityState === 'visible'
+  if (!mutation && !refreshing && data && (view === 'books' || activeAdminView) && document.visibilityState === 'visible'
     && (data.editionCycles?.length
-      || (view === 'editions' && data.editions?.some(item => item.activeTask))
+      || (view === 'books' && data.editions.some(item => item.activeTask))
       || data.changes.some(item => ['funding','active','restoring','published'].includes(item.cycle?.phase))
       || (activeAdminView && data.tasks.some(task => ['queued','running','stop_requested'].includes(task.state))))) void refresh({background:true});
 },5000);

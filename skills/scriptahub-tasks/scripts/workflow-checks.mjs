@@ -376,9 +376,12 @@ export async function verifyPackage(input,{hook=async()=>{}}={}) {
     if (task?.executionId !== input.executionId || task?.bookId !== input.bookId) throw Error('Package verification belongs to another task');
   }
   const editing = task?.type === 'scriptahub.edit';
+  const requirePdf = editing || input.requirePdf === true;
+  const editionPdfs = new Map();
+  const artwork = task && artworkRequirement(task);
   const readers = input.finalize || input.checkReadingRoutes
     ? await editionReaders(root, collectionPath, collection, input.bookId, names,
-      !editing, !editing, editing ? undefined : artworkRequirement(task), input.requirePdf === true)
+      true, !editing, artwork, requirePdf, editionPdfs)
     : null;
   if (input.finalize) {
     const prepared = await preparedPackage(input.directory,input.executionId,input.bookId);
@@ -391,7 +394,7 @@ export async function verifyPackage(input,{hook=async()=>{}}={}) {
   // Keep the validated baseline pinned. ScriptaHub checks whether the current
   // remote tip can accept the package when it actually publishes.
   const report={ok:true,executionId:input.executionId,bookId:input.bookId,packageRoot:input.packageRoot,fileCount:names.size,bytes,baseCommit:inventory.baseCommit,checkedAt:new Date().toISOString(),
-    inventory:{path:input.inventory,sha256:draftSha256},readingRoutesChecked:input.checkReadingRoutes === true,pdfRequired:input.requirePdf === true};
+    inventory:{path:input.inventory,sha256:draftSha256},readingRoutesChecked:input.checkReadingRoutes === true,pdfRequired:requirePdf};
   if (checksAudit) {
     const generated = ['scriptahub.book-proposal', 'scriptahub.fork'].includes(task.type);
     const scope = generated ? 'html_layout_integrity' : editing ? 'edition_layout_regression' : 'layout_and_structure';
@@ -412,7 +415,7 @@ export async function verifyPackage(input,{hook=async()=>{}}={}) {
     const plan = input.finalize && (editing || generated) ? (await jsonArtifact(input.editionPlan)).editions : null;
     if (input.finalize && (editing || generated) && (!Array.isArray(plan) || !plan.length)) throw Error('Missing edition validation plan');
     if (plan && new Set(plan.map(item => item.language)).size !== plan.length) throw Error('The edit plan repeats an affected language');
-    const expected = readers && generated ? [...readers.keys()]
+    const expected = readers && (generated || editing) ? [...readers.keys()]
       : directEditions.size ? [...directEditions.keys()] : plan?.map(item => item.language);
     if (expected && plan && (plan.length !== expected.length || plan.some(item => !expected.includes(item.language)))) throw Error('Edition plan must cover every required edition');
     if (plan && editing && (task.requests ?? []).some(request => request.language && !expected.includes(request.language))) {
@@ -420,6 +423,21 @@ export async function verifyPackage(input,{hook=async()=>{}}={}) {
     }
     if (expected?.length && (entries.length !== expected.length || new Set(entries.map(item => item.language)).size !== entries.length
       || entries.some(item => !expected.includes(item.language)))) throw Error('Independent audits must cover every required edition');
+    const pdfExports = {};
+    if (editing && input.finalize) {
+      for (const edition of plan) {
+        const {language, pdfExport} = edition;
+        if (!pdfExport) throw Error('Missing PDF export evidence for ' + language);
+        const receipt = await jsonArtifact(pdfExport);
+        const source = readers.get(language), pdf = editionPdfs.get(language);
+        const sourceSha256 = hash(await fs.readFile(path.join(root, source)));
+        if (receipt.status !== 'exported' || receipt.sourceSha256 !== sourceSha256 || receipt.sha256 !== pdf.sha256
+          || receipt.size !== pdf.size || (artwork.exportCover && (!pdf.coverSha256 || receipt.coverSha256 !== pdf.coverSha256))) {
+          throw Error('PDF export evidence does not match the final HTML, PDF or approved cover for ' + language);
+        }
+        pdfExports[language] = {sourceSha256, sha256:pdf.sha256, ...(artwork.exportCover && {coverSha256:pdf.coverSha256})};
+      }
+    }
     const candidates = new Set(), reports = [];
     let sourceContext;
     if (input.finalize && !editing) {
@@ -523,7 +541,8 @@ export async function verifyPackage(input,{hook=async()=>{}}={}) {
         executionId: input.executionId, runId: task.runId, bookId: input.bookId, publicationPermitted: true,
         audit: report.audit, reports, draftInventorySha256: draftSha256, inventorySha256: approved.sha256,
         destination,
-        ...(input.requirePdf === true && {requirePdf:true}),
+        ...(requirePdf && {requirePdf:true}),
+        ...(editing && {pdfExports}),
         ...(input.translationOutcome && {translationOutcome: input.translationOutcome})
       });
       report.approval = {inventory: approved.path, validation: validation.path};
@@ -541,7 +560,7 @@ async function auditedFile(root, names, entry) {
   return name;
 }
 
-export async function editionReaders(root, collectionPath, collection, bookId, names, requireAll, checkReadingRoutes = false, artwork, requirePdf = false) {
+export async function editionReaders(root, collectionPath, collection, bookId, names, requireAll, checkReadingRoutes = false, artwork, requirePdf = false, editionPdfs = new Map()) {
   const book = collection.books.find(entry => entry.id === bookId);
   const prefix = path.posix.dirname(collectionPath);
   const resource = value => typeof value === 'string' ? path.posix.join(prefix, value) : null;
@@ -566,9 +585,11 @@ export async function editionReaders(root, collectionPath, collection, bookId, n
       const pdf = resolve(edition.pdf);
       if (!filename?.endsWith('/' + language + '/book.pdf') || !names.has(pdf)) throw Error('Missing download PDF for ' + language);
       const bytes = await fs.readFile(path.join(root,pdf));
-      if (bytes.subarray(0,5).toString() !== '%PDF-' || (resources && checksums?.[filename] !== hash(bytes))) {
+      const sha256 = hash(bytes);
+      if (bytes.subarray(0,5).toString() !== '%PDF-' || (resources && checksums?.[filename] !== sha256)) {
         throw Error('Invalid download PDF for ' + language);
       }
+      editionPdfs.set(language, {sha256, size:bytes.length});
     }
     if (checkReadingRoutes) {
       const short = resolve(edition?.shortContent);
@@ -598,6 +619,7 @@ export async function editionReaders(root, collectionPath, collection, bookId, n
         }
         const image = await fs.readFile(path.join(root, file));
         const digest = hash(image);
+        if (role === 'cover' && requirePdf) editionPdfs.get(language).coverSha256 = digest;
         if (!image.length || (resources && checksums?.[filename] !== digest)
             || (artwork.sourceHash && artwork.sourceHash !== digest)) {
           throw Error('Invalid ' + role + ' bytes or checksum for ' + language);

@@ -66,7 +66,7 @@ export function checkPublicationPackage(manifest, target, bytes, oldCollection, 
   const checkArtwork = (metadata, resolve) => {
     translationOutcome(manifest.validation?.translationOutcome,{languages:Object.keys(metadata.editions || {})});
     if (manifest.coverRequired) for (const language of Object.keys(metadata.editions || {})) {
-      if (!metadata.coverUrl?.[language] || !metadata.thumbnailUrl?.[language]) fail('Each published language requires its generated cover and thumbnail');
+      if (!metadata.coverUrl?.[language] || !metadata.thumbnailUrl?.[language]) fail('Each published language requires its cover and thumbnail');
     }
     for (const field of ['coverUrl', 'thumbnailUrl']) for (const value of Object.values(metadata[field] || {})) {
       const name = resolve(value);
@@ -99,6 +99,34 @@ export function checkPublicationPackage(manifest, target, bytes, oldCollection, 
     }
     if ([...bytes.keys()].some(name => /\.pdf$/i.test(name) && !downloads.has(name))) {
       fail('Generated books can publish only their declared download PDFs');
+    }
+  };
+  const checkEditedEdition = (metadata, history, resolve, resolveHistory) => {
+    const current = history.editions.find(entry => entry.id === history.currentEdition);
+    if (!current || previousDocument.history.editions.some(entry => entry.id === current.id)) fail('Publish a distinct new edition');
+    const languages = Object.keys(metadata.editions || {});
+    const exports = manifest.validation?.pdfExports || {};
+    if (!languages.length || Object.keys(exports).length !== languages.length) fail('Edited editions require PDF export evidence for every language');
+    for (const language of languages) {
+      const {pdf, fullContent} = metadata.editions[language];
+      const pdfPath = resolve(pdf), htmlPath = resolve(fullContent);
+      const pdfBytes = pdfPath && bytes.get(pdfPath), htmlBytes = htmlPath && bytes.get(htmlPath);
+      const evidence = exports[language];
+      if (!pdfBytes || pdfBytes.subarray(0,5).toString() !== '%PDF-' || !htmlBytes?.length
+        || !pdfPath.endsWith('/' + current.id + '/' + language + '/book.pdf')
+        || evidence?.sha256 !== sha256(pdfBytes) || evidence?.sourceSha256 !== sha256(htmlBytes)
+        || resolveHistory(current.pdf?.[language]) !== pdfPath
+        || resolveHistory(current.readers?.[language]?.fullContent) !== htmlPath) {
+        fail('The edition requires a new PDF exported from its current HTML for ' + language);
+      }
+      const cover = metadata.coverUrl?.[language];
+      const coverPath = cover && resolve(cover);
+      if ((cover && resolveHistory(current.covers?.[language]) !== coverPath)
+        || (manifest.coverSourceHash && evidence.coverSha256 !== manifest.coverSourceHash)
+        || (manifest.editionCoverMode === 'generate' && (!coverPath?.includes('/' + current.id + '/')
+          || !bytes.get(coverPath)?.length || evidence.coverSha256 !== sha256(bytes.get(coverPath))))) {
+        fail('The edition history and PDF must match the approved cover for ' + language);
+      }
     }
   };
   const previousBook = oldCollection?.books?.find(book => book.id === manifest.bookId);
@@ -140,6 +168,17 @@ export function checkPublicationPackage(manifest, target, bytes, oldCollection, 
       if (!name.startsWith(full)) fail('Missing or unrelated book artwork');
       return name;
     });
+    if (editing) {
+      const resolve = value => value && target.root + packagePath(value);
+      const relative = value => value && full + packagePath(value);
+      checkEditedEdition(book, history, resolve, relative);
+      for (const [language, edition] of Object.entries(book.editions)) {
+        if (relative(metadata.editions?.[language]?.pdf) !== resolve(edition.pdf)
+          || relative(metadata.editions?.[language]?.fullContent) !== resolve(edition.fullContent)
+          || relative(metadata.coverUrl?.[language]) !== resolve(book.coverUrl?.[language])
+          || relative(metadata.thumbnailUrl?.[language]) !== resolve(book.thumbnailUrl?.[language])) fail('Book manifest and catalogue resources disagree for ' + language);
+      }
+    }
     checkGeneratedPdfs(book.editions, value => target.root + packagePath(value));
     if (generated && !hasGeneratedEdition(book.editions, value => target.root + packagePath(value))) {
       fail('A generated book requires full HTML; any declared PDF must be a valid PDF');
@@ -160,6 +199,10 @@ export function checkPublicationPackage(manifest, target, bytes, oldCollection, 
     if (document.id !== manifest.bookId || sha256(bytes.get(metadataPath)) !== book.sha256) fail('Book metadata integrity mismatch');
     if (document.contentDirectory && target.root + document.contentDirectory + '/book.json' !== metadataPath) fail('Book metadata path mismatch');
     checkArtwork(document.metadata, value => document.resources[value] && target.root + packagePath(document.resources[value]));
+    if (editing) {
+      const resolve = value => document.resources[value] && target.root + packagePath(document.resources[value]);
+      checkEditedEdition(document.metadata, document.history, resolve, resolve);
+    }
     checkGeneratedPdfs(document.metadata.editions, value => document.resources[value] && target.root + packagePath(document.resources[value]));
     const resources = new Set(Object.values(document.resources).map(value => target.root + packagePath(value)));
     for (const name of resources) if (!bytes.has(name)) fail(`Missing book resource: ${name}`);
