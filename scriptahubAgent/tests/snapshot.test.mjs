@@ -11,54 +11,39 @@ import { createSiteServer } from '../server.mjs';
 const codes = ['en', 'fr', 'de', 'es', 'pt', 'it', 'ro', 'pl'];
 
 async function fixture(root, id) {
-  const docs = path.join(root, 'docs');
-  const directory = `books/example/${id}`;
-  const bookRoot = path.join(docs, directory);
-  await fs.mkdir(path.join(bookRoot, 'en'), { recursive: true });
-  await fs.writeFile(path.join(bookRoot, 'manifest.json'), JSON.stringify({ id }));
-  await fs.writeFile(path.join(bookRoot, 'editions.json'), JSON.stringify({ currentEdition: 'edition-1', editions: [] }));
-  await fs.writeFile(path.join(bookRoot, 'en/book.html'), '<h1>Example</h1>');
-  await fs.mkdir(path.join(bookRoot, 'Animation'));
-  await fs.writeFile(path.join(bookRoot, 'Animation/index.html'), '<script src="../../assets/workflow.js?v=1"></script>');
-  const book = { id, directory, title: { en: 'Example' }, editions: { en: { book: `${directory}/en/book.html` } }, keywordIds: ['term:a'], keywords: Object.fromEntries(codes.map(code => [code, ['Example keyword']])) };
-  await fs.writeFile(path.join(docs, 'collection.json'), JSON.stringify({ bookCount: 1, books: [book] }));
-  return { docs, book };
+  const docs = path.join(root,'docs'), directory = `books/${id}`, contentDirectory = 'books/example';
+  const book = {id, directory, title:{en:'Example'}, editions:{en:{book:'en/book.html',fullContent:'en/full.html'}},
+    keywordIds:['term:a'],keywords:Object.fromEntries(codes.map(code=>[code,['Example keyword']]))};
+  const document = {schemaVersion:2,id,contentDirectory,metadata:book,history:{bookId:id,editions:[]},
+    resources:Object.fromEntries(['en/full.html','en/assets/figure.svg','en/book.pdf','outage.pdf'].map(name=>[name,contentDirectory+'/'+name]))};
+  const bytes = JSON.stringify(document);
+  await fs.mkdir(path.join(docs,contentDirectory,'en','assets'),{recursive:true});
+  await fs.writeFile(path.join(docs,contentDirectory,'book.json'),bytes);
+  await fs.writeFile(path.join(docs,contentDirectory,'en','full.html'),'<h1>Example</h1>');
+  await fs.writeFile(path.join(docs,'collection.json'),JSON.stringify({schemaVersion:2,bookCount:1,
+    books:[{id,path:contentDirectory+'/book.json',sha256:crypto.createHash('sha256').update(bytes).digest('hex')}]}));
+  return {docs,book,contentDirectory};
 }
 
-test('catalogue composition preserves paths and counts keywords across repositories', async t => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'scripta-snapshot-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
-  const one = await fixture(path.join(root, 'one'), 'bk-one');
-  const two = await fixture(path.join(root, 'two'), 'bk-two');
-  two.book.keywords.en[0] = 'example keyword';
-  await fs.writeFile(path.join(two.docs, 'collection.json'), JSON.stringify({ bookCount: 1, books: [two.book] }));
-  const dataDir = path.join(root, 'data');
-  const configPath = path.join(root, 'sources.json');
-  await fs.writeFile(configPath, JSON.stringify({ schemaVersion: 1, repositories: [{ id: 'one', path: path.dirname(one.docs), contentPath: 'docs' }, { id: 'two', path: path.dirname(two.docs), contentPath: 'docs' }] }));
-  const result = await buildSnapshot({ configPath, dataDir, allowLocal: true });
-  assert.equal(result.bookCount, 2);
-  assert.deepEqual((await fs.readdir(path.join(dataDir, 'snapshots', result.generation))).sort(), ['remote-books.json', 'site']);
-  const active = await activeSite(dataDir);
-  const collection = JSON.parse(await fs.readFile(path.join(active, 'collection.json'), 'utf8'));
-  assert.equal(collection.bookCount, 2);
-  assert.equal(collection.keywords.en[0].count, 2);
-  assert.equal(collection.keywords.en[0].label, 'Example keyword');
-  assert.match(await fs.readFile(path.join(active, 'collection.js'), 'utf8'), /^globalThis\.SCRIPTA_COLLECTION = /);
-  assert.equal(await fs.readFile(path.join(active, one.book.directory, 'en/book.html'), 'utf8'), '<h1>Example</h1>');
-  assert.equal(await fs.readFile(path.join(active, one.book.directory, 'Animation/index.html'), 'utf8'), '<script src="../../assets/workflow-bridge.js"></script><script src="../../assets/workflow.js"></script>');
-
-  const server = createSiteServer(active).listen(0, '127.0.0.1');
-  t.after(() => server.close());
-  await new Promise(resolve => server.once('listening', resolve));
-  const base = `http://127.0.0.1:${server.address().port}`;
-  const response = await fetch(`${base}/base-agent-additional-server/scriptahubAgent/3002/${one.book.directory}/en/book.html`);
-  assert.equal(response.status, 200);
-  assert.equal(await response.text(), '<h1>Example</h1>');
-  assert.equal((await fetch(`${base}/books/%2e%2e/manifest.json`)).status, 404);
-
-  await fs.rm(path.join(two.docs, two.book.directory, 'en/book.html'));
-  await assert.rejects(buildSnapshot({ configPath, dataDir, allowLocal: true }), /ENOENT|Missing file/);
-  assert.equal(await activeSite(dataDir), active);
+test('catalogue composition counts keywords across repositories and rejects duplicate identities', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(),'scripta-snapshot-'));
+  t.after(() => fs.rm(root,{recursive:true,force:true}));
+  const one = await fixture(path.join(root,'one'),'bk-one');
+  const two = await fixture(path.join(root,'two'),'bk-two');
+  const config = {schemaVersion:1,repositories:['https://example.test/one/collection.json','https://example.test/two/collection.json']};
+  const fetchImpl = async raw => {
+    const [,source,...parts] = new URL(raw).pathname.split('/');
+    return new Response(await fs.readFile(path.join(source==='one'?one.docs:two.docs,...parts)));
+  };
+  const resolved = await resolveSources(config,{fetchImpl});
+  const dataDir = path.join(root,'data');
+  const {site,bookCount} = await buildSnapshot({config,resolved,dataDir});
+  assert.equal(bookCount,2);
+  const index = JSON.parse(await fs.readFile(path.join(site,'collection.json')));
+  assert.deepEqual(index.books.map(book=>book.directory),['books/bk-one','books/bk-two']);
+  assert.equal(index.keywords.en[0].count,2);
+  await assert.rejects(buildSnapshot({config,resolved:[resolved[0],resolved[0]],dataDir}),/Duplicate book ID/);
+  assert.equal(await activeSite(dataDir),site);
 });
 
 test('unsafe paths and duplicate identities are refused', () => {
@@ -72,8 +57,7 @@ test('unsafe paths and duplicate identities are refused', () => {
 test('catalogue URLs detect changes and normalize GitHub blob links without branch fallback', async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'scripta-http-direct-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
-  const fixtureBook = await fixture(path.join(root, 'book'), 'bk-direct');
-  let text = await fs.readFile(path.join(fixtureBook.docs, 'collection.json'), 'utf8');
+  let text = JSON.stringify({schemaVersion:2,bookCount:0,books:[]});
   const urls = [];
   const fetchImpl = async url => { urls.push(String(url)); return new Response(text); };
   const url = 'https://books.example.org/published/collection.json';
@@ -81,7 +65,7 @@ test('catalogue URLs detect changes and normalize GitHub blob links without bran
   const first = await resolveSources(config, { fetchImpl });
   assert.deepEqual(urls, [url]);
   assert.equal(first[0].baseUrl, 'https://books.example.org/published/');
-  text = text.replace('Example keyword', 'Updated keyword');
+  text = JSON.stringify({...JSON.parse(text),revision:'updated'});
   const changed = await resolveSources(config, { fetchImpl });
   assert.notEqual(sourceState(first), sourceState(changed));
   assert.equal(sourceState(changed), sourceState(await resolveSources(config, { fetchImpl })));
@@ -95,7 +79,22 @@ test('catalogue URLs detect changes and normalize GitHub blob links without bran
   const nested = 'https://github.com/example/books/blob/main/published/collection.json';
   const nestedSource = await resolveSources({ ...config, repositories: [nested] }, { fetchImpl });
   assert.equal(nestedSource[0].baseUrl, 'https://raw.githubusercontent.com/example/books/main/published/');
-  await assert.rejects(resolveSources({ ...config, repositories: ['https://github.com/example/books.git'] }, { fetchImpl }), /direct HTTPS/);
+  const repository = 'https://github.com/example/books.git';
+  const fetchRepository = async value => {
+    urls.push(String(value));
+    return new URL(value).hostname === 'api.github.com'
+      ? Response.json({ default_branch: 'master' })
+      : new Response(text);
+  };
+  const [discovered] = await resolveSources({ ...config, repositories: [repository] }, { fetchImpl: fetchRepository });
+  assert.equal(urls.at(-2), 'https://api.github.com/repos/example/books');
+  assert.equal(discovered.repositoryUrl, repository);
+  assert.equal(discovered.source.url, raw);
+  await assert.rejects(resolveSources({ ...config, repositories: [repository, blob] }, { fetchImpl: fetchRepository }), /Duplicate source/);
+  const missingCatalogue = async value => new URL(value).hostname === 'api.github.com'
+    ? Response.json({ default_branch: 'main' })
+    : new Response(null, { status: 404 });
+  await assert.rejects(resolveSources({ ...config, repositories: [repository] }, { fetchImpl: missingCatalogue }), /main\/collection.json HTTP 404/);
   await assert.rejects(resolveSources({ ...config, repositories: [{ url }] }, { fetchImpl }), /URL strings/);
   await assert.rejects(resolveSources(config, { fetchImpl: async () => new Response('Missing', { status: 404 }) }), /HTTP 404/);
 });
@@ -130,12 +129,12 @@ test('content-only HTTP repository is read on demand and the running site switch
   });
   const config = { schemaVersion: 1, repositories: [{ id: 'books', baseUrl: `http://127.0.0.1:${origin.address().port}/` }] };
   const resolved = await resolveSources(config, { allowLocal: true });
-  assert.deepEqual(calls.map(call => call.path), ['/collection.json']);
+  assert.deepEqual(calls.map(call => call.path), ['/collection.json','/books/example/book.json']);
   const unchanged = await resolveSources(config, { allowLocal: true });
   assert.equal(sourceState(resolved), sourceState(unchanged));
   assert.match(calls.at(-1).ifNoneMatch, /^"[a-f0-9]{64}"$/);
   const snapshot = await buildSnapshot({ config, resolved, dataDir, allowLocal: true });
-  assert.deepEqual(calls.map(call => call.path), ['/collection.json', '/collection.json']);
+  assert.deepEqual(calls.map(call => call.path), ['/collection.json','/books/example/book.json','/collection.json']);
   await assert.rejects(fs.stat(path.join(snapshot.site, 'books')), /ENOENT/);
   assert.deepEqual((await fs.readdir(path.dirname(snapshot.site))).sort(), ['remote-books.json', 'site']);
   server = createSiteServer(snapshot.site);
@@ -144,18 +143,17 @@ test('content-only HTTP repository is read on demand and the running site switch
   const bookUrl = new URL(`${first.book.directory}/en/book.html`, base);
   const html = await fetch(bookUrl);
   assert.equal(html.headers.get('content-type'), 'text/html; charset=utf-8');
-  assert.equal(await html.text(), '<h1>Example</h1>');
-  assert.equal(calls.at(-1).path, `/${first.book.directory}/en/book.html`);
-  assert.equal((await fetch(bookUrl, { method: 'HEAD' })).status, 200);
+  assert.match(await html.text(), /data-reading-format="read"/);
+  const readerUrl = new URL(`${first.book.directory}/en/full.html`,base);
+  assert.equal(await (await fetch(readerUrl)).text(),'<h1>Example</h1>');
+  assert.equal(calls.at(-1).path, '/books/example/en/full.html');
+  assert.equal((await fetch(readerUrl, { method: 'HEAD' })).status, 200);
   assert.equal(calls.at(-1).method, 'HEAD');
-  const animation = await (await fetch(new URL(`${first.book.directory}/Animation/`, base))).text();
-  assert.match(animation, /workflow-bridge\.js/);
-  await fs.mkdir(path.join(first.docs, first.book.directory, 'en/assets'));
-  await fs.writeFile(path.join(first.docs, first.book.directory, 'en/assets/figure.svg'), '<svg></svg>');
+  await fs.writeFile(path.join(first.docs, first.contentDirectory, 'en/assets/figure.svg'), '<svg></svg>');
   const image = await fetch(new URL(`${first.book.directory}/en/assets/figure.svg`, base));
   assert.equal(image.headers.get('content-type'), 'image/svg+xml');
   assert.equal(await image.text(), '<svg></svg>');
-  await fs.writeFile(path.join(first.docs, first.book.directory, 'en/book.pdf'), '%PDF-123456789');
+  await fs.writeFile(path.join(first.docs, first.contentDirectory, 'en/book.pdf'), '%PDF-123456789');
   const pdf = await fetch(new URL(`${first.book.directory}/en/book.pdf`, base), { headers: { range: 'bytes=0-4' } });
   assert.equal(pdf.status, 206);
   assert.equal(pdf.headers.get('content-range'), 'bytes 0-4/14');
@@ -174,107 +172,9 @@ test('content-only HTTP repository is read on demand and the running site switch
   server.setSiteRoot(next.site);
   assert.equal((await (await fetch(new URL('collection.json', base))).json()).books[0].id, 'bk-second');
   assert.equal((await fetch(bookUrl)).status, 404);
-  assert.equal(await (await fetch(new URL(`${second.book.directory}/en/book.html`, base))).text(), '<h1>Example</h1>');
+  assert.equal(await (await fetch(new URL(`${second.book.directory}/en/full.html`, base))).text(), '<h1>Example</h1>');
   const priorSite = await activeSite(dataDir);
-  updated[0].collection.books[0].directory = '../private';
-  await assert.rejects(buildSnapshot({ config, resolved: updated, dataDir, allowLocal: true }), /Unsafe/);
-  assert.equal(await activeSite(dataDir), priorSite);
+  await fs.writeFile(path.join(first.docs,'collection.json'),JSON.stringify({schemaVersion:1,bookCount:0,books:[]}));
+  await assert.rejects(buildSnapshot({config,dataDir,allowLocal:true}),/catalogue schema 2/);
+  assert.equal(await activeSite(dataDir),priorSite);
 });
-
-test('legacy reader resources use the agent landing page at the original URL, including existing snapshots', async t => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(),'scripta-legacy-reader-'));
-  const source = await fixture(path.join(root,'published'),'bk-legacy');
-  const directory = source.book.directory;
-  source.book.title = {ro:'Cartea publicată'};
-  source.book.shortDescription = {ro:'Descrierea cărții'};
-  source.book.editions = {ro:{book:`${directory}/ro/book.html`,fullContent:`${directory}/ro/full_content.html`,shortContent:`${directory}/ro/short_content.html`}};
-  await fs.mkdir(path.join(source.docs,directory,'ro'));
-  const full = '<main data-reader-content>Conținutul integral</main>';
-  const short = '<main data-reader-content>Rezumatul de zece minute</main>';
-  await fs.writeFile(path.join(source.docs,directory,'ro/book.html'),full);
-  await fs.writeFile(path.join(source.docs,directory,'ro/full_content.html'),full);
-  await fs.writeFile(path.join(source.docs,directory,'ro/short_content.html'),short);
-  await fs.writeFile(path.join(source.docs,'collection.json'),JSON.stringify({schemaVersion:1,bookCount:1,books:[source.book]}));
-  const requests = [];
-  const origin = http.createServer(async(req,res)=>{
-    requests.push(req.url);
-    try {res.end(await fs.readFile(path.join(source.docs,new URL(req.url,'http://fixture').pathname)));}
-    catch {res.writeHead(404);res.end();}
-  });
-  await new Promise(resolve=>origin.listen(0,'127.0.0.1',resolve));
-  let server;
-  t.after(async()=>{
-    if(server) await new Promise(resolve=>server.close(resolve));
-    await new Promise(resolve=>origin.close(resolve));
-    await fs.rm(root,{recursive:true,force:true});
-  });
-  const config={schemaVersion:1,repositories:[{id:'legacy',baseUrl:`http://127.0.0.1:${origin.address().port}/`}]};
-  const resolved=await resolveSources(config,{allowLocal:true});
-  const snapshot=await buildSnapshot({config,resolved,dataDir:path.join(root,'data'),allowLocal:true});
-  // Old snapshots did not retain book metadata in their routing manifest.
-  const routesFile=path.join(snapshot.site,'../remote-books.json');
-  const routes=JSON.parse(await fs.readFile(routesFile));delete routes.books[0].book;
-  await fs.writeFile(routesFile,JSON.stringify(routes));
-  server=createSiteServer(snapshot.site);
-  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
-  const base=`http://127.0.0.1:${server.address().port}/base-agent-additional-server/scriptahubAgent/3002/`;
-  const pageUrl=new URL(`${directory}/ro/book.html?lang=ro`,base);
-  const before=requests.length;
-  const response=await fetch(pageUrl),markup=await response.text();
-  assert.equal(response.status,200);assert.equal(response.url,pageUrl.href);
-  assert.match(markup,/Cartea publicată/);
-  assert.match(markup,/data-reading-format="short"/);assert.match(markup,/data-reading-format="read"/);
-  assert.doesNotMatch(markup,/data-download-pdf/);
-  assert.equal(requests.length,before,'landing is rendered without fetching legacy book.html');
-  for(const [format,content] of [['read',full],['short',short]]) {
-    const href=markup.match(new RegExp(`data-reading-format="${format}"[^>]*href="([^"]+)"`))[1].replaceAll('&amp;','&');
-    const reader=new URL(href,pageUrl);
-    assert.equal(reader.pathname,new URL('reader/index.html',base).pathname);
-    assert.equal(reader.searchParams.get('language'),'ro');
-    assert.equal((await fetch(reader)).status,200);
-    assert.equal(await (await fetch(new URL(reader.searchParams.get('html'),reader))).text(),content);
-  }
-  const head=await fetch(pageUrl,{method:'HEAD'});
-  assert.equal(head.status,200);assert.equal(await head.text(),'');
-});
-
-for (const format of ['fullContent', 'shortContent', 'otherLanguage']) {
-  test(`legacy ${format} sharing a book page URL remains readable`, async t => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'scripta-legacy-shared-'));
-    const site = path.join(root, 'site');
-    await fs.mkdir(site);
-    const directory = 'books/legacy-shared';
-    const resource = `${directory}/en/book.html`;
-    const editions = {en: {book: resource}};
-    if (format === 'otherLanguage') editions.ro = {book: `${directory}/ro/book.html`, fullContent: resource};
-    else editions.en[format] = resource;
-    const book = {id: 'legacy-shared', directory, title: {en: 'Shared resource'}, editions};
-    await fs.writeFile(path.join(site, 'collection.json'), JSON.stringify({schemaVersion: 1, bookCount: 1, books: [book]}));
-    const manuscript = '<main data-reader-content>Original manuscript</main>';
-    const requests = [];
-    const origin = http.createServer((req, res) => {
-      requests.push(req.url);
-      res.setHeader('content-type', 'text/html');
-      res.end(req.method === 'HEAD' ? undefined : manuscript);
-    });
-    let server;
-    t.after(async () => {
-      if (server) await new Promise(resolve => server.close(resolve));
-      await new Promise(resolve => origin.close(resolve));
-      await fs.rm(root, {recursive: true, force: true});
-    });
-    await new Promise(resolve => origin.listen(0, '127.0.0.1', resolve));
-    await fs.writeFile(path.join(root, 'remote-books.json'), JSON.stringify({schemaVersion: 1,
-      books: [{directory, baseUrl: `http://127.0.0.1:${origin.address().port}/`}]}));
-    server = createSiteServer(site);
-    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-    const url = `http://127.0.0.1:${server.address().port}/${resource}`;
-    const response = await fetch(url);
-    assert.equal(response.status, 200);
-    assert.equal(await response.text(), manuscript);
-    const head = await fetch(url, {method: 'HEAD'});
-    assert.equal(head.status, 200);
-    assert.equal(await head.text(), '');
-    assert.deepEqual(requests, [`/${resource}`, `/${resource}`]);
-  });
-}

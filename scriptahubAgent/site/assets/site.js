@@ -151,14 +151,14 @@
     pt: "A carregar a biblioteca…", it: "Caricamento della biblioteca…", ro: "Se încarcă biblioteca…", pl: "Ładowanie biblioteki…",
   };
   const emptyShelfLabels = {
-    en: "The library is loading. Books will appear here when the catalogue is ready.",
-    fr: "La bibliothèque se charge. Les livres apparaîtront ici lorsque le catalogue sera prêt.",
-    de: "Die Bibliothek wird geladen. Bücher erscheinen hier, sobald der Katalog bereit ist.",
-    es: "La biblioteca se está cargando. Los libros aparecerán aquí cuando el catálogo esté listo.",
-    pt: "A biblioteca está a carregar. Os livros aparecerão aqui quando o catálogo estiver pronto.",
-    it: "La biblioteca si sta caricando. I libri appariranno qui quando il catalogo sarà pronto.",
-    ro: "Biblioteca se încarcă. Cărțile vor apărea aici când catalogul este gata.",
-    pl: "Biblioteka się ładuje. Książki pojawią się tutaj, gdy katalog będzie gotowy.",
+    en: "There are no books in the catalogue yet.",
+    fr: "Le catalogue ne contient encore aucun livre.",
+    de: "Der Katalog enthält noch keine Bücher.",
+    es: "Todavía no hay libros en el catálogo.",
+    it: "Non ci sono ancora libri nel catalogo.",
+    pt: "Ainda não há livros no catálogo.",
+    ro: "Catalogul nu conține încă nicio carte.",
+    pl: "W katalogu nie ma jeszcze książek.",
   };
   const featuredBooks = (() => {
     const pool = [...collection.books];
@@ -169,23 +169,6 @@
     return pool;
   })();
   const missionStripBooks = featuredBooks;
-  let catalogueRefreshTimer;
-  function watchCatalogueChanges() {
-    if (catalogueRefreshTimer) return;
-    const initialCatalogue = JSON.stringify(collection);
-    catalogueRefreshTimer = setInterval(async () => {
-      try {
-        const response = await fetch(new URL("collection.json", siteRootUrl), { cache: "no-store" });
-        if (!response.ok) return;
-        const current = await response.json();
-        if (Array.isArray(current.books) && JSON.stringify(current) !== initialCatalogue) {
-          clearInterval(catalogueRefreshTimer);
-          catalogueRefreshTimer = null;
-          location.reload();
-        }
-      } catch { /* Retry on the next check. */ }
-    }, collection.books.length ? 60000 : 5000);
-  }
   const queryLanguage = () => new URLSearchParams(location.search).get("lang")?.toLowerCase().split("-")[0];
   const browserLanguage = () => (navigator.languages || [navigator.language || "en"])
     .map((item) => String(item).toLowerCase().split("-")[0]).find((item) => supported.includes(item));
@@ -909,13 +892,12 @@
     const trigger = document.querySelector("[data-cover-preview]");
     if (!trigger) return;
     const dialog = document.createElement("dialog");
-    dialog.className = "cover-preview";
+    dialog.className = "site-dialog cover-preview";
     dialog.setAttribute("aria-label", trigger.getAttribute("aria-label"));
     const close = document.createElement("button");
     close.type = "button";
-    close.className = "cover-preview-close";
+    close.className = "site-icon-button site-dialog-close site-dialog-close-overlay";
     close.setAttribute("aria-label", cloudCloseLabel[language]);
-    close.textContent = "×";
     const artwork = trigger.querySelector("img").cloneNode();
     dialog.append(close, artwork);
     document.body.append(dialog);
@@ -1196,7 +1178,6 @@
     const missionBooks = document.querySelector("[data-mission-books]");
     const featuredBook = document.querySelector("[data-featured-book]");
     if (missionBooks) setupMissionBookStrip(missionBooks, language, featuredBook);
-    watchCatalogueChanges();
     replaceText("[data-discover-kicker]", words.discoverKicker); replaceText("[data-discover-title]", discoveryTitles[language]); replaceText("[data-search-label]", words.search);
     replaceText("[data-library-kicker]", librarianSectionLabels[language].kicker); replaceText("[data-library-title]", librarianSectionLabels[language].title);
     replaceText("[data-library-lead]", librarianMissionPrompt[language]);
@@ -1226,7 +1207,7 @@
   setupSiteScale();
   setupCardNavigation();
   if (isBookPage()) { ScriptaBookView.page(collection.books.find(book => book.id === document.body.dataset.bookId), language); localizeGlobalHeader(language); setupSearch(language); setupBookHeroAlignment(); setupBookReading(language); setupCoverPreview(language); }
-  else if (isAppPage()) { document.documentElement.lang = language; localizeGlobalHeader(language); setLanguagePicker(language); setupSearch(language); if (document.querySelector("[data-all-books]")) watchCatalogueChanges(); }
+  else if (isAppPage()) { document.documentElement.lang = language; localizeGlobalHeader(language); setLanguagePicker(language); setupSearch(language); }
   else renderHome(language);
   if (document.querySelector('.header-account-menu')) {
     void refreshHeaderSession();

@@ -9,7 +9,6 @@ import {artworkFields, artworkPath, artworkRequirement} from './publication-artw
 
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 const safePath = value => typeof value === 'string' && value.split('/').every(part => /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(part));
-const escape = value => String(value).replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[char]);
 const summaryMarker = /<meta\b(?=[^>]*\sname\s*=\s*["']summary-generator["'])(?=[^>]*\scontent\s*=\s*["']comprehensivesummary-skill["'])[^>]*>/i;
 
 export function applyManuscriptPresentation(html, values) {
@@ -43,35 +42,25 @@ export async function prepareReadingRoutes({executionId, directory, collectionPa
     const catalogue = pkg + '/' + collectionPath;
     const collection = await readJson(catalogue);
     const book = collection.books.find(book => book.id === claim.bookId);
-    if (!book || ![1,2].includes(collection.schemaVersion)) throw Error('The catalogue must contain the claimed book');
-    if (destination.schemaVersion !== collection.schemaVersion) {
-      throw Error('The package schema differs from the selected catalogue schema');
-    }
-    const modern = destination.schemaVersion === 2;
+    if (!book || collection.schemaVersion !== 2) throw Error('The schema 2 catalogue must contain the claimed book');
     const base = path.posix.dirname(catalogue);
-    if (!modern && !book.directory?.endsWith('/' + claim.bookId)) {
-      throw Error('Book directory does not match the claimed task');
-    }
-    const metadataPath = modern ? book.path : book.directory + '/manifest.json';
-    if (!safePath(metadataPath) || !metadataPath.startsWith('books/')) throw Error('Invalid book metadata path');
-    const file = base + '/' + metadataPath;
+    if (!safePath(book.path) || !/^books\/[a-z0-9]+(?:-[a-z0-9]+)*\/book\.json$/.test(book.path)) throw Error('Invalid book metadata path');
+    const file = base + '/' + book.path;
     const document = await readJson(file);
-    const metadata = modern ? document.metadata : document;
-    if (!metadata || (!modern && metadata.id !== book.id)
-      || (modern && ((metadata.id && metadata.id !== book.id) || (document.id && document.id !== book.id)))) {
+    const metadata = document.metadata;
+    if (!metadata || (metadata.id && metadata.id !== book.id) || (document.id && document.id !== book.id)) {
       throw Error('Book metadata belongs to another book');
     }
-    if (modern) metadata.id = book.id;
+    metadata.id = book.id;
     const bookRoot = path.posix.dirname(file);
     const bookRelative = path.posix.relative(base, bookRoot);
     const languages = Object.keys(editions);
     const matchesLanguages = saved => Object.keys(saved ?? {}).every(language => languages.includes(language));
-    if (!matchesLanguages(metadata.editions) || (!modern && !matchesLanguages(book.editions))) throw Error('Provide resources for each included edition');
-    const chosen = {}, landings = [];
+    if (!matchesLanguages(metadata.editions)) throw Error('Provide resources for each included edition');
+    const chosen = {};
     for (const [language, input] of Object.entries(editions)) {
       if (!/^[a-z]{2,3}(?:-[A-Za-z0-9]+)*$/.test(language)) throw Error('Invalid edition language');
-      const required = modern ? [input.fullContent, input.comprehensiveSummary] : [language + '/full_content.html', language + '/comprehensive-summary.html'];
-      const [full, short] = required;
+      const {fullContent:full, comprehensiveSummary:short} = input;
       const landing = language + '/book.html';
       if (!safePath(full) || !safePath(short) || full === short || full === landing || short === landing) throw Error('Stage the reader and summary at distinct HTML paths for ' + language);
       const readerFile = bookRoot + '/' + full;
@@ -89,16 +78,15 @@ export async function prepareReadingRoutes({executionId, directory, collectionPa
       const {shortDescription, aboutBook} = input;
       if (typeof shortDescription !== 'string' || !shortDescription.trim() || !Array.isArray(aboutBook) || !aboutBook.length
           || aboutBook.some(text => typeof text !== 'string' || !text.trim())) throw Error('Provide the accepted description and presentation for ' + language);
-      const reader = language + '/full_content.html', summary = language + '/comprehensive-summary.html';
-      const routes = {book:landing, fullContent:reader, shortContent:summary};
-      const aliases = [[reader, full, fullBytes], [summary, short, shortBytes]];
+      const routes = {book:landing, fullContent:full, shortContent:short};
+      const files = [[full, fullBytes], [short, shortBytes]];
       if (input.pdf !== undefined) {
         const filename = language + '/book.pdf';
         if (input.pdf !== filename) throw Error('Stage the download PDF at ' + filename);
         const pdf = await read(bookRoot + '/' + filename);
         if (pdf.subarray(0,5).toString() !== '%PDF-') throw Error('Invalid download PDF for ' + language);
         routes.pdf = filename;
-        aliases.push([filename, filename, pdf]);
+        files.push([filename, pdf]);
       }
       const pictures = {};
       if (artwork.required || input.cover !== undefined || input.thumbnail !== undefined) {
@@ -109,85 +97,48 @@ export async function prepareReadingRoutes({executionId, directory, collectionPa
             throw Error('Invalid ' + role + ' image for ' + language);
           }
           pictures[role] = filename;
-          aliases.push([filename, filename, bytes]);
+          files.push([filename, bytes]);
         }
       }
-      for (const [target, prefix] of modern ? [[metadata, '']] : [[metadata, ''], [book, bookRelative + '/']]) {
-        target.editions ??= {};
-        target.editions[language] = {...target.editions[language], ...Object.fromEntries(Object.entries(routes).map(([role, route]) => [role, prefix + route]))};
-        (target.shortDescription ??= {})[language] = shortDescription;
-        (target.aboutBook ??= {})[language] = aboutBook;
-        for (const [role, filename] of Object.entries(pictures)) {
-          (target[artworkFields[role]] ??= {})[language] = prefix + filename;
-        }
+      metadata.editions ??= {};
+      metadata.editions[language] = {...metadata.editions[language], ...routes};
+      (metadata.shortDescription ??= {})[language] = shortDescription;
+      (metadata.aboutBook ??= {})[language] = aboutBook;
+      for (const [role, filename] of Object.entries(pictures)) {
+        (metadata[artworkFields[role]] ??= {})[language] = filename;
       }
-      if (modern) {
-        document.resources ??= {};
-        document.resourceChecksums ??= {};
-        for (const [alias, filename, bytes] of aliases) {
-          document.resources[alias] = bookRelative + '/' + filename;
-          document.resourceChecksums[bookRelative + '/' + filename] = sha256(bytes);
-        }
-      } else {
-        const title = metadata.title?.[language] || book.title?.[language] || book.id;
-        landings.push([bookRoot + '/' + landing, landingHtml(language, title, shortDescription, aboutBook, Boolean(routes.pdf))]);
+      document.resources ??= {};
+      document.resourceChecksums ??= {};
+      for (const [filename, bytes] of files) {
+        const resource = bookRelative + '/' + filename;
+        document.resources[filename] = resource;
+        document.resourceChecksums[resource] = sha256(bytes);
       }
       chosen[language] = {fullContent:bookRoot + '/' + full, shortContent:bookRoot + '/' + short};
     }
-    for (const [filename, html] of landings) await atomicFile(filename, html);
-    if (!modern) {
-      const filename = bookRoot + '/editions.json';
-      const history = await readJson(filename).catch(error => {
-        if (error.code !== 'ENOENT') throw error;
-        return null;
-      });
-      if (history && (history.bookId !== book.id || !Array.isArray(history.editions))) throw Error('Invalid edition history');
-      if (!history) {
-        const currentEdition = metadata.currentEdition || book.currentEdition || 'edition-1';
-        const readers = Object.fromEntries(languages.map(language => {
-          const {fullContent, shortContent} = metadata.editions[language];
-          return [language, {fullContent, shortContent}];
-        }));
-        const pdf = Object.fromEntries(languages.filter(language => metadata.editions[language].pdf)
-          .map(language => [language, metadata.editions[language].pdf]));
-        await atomicJson(filename, {schemaVersion:1, bookId:book.id, currentEdition, editions:[{
-          id:currentEdition, number:1, publishedAt:new Date().toISOString().slice(0, 10),
-          readers, pdf, covers:metadata.coverUrl ?? {}, contributors:[]
-        }]});
-        metadata.currentEdition = book.currentEdition = currentEdition;
-      }
-    }
-    if (modern) {
-      document.schemaVersion = 2;
-      document.id = claim.bookId;
-      document.contentDirectory = bookRelative;
-      document.legacyDirectory = bookRelative + '/' + claim.bookId;
-      const currentEdition = 'edition-1';
-      const readers = Object.fromEntries(languages.map(language => {
-        const {fullContent, shortContent} = metadata.editions[language];
-        return [language,{fullContent,shortContent}];
-      }));
-      const pdf = Object.fromEntries(languages.filter(language => metadata.editions[language].pdf)
-        .map(language => [language,metadata.editions[language].pdf]));
-      const first = document.history?.editions?.find?.(edition => edition.id === currentEdition);
-      const publishedAt = claim.createdAt?.slice(0,10) || first?.publishedAt;
-      metadata.currentEdition = currentEdition;
-      document.history = {
-        schemaVersion:1,bookId:claim.bookId,currentEdition,editions:[{
-          ...first,id:currentEdition,number:1,...(publishedAt && {publishedAt}),
-          readers,pdf,covers:metadata.coverUrl ?? {},contributors:first?.contributors ?? [],
-        }],
-      };
-      validateContentBook(document);
-    }
+    document.schemaVersion = 2;
+    document.id = claim.bookId;
+    document.contentDirectory = bookRelative;
+    const currentEdition = 'edition-1';
+    const readers = Object.fromEntries(languages.map(language => {
+      const {fullContent, shortContent} = metadata.editions[language];
+      return [language,{fullContent,shortContent}];
+    }));
+    const pdf = Object.fromEntries(languages.filter(language => metadata.editions[language].pdf)
+      .map(language => [language,metadata.editions[language].pdf]));
+    const first = document.history?.editions?.find?.(edition => edition.id === currentEdition);
+    const publishedAt = claim.createdAt?.slice(0,10) || first?.publishedAt;
+    metadata.currentEdition = currentEdition;
+    document.history = {
+      schemaVersion:1,bookId:claim.bookId,currentEdition,editions:[{
+        ...first,id:currentEdition,number:1,...(publishedAt && {publishedAt}),
+        readers,pdf,covers:metadata.coverUrl ?? {},contributors:first?.contributors ?? [],
+      }],
+    };
+    validateContentBook(document);
     const saved = await atomicJson(file, document);
-    if (modern) book.sha256 = saved.sha256;
+    book.sha256 = saved.sha256;
     await atomicJson(catalogue, collection);
     return {status:'prepared', editions:chosen};
   });
-}
-
-function landingHtml(language, title, description, aboutBook, hasPdf) {
-  const download = hasPdf ? ' · <a href="book.pdf" download>Download PDF</a>' : '';
-  return `<!doctype html><html lang="${escape(language)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(title)}</title></head><body><main><h1>${escape(title)}</h1><p>${escape(description)}</p><nav><a href="full_content.html">Read Online</a> · <a href="comprehensive-summary.html">Read in 10 Min</a>${download}</nav>${aboutBook.map(text => '<p>' + escape(text) + '</p>').join('')}</main></body></html>\n`;
 }

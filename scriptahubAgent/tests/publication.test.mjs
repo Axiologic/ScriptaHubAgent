@@ -8,22 +8,21 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { DashboardStore } from '../dashboard-store.mjs';
 import { TaskExecution } from '../task-execution.mjs';
-import { TaskPublication } from '../task-publication.mjs';
+import { TaskPublication, catalogueRefreshFile } from '../task-publication.mjs';
 import { ProcessingStore } from '../processing-store.mjs';
 import { gitObjectId, publicationGit } from '../publication-git.mjs';
 import { publishFromRobot } from '../../skills/scriptahub-tasks/scripts/robot-publication.mjs';
 import { publicationTarget, checkPublicationPackage, verifyCatalogueBranch } from '../publication-policy.mjs';
 import { sha256 } from '../publication-transfer.mjs';
 import { sealRecord } from '../record-integrity.mjs';
-import { combineCollections } from '../catalogue-keywords.mjs';
 const exec = promisify(execFile), agent = 'agent:test/processor';
 process.env.SCRIPTA_RECORD_KEY = 'publication-tests-record-key-012345678901234567890';
-async function fixture(t, { schemaVersion = 1, kind = 'manuscript', manageApprovals = false, coverMode, coverImage, approvePackage = true } = {}) {
+async function fixture(t, { kind = 'manuscript', manageApprovals = false, coverMode, coverImage, approvePackage = true } = {}) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(),'scripta-publication-'));
   const remote = path.join(root,'remote.git'), seed = path.join(root,'seed'), data = path.join(root,'data');
   const git = async (cwd,...args) => (await exec('git',args,{cwd,env:{...process.env,GIT_CONFIG_GLOBAL:'/dev/null',GIT_CONFIG_NOSYSTEM:'1',GIT_AUTHOR_NAME:'Test',GIT_AUTHOR_EMAIL:'test@example.test',GIT_COMMITTER_NAME:'Test',GIT_COMMITTER_EMAIL:'test@example.test'}})).stdout.trim();
   await git(root,'init','--bare',remote); await fs.mkdir(seed); await git(seed,'init','--initial-branch=main');
-  const previous = {schemaVersion,bookCount:0,books:[]};
+  const previous = {schemaVersion:2,bookCount:0,books:[]};
   await fs.writeFile(path.join(seed,'collection.json'),JSON.stringify(previous));
   await git(seed,'add','.'); await git(seed,'commit','-m','Initial catalogue'); await git(seed,'remote','add','origin',remote); await git(seed,'push','origin','main');
   const baseCommit = await git(seed,'rev-parse','HEAD');
@@ -78,21 +77,18 @@ async function fixture(t, { schemaVersion = 1, kind = 'manuscript', manageApprov
         return result;
       }
     });
-  const directory = 'books/test/' + task.bookId;
-  const files = new Map([
-    ['collection.json',Buffer.from(JSON.stringify({schemaVersion:1,bookCount:1,books:[{id:task.bookId,directory,editions:{en:{pdf:directory+'/en/book.pdf',fullContent:directory+'/en/full.html'}}}]}))],
-    [directory+'/manifest.json',Buffer.from(JSON.stringify({id:task.bookId}))],
-    [directory+'/editions.json',Buffer.from(JSON.stringify({bookId:task.bookId,currentEdition:'edition-1',editions:[{id:'edition-1'}]}))], [directory+'/en/book.pdf',source], [directory+'/en/full.html',Buffer.from('<p>Original manuscript</p>')]
-  ]);
-  if(kind==='book-proposal'){
-    const collection=JSON.parse(files.get('collection.json'));delete collection.books[0].editions.en.pdf;
-    files.set('collection.json',Buffer.from(JSON.stringify(collection)));files.delete(directory+'/en/book.pdf');
+  const directory = 'books/test-' + task.bookId;
+  const files = new Map();
+  const id = task.bookId;
+  const metadata = {id, currentEdition:'edition-1', editions:{en:{book:'en/book.html',fullContent:'en/full.html'}}};
+  const document = {schemaVersion:2,id,contentDirectory:directory,metadata,
+    history:{bookId:id,currentEdition:'edition-1',editions:[{id:'edition-1'}]},resources:{}};
+  putResource(files,document,'en/full.html',Buffer.from('<p>Original manuscript</p>'));
+  if (kind === 'manuscript') {
+    metadata.editions.en.pdf = 'en/book.pdf';
+    putResource(files,document,'en/book.pdf',source);
   }
-  const collection = JSON.parse(files.get('collection.json'));
-  collection.books[0].keywordIds = [];
-  collection.books[0].keywords = Object.fromEntries(['en','fr','de','es','pt','it','ro','pl'].map(code => [code, []]));
-  collection.keywords = combineCollections(collection.books).keywords;
-  files.set('collection.json', Buffer.from(JSON.stringify(collection)));
+  writeBook(files,{schemaVersion:2,bookCount:1,books:[{id,path:directory+'/book.json'}]},document);
   const input = {executionId:task.executionId,catalogue,branch:'main',baseCommit,
     files:[...files].map(([path,bytes]) => ({path,size:bytes.length,sha256:sha256(bytes)})),
     validation:{executionId:task.executionId,runId:task.runId,bookId:task.bookId,publicationPermitted:true,audit:{autoCorrect:false,status:'passed_with_warnings',errorFindings:0,...(kind==='book-proposal'?{scope:'html_layout_integrity',nativeScope:'edition_layout_regression',existingFindings:0}:{scope:'layout_and_structure'})}}};
@@ -101,7 +97,7 @@ async function fixture(t, { schemaVersion = 1, kind = 'manuscript', manageApprov
     for (const [file,bytes] of files) publisher.upload(agent,{executionId:task.executionId,file,offset:0,data:bytes.toString('base64')});
     return result;
   };
-  return {root,remote,seed,git,service,store,publisher,task,config,files,input,upload,submitted,previous, before: hook => { beforeGit = hook; }, after: hook => { afterGit = hook; }, pushes:() => pushes, loseNextPushResponse:() => { losePushResponse = true; }};
+  return {root,remote,seed,git,directory,service,store,publisher,task,config,files,input,upload,submitted,previous, before: hook => { beforeGit = hook; }, after: hook => { afterGit = hook; }, pushes:() => pushes, loseNextPushResponse:() => { losePushResponse = true; }};
 }
 
 test('a prompt-based book publishes its declared PDF download alongside HTML', async t => {
@@ -114,18 +110,18 @@ test('a prompt-based book publishes its declared PDF download alongside HTML', a
   const invalid=new Map(f.files);invalid.delete([...invalid.keys()].find(name=>name.endsWith('/full.html')));
   assert.throws(()=>checkPublicationPackage(manifest,target,invalid,f.previous),/resource|full HTML/);
   assert.throws(() => checkPublicationPackage({...manifest,sourceHashes:['0'.repeat(64)]},target,f.files,f.previous),/uploaded source/);
-  const collection=JSON.parse(f.files.get('collection.json'));
-  const edition=collection.books[0].editions.en;
-  edition.pdf=collection.books[0].directory+'/en/book.pdf';
-  f.files.set(edition.pdf,Buffer.from('%PDF-1.7\n'));
-  f.files.set('collection.json',Buffer.from(JSON.stringify(collection)));
+  const {collection,document} = readBook(f.files);
+  const pdf = 'en/book.pdf';
+  document.metadata.editions.en.pdf = pdf;
+  putResource(f.files,document,pdf,Buffer.from('%PDF-1.7\n'));
+  writeBook(f.files,collection,document);
   f.input.files=[...f.files].map(([path,bytes])=>({path,size:bytes.length,sha256:sha256(bytes)}));
   f.input.validation.requirePdf=true;
   f.upload();
   const result = await f.publisher.publish(agent,{executionId:f.task.executionId},f.config);
   assert.equal(result.state,'completed');
   assert.equal(f.pushes(),1);
-  assert.equal(await f.git(f.remote,'show','main:'+edition.pdf),'%PDF-1.7');
+  assert.equal(await f.git(f.remote,'show','main:'+f.directory+'/'+pdf),'%PDF-1.7');
   assert.equal(await f.git(f.remote,'show','-s','--format=%an <%ae>',result.publication.commit),'Publishing robot <robot@example.test>');
 });
 
@@ -142,34 +138,43 @@ test('only the owning executor can register a successful validated package for a
   assert.throws(() => publisher.prepare(agent,{...input,baseCommit:'a'.repeat(40)},config),/different package/);
 });
 
-function stageLegacyRevision(files, {discardHistory = false, cover} = {}) {
+function readBook(files) {
   const collection = JSON.parse(files.get('collection.json'));
-  const book = collection.books[0], directory = book.directory, id = 'edition-2';
-  const base = 'editions/' + id + '/en/';
-  const fullContent = base + 'full.html', pdf = base + 'book.pdf';
+  return {collection,document:JSON.parse(files.get(collection.books[0].path))};
+}
+
+function writeBook(files, collection, document) {
+  const book = collection.books.find(item=>item.id===document.id);
+  const bytes = Buffer.from(JSON.stringify(document));
+  book.sha256 = sha256(bytes);
+  files.set(book.path,bytes);
+  files.set('collection.json',Buffer.from(JSON.stringify(collection)));
+}
+
+function putResource(files, document, alias, bytes) {
+  const name = document.contentDirectory+'/'+alias;
+  document.resources[alias] = name;
+  (document.resourceChecksums ??= {})[name] = sha256(bytes);
+  files.set(name,bytes);
+}
+
+function stageRevision(files, {discardHistory = false, cover} = {}) {
+  const {collection,document} = readBook(files);
+  const {metadata,history,contentDirectory:directory} = document;
+  const id = 'edition-2', base = 'editions/' + id + '/en/';
+  const fullContent = base+'full.html', pdf = base+'book.pdf', filename = base+(cover?'cover.png':'cover.svg');
   const html = Buffer.from('<p>Approved revised manuscript</p>');
   const download = Buffer.from('%PDF-1.7\nRevised manuscript');
-  book.currentEdition = id;
-  book.editions.en = {...book.editions.en, fullContent:directory+'/'+fullContent, pdf:directory+'/'+pdf};
-  const metadata = {id:book.id,currentEdition:id,editions:{en:{fullContent,pdf}}};
-  const history = JSON.parse(files.get(directory+'/editions.json'));
-  history.currentEdition = id;
+  metadata.currentEdition = history.currentEdition = id;
+  metadata.editions.en = {...metadata.editions.en,fullContent,pdf};
+  metadata.coverUrl = metadata.thumbnailUrl = {en:filename};
   if (discardHistory) history.editions = [];
-  const edition = {id, readers:{en:{fullContent}}, pdf:{en:pdf}};
-  const filename = base + (cover ? 'cover.png' : 'cover.svg');
-  edition.covers = {en:filename};
-  for (const field of ['coverUrl','thumbnailUrl']) {
-    book[field] = {en:directory+'/'+filename};
-    metadata[field] = {en:filename};
-  }
-  files.set(directory+'/'+filename,cover || Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'));
-  history.editions.push(edition);
-  files.set('collection.json',Buffer.from(JSON.stringify(collection)));
-  files.set(directory+'/manifest.json',Buffer.from(JSON.stringify(metadata)));
-  files.set(directory+'/editions.json',Buffer.from(JSON.stringify(history)));
-  files.set(directory+'/'+fullContent,html);
-  files.set(directory+'/'+pdf,download);
-  return {book, pdfExports:{en:{sourceSha256:sha256(html),sha256:sha256(download),...(cover && {coverSha256:sha256(cover)})}}};
+  history.editions.push({id,readers:{en:{fullContent}},pdf:{en:pdf},covers:{en:filename}});
+  putResource(files,document,filename,cover || Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'));
+  putResource(files,document,fullContent,html);
+  putResource(files,document,pdf,download);
+  writeBook(files,collection,document);
+  return {directory,pdfExports:{en:{sourceSha256:sha256(html),sha256:sha256(download),...(cover && {coverSha256:sha256(cover)})}}};
 }
 
 test('an edit package requires edition regression evidence, while existing findings can remain warnings',async t=>{
@@ -214,10 +219,8 @@ async function concurrentBook(f, id = 'bk-another') {
   await f.git(f.seed,'merge','--ff-only','origin/main');
   const collectionPath = path.join(f.seed,'collection.json');
   const collection = JSON.parse(await fs.readFile(collectionPath,'utf8'));
-  collection.books.push({id,directory:'books/another/' + id,editions:{},keywordIds:[],
-    keywords:Object.fromEntries(['en','fr','de','es','pt','it','ro','pl'].map(code => [code, []]))});
+  collection.books.push({id,path:'books/another/book.json',sha256:'1'.repeat(64)});
   collection.bookCount = collection.books.length;
-  collection.keywords = combineCollections(collection.books).keywords;
   await fs.writeFile(collectionPath,JSON.stringify(collection));
   await f.git(f.seed,'add','collection.json');
   await f.git(f.seed,'commit','-m','Publish another book');
@@ -272,6 +275,7 @@ test('a stop before push finishes the deferred publication as cancelled', async 
   f.store.cancel({id:'user:owner'},f.submitted.task.id);
   assert.equal((await resume(f)).state,'cancelled');
   assert.equal(f.pushes(),0);
+  await assert.rejects(fs.access(path.join(f.service.dataDir,catalogueRefreshFile)),{code:'ENOENT'});
 });
 
 test('an unreadable remote defers reconciliation and an ancestor receipt completes without another push', async t => {
@@ -306,7 +310,10 @@ test('publications to the same repo and branch take the same lease across differ
   const {task} = f.service.claim(agent,{runId:'another-book',taskId:other.task.id,taskType:'manuscript'});
   f.service.saveModeration(task.executionId,'submission');
   const replace = value => value.replaceAll(f.task.bookId,task.bookId);
-  const files = [...f.files].map(([name,bytes]) => [replace(name),Buffer.from(replace(bytes.toString()))]);
+  const nextFiles = new Map([...f.files].map(([name,bytes])=>[replace(name),Buffer.from(replace(bytes.toString()))]));
+  const next = readBook(nextFiles);
+  writeBook(nextFiles,next.collection,next.document);
+  const files = [...nextFiles];
   const catalogue = 'https://raw.githubusercontent.com/EXAMPLE/BOOKS/main/collection.json';
   f.config.repositories.push(catalogue);
   f.publisher.prepare(agent,{...f.input,catalogue,executionId:task.executionId,
@@ -359,7 +366,7 @@ test('a conflicting change to the current book restores a paid edition before re
   await advanceCycles(f.store,options);
   const {task} = f.service.claim(agent,{runId:'paid-edition',taskType:'edit'});
   const files = new Map(f.files);
-  const {book,pdfExports} = stageLegacyRevision(files);
+  const {directory,pdfExports} = stageRevision(files);
   f.publisher.prepare(agent,{...f.input,executionId:task.executionId,baseCommit,
     files:[...files].map(([path,bytes]) => ({path,size:bytes.length,sha256:sha256(bytes)})),
     validation:{...f.input.validation,executionId:task.executionId,runId:task.runId,
@@ -369,7 +376,7 @@ test('a conflicting change to the current book restores a paid edition before re
   f.before(async ([command]) => {
     if (command !== 'push') return;
     f.before(null);
-    const external = book.directory + '/en/full.html';
+    const external = directory + '/en/full.html';
     await fs.writeFile(path.join(f.seed,external),'<p>Externally corrected</p>');
     await f.git(f.seed,'add',external);
     await f.git(f.seed,'commit','-m','Externally edit this book');
@@ -380,7 +387,7 @@ test('a conflicting change to the current book restores a paid edition before re
   const failed = await resume(f,task.executionId);
   assert.equal(failed.state,'failed');
   assert.match(failed.taskError,/current book or a resource/);
-  assert.equal(await f.git(f.remote,'show','main:' + book.directory + '/en/full.html'),'<p>Externally corrected</p>');
+  assert.equal(await f.git(f.remote,'show','main:' + directory + '/en/full.html'),'<p>Externally corrected</p>');
   assert.throws(() => f.store.transaction(() => f.store.cycles.retry(user,request.id,1)),/once the previous attempt/);
   await advanceCycles(f.store,options);
   assert.equal(f.store.cycles.read(request.id).phase,'restoring');
@@ -404,10 +411,19 @@ test('scope checks refuse other books, unrelated files and a missing original ma
 
 test('a lost push response is reconciled against the real remote without a duplicate push', async t => {
   const f = await fixture(t); f.upload(); f.loseNextPushResponse();
+  const signal = path.join(f.service.dataDir,catalogueRefreshFile);
+  f.after(async ([command]) => {
+    if (command === 'push') await assert.rejects(fs.access(signal),{code:'ENOENT'});
+  });
   const result = await f.publisher.publish(agent,{executionId:f.task.executionId},f.config);
   assert.equal(result.state,'completed');
   assert.equal(f.pushes(),1);
   assert.equal(await f.git(f.remote,'rev-parse','refs/heads/main'),result.publication.commit);
+  assert.deepEqual(JSON.parse(await fs.readFile(signal,'utf8')),{commit:result.publication.commit});
+  const {ino} = await fs.stat(signal);
+  const replay = await f.publisher.publish(agent,{executionId:f.task.executionId,action:'confirm'},f.config);
+  assert.deepEqual(replay.publication,result.publication);
+  assert.equal((await fs.stat(signal)).ino,ino);
 });
 
 test('a successful push remains completed when a stop request arrives before receipt finalization', async t => {
@@ -424,9 +440,9 @@ test('a successful push remains completed when a stop request arrives before rec
 
 
 test('schema 2 submits content metadata and its exact mapped resources without schema conversion', async t => {
-  const f = await fixture(t,{schemaVersion:2}), id = f.task.bookId, directory = 'books/converted-book';
-  const source = f.files.get('books/test/' + id + '/en/book.pdf');
-  const document = {schemaVersion:2,id,legacyDirectory:'books/test/' + id,contentDirectory:directory,
+  const f = await fixture(t), id = f.task.bookId, directory = 'books/converted-book';
+  const source = f.files.get(f.directory + '/en/book.pdf');
+  const document = {schemaVersion:2,id,contentDirectory:directory,
     metadata:{id,editions:{en:{book:'en/book.html',pdf:'en/book.pdf',fullContent:'en/full.html'}}},
     history:{bookId:id,editions:[]},resources:{'en/book.pdf':directory+'/en/book.pdf','en/full.html':directory+'/en/full.html'}};
   const metadata = Buffer.from(JSON.stringify(document));
@@ -438,42 +454,12 @@ test('schema 2 submits content metadata and its exact mapped resources without s
   assert.equal((await f.publisher.publish(agent,{executionId:f.task.executionId},f.config)).state,'completed');
 });
 
-test('keyword index ordering is immaterial but incorrect membership counts are rejected', async t => {
-  const f = await fixture(t), collection = JSON.parse(f.files.get('collection.json'));
-  const languages = ['en','fr','de','es','pt','it','ro','pl'];
-  collection.books[0].keywordIds = ['term:b','term:a'];
-  collection.books[0].keywords = Object.fromEntries(languages.map(language => [language,['Beta','Alpha']]));
-  collection.keywords = Object.fromEntries(languages.map(language => [language,[{id:'term:b',label:'Beta',slug:'beta',count:1},{id:'term:a',label:'Alpha',slug:'alpha',count:1}]]));
-  f.files.set('collection.json',Buffer.from(JSON.stringify(collection)));
-  const manifest = {...f.input,bookId:f.task.bookId,sourceHashes:f.task.files.map(file => file.sha256)};
-  checkPublicationPackage(manifest,publicationTarget(f.input.catalogue,'main'),f.files,f.previous);
-  collection.keywords.en[0].count = 7;
-  f.files.set('collection.json',Buffer.from(JSON.stringify(collection)));
-  assert.throws(() => checkPublicationPackage(manifest,publicationTarget(f.input.catalogue,'main'),f.files,f.previous),/keyword counts/);
-});
-
-test('missing keyword IDs are an actionable validation error before publication registration', async t => {
+test('publication refuses a schema 1 destination before Git publication', async t => {
   const f = await fixture(t);
-  const collection = JSON.parse(f.files.get('collection.json'));
-  collection.books[0].keywords = {en:['Dacians']};
-  delete collection.books[0].keywordIds;
-  collection.keywords = {en:[]};
-  f.files.set('collection.json',Buffer.from(JSON.stringify(collection)));
-  const manifest = {...f.input,bookId:f.task.bookId,sourceHashes:f.task.files.map(file=>file.sha256)};
-  assert.throws(()=>checkPublicationPackage(manifest,publicationTarget(f.input.catalogue,'main'),f.files,f.previous),
-    error=>error.status===400 && error.message===`Invalid keyword catalogue for ${f.task.bookId} (en)`);
+  const manifest = {taskType:f.task.type,bookId:f.task.bookId,sourceHashes:f.task.files.map(file=>file.sha256)};
+  assert.throws(() => checkPublicationPackage(manifest,publicationTarget(f.input.catalogue,'main'),f.files,
+    {...f.previous,schemaVersion:1}), /requires catalogue schema 2/);
 });
-
-test('schema 1 publication rejects a missing keyword index', async t => {
-  const f = await fixture(t);
-  const collection = JSON.parse(f.files.get('collection.json'));
-  delete collection.keywords;
-  f.files.set('collection.json', Buffer.from(JSON.stringify(collection)));
-  const manifest = {...f.input, bookId:f.task.bookId, sourceHashes:f.task.files.map(file => file.sha256)};
-  assert.throws(() => checkPublicationPackage(manifest, publicationTarget(f.input.catalogue, 'main'), f.files, f.previous),
-    error => error.status === 400 && /Missing or invalid catalogue keyword index/.test(error.message));
-});
-
 
 test('catalogue branch resolution cannot redirect publication to a shorter matching branch', () => {
   const url = 'https://github.com/example/books/blob/content/stable/collection.json';
@@ -482,20 +468,17 @@ test('catalogue branch resolution cannot redirect publication to a shorter match
   verifyCatalogueBranch(url,'content/stable',refs);
 });
 
-test('edit publication changes only its existing book and keeps its content location',()=>{
-  const book={id:'bk-edited',directory:'books/example/bk-edited',editions:{},keywordIds:[],
-    keywords:Object.fromEntries(['en','fr','de','es','pt','it','ro','pl'].map(code => [code, []]))};
-  const previous={schemaVersion:1,bookCount:1,books:[book]};
-  const collection={...previous,books:[{...book,title:{en:'Edited title'}}],keywords:combineCollections([book]).keywords};
-  const target={collection:'collection.json',root:''};
-  const manifest={taskType:'scriptahub.edit',bookId:book.id,sourceHashes:[]};
-  const baseline={metadata:{id:book.id},history:{bookId:book.id,editions:[]}};
-  const bytes=new Map([['collection.json',Buffer.from(JSON.stringify(collection))],['books/example/bk-edited/manifest.json',Buffer.from(JSON.stringify({id:book.id}))],['books/example/bk-edited/editions.json',Buffer.from(JSON.stringify(baseline.history))]]);
-  assert.throws(()=>checkPublicationPackage(manifest,target,bytes,previous,baseline),/distinct new edition/);
-  assert.throws(()=>checkPublicationPackage({...manifest,taskType:'scriptahub.manuscript'},target,bytes,previous),/already exists/);
-  assert.throws(()=>checkPublicationPackage(manifest,target,bytes,{...previous,books:[]}),/must already exist/);
-  bytes.set('collection.json',Buffer.from(JSON.stringify({...collection,books:[{...collection.books[0],directory:'books/other/bk-edited'}]})));
-  assert.throws(()=>checkPublicationPackage(manifest,target,bytes,previous),/cannot relocate/);
+test('edit publication changes only its existing book and keeps its content location', async t => {
+  const f = await fixture(t);
+  const {collection,document} = readBook(f.files);
+  const manifest = {taskType:'scriptahub.edit',bookId:f.task.bookId,sourceHashes:[]};
+  const target = publicationTarget(f.input.catalogue,'main');
+  assert.throws(()=>checkPublicationPackage(manifest,target,f.files,collection,document),/distinct new edition/);
+  assert.throws(()=>checkPublicationPackage({...manifest,taskType:'scriptahub.manuscript'},target,f.files,collection),/already exists/);
+  assert.throws(()=>checkPublicationPackage(manifest,target,f.files,f.previous),/must already exist/);
+  const moved = new Map(f.files);
+  moved.set('collection.json',Buffer.from(JSON.stringify({...collection,books:[{...collection.books[0],path:'books/another/book.json'}]})));
+  assert.throws(()=>checkPublicationPackage(manifest,target,moved,collection),/cannot relocate/);
 });
 
 test('a schema 2 edition binds its versioned download and cover to its reader and history', () => {
@@ -504,7 +487,7 @@ test('a schema 2 edition binds its versioned download and cover to its reader an
   const cover = 'editions/' + edition + '/ro/cover.png';
   const book = {id,path:folder+'/book.json'};
   const previous = {schemaVersion:2,bookCount:1,books:[book]};
-  const before = {schemaVersion:2,id,legacyDirectory:folder+'/'+id,contentDirectory:folder,
+  const before = {schemaVersion:2,id,contentDirectory:folder,
     metadata:{id,currentEdition:'edition-1',editions:{ro:{book:'ro/book.html',fullContent:'ro/full.html'}}},
     history:{bookId:id,currentEdition:'edition-1',editions:[{id:'edition-1',readers:{ro:{fullContent:'ro/full.html'}}}]},
     resources:{'ro/full.html':folder+'/ro/full.html'}};
@@ -575,8 +558,7 @@ for (const discardHistory of [true,false]) test(`real Git edition publication ${
   f.store.submitEdition({id:'user:owner'},f.task.bookId,crypto.randomUUID());
   const task=f.service.claim(agent,{runId:'history-edition',taskType:'edit'}).task;
   const files = new Map(f.files);
-  const {book,pdfExports} = stageLegacyRevision(files,{discardHistory,cover});
-  const {directory} = book;
+  const {directory,pdfExports} = stageRevision(files,{discardHistory,cover});
   const input={...f.input,executionId:task.executionId,baseCommit:baseline,
     files:[...files].map(([path,bytes])=>({path,size:bytes.length,sha256:sha256(bytes)})),
     validation:{...f.input.validation,executionId:task.executionId,runId:task.runId,requirePdf:true,pdfExports,audit:{...f.input.validation.audit,scope:'edition_layout_regression'}}};
@@ -588,7 +570,7 @@ for (const discardHistory of [true,false]) test(`real Git edition publication ${
     assert.equal(f.service.status(agent,{executionId:task.executionId}).state,'running');
   }else{
     await f.publisher.publish(agent,{executionId:task.executionId},f.config);assert.equal(f.pushes(),2);
-    const stored=JSON.parse(await f.git(f.remote,'show','main:'+directory+'/editions.json'));
+    const stored=JSON.parse(await f.git(f.remote,'show','main:'+directory+'/book.json')).history;
     assert.deepEqual(stored.editions.map(e=>e.id),['edition-1','edition-2']);
     assert.equal(stored.editions[1].pdf.en,'editions/edition-2/en/book.pdf');
     assert.equal(stored.editions[1].covers.en,'editions/edition-2/en/cover.png');
@@ -600,12 +582,12 @@ for (const discardHistory of [true,false]) test(`real Git edition publication ${
 
 test('real Git publication keeps the original download path when an edition PDF is reused',async t=>{
   const f = await fixture(t);
-  const collection = JSON.parse(f.files.get('collection.json'));
-  const book = collection.books[0], {directory} = book;
+  const {collection,document} = readBook(f.files);
+  const directory = document.contentDirectory;
   const cover = 'en/cover.svg', pdf = 'en/book.pdf', reader = 'en/full.html';
-  book.coverUrl = book.thumbnailUrl = {en:directory+'/'+cover};
-  f.files.set(directory+'/'+cover,Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'));
-  f.files.set('collection.json',Buffer.from(JSON.stringify(collection)));
+  document.metadata.coverUrl = document.metadata.thumbnailUrl = {en:cover};
+  putResource(f.files,document,cover,Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'));
+  writeBook(f.files,collection,document);
   const inventory = files => [...files].map(([path,bytes])=>({path,size:bytes.length,sha256:sha256(bytes)}));
   f.input.files = inventory(f.files);
   f.upload();
@@ -613,19 +595,15 @@ test('real Git publication keeps the original download path when an edition PDF 
   const baseline = await f.git(f.remote,'rev-parse','main');
 
   f.store.submit(sealRecord({id:crypto.randomUUID(),owner:'user:owner',contact:{email:'owner@example.test'},
-    createdAt:new Date().toISOString(),files:[],metadata:{kind:'edit',bookId:book.id,language:'en',values:{instructions:'Update edition metadata'}}}));
-  f.store.submitEdition({id:'user:owner'},book.id,crypto.randomUUID());
+    createdAt:new Date().toISOString(),files:[],metadata:{kind:'edit',bookId:document.id,language:'en',values:{instructions:'Update edition metadata'}}}));
+  f.store.submitEdition({id:'user:owner'},document.id,crypto.randomUUID());
   const task = f.service.claim(agent,{runId:'reuse-pdf-edition',taskType:'edit'}).task;
   const files = new Map(f.files);
   const currentEdition = 'edition-2';
-  book.currentEdition = currentEdition;
-  files.set('collection.json',Buffer.from(JSON.stringify(collection)));
-  files.set(directory+'/manifest.json',Buffer.from(JSON.stringify({id:book.id,currentEdition,
-    editions:{en:{fullContent:reader,pdf}},coverUrl:{en:cover},thumbnailUrl:{en:cover}})));
-  const history = JSON.parse(files.get(directory+'/editions.json'));
-  history.currentEdition = currentEdition;
-  history.editions.push({id:currentEdition,readers:{en:{fullContent:reader}},pdf:{en:pdf},covers:{en:cover}});
-  files.set(directory+'/editions.json',Buffer.from(JSON.stringify(history)));
+  const next = structuredClone(document);
+  next.metadata.currentEdition = next.history.currentEdition = currentEdition;
+  next.history.editions.push({id:currentEdition,readers:{en:{fullContent:reader}},pdf:{en:pdf},covers:{en:cover}});
+  writeBook(files,collection,next);
   const input = {...f.input,executionId:task.executionId,baseCommit:baseline,files:inventory(files),
     validation:{...f.input.validation,executionId:task.executionId,runId:task.runId,requirePdf:true,
       audit:{...f.input.validation.audit,scope:'edition_layout_regression'},pdfExports:{en:{
@@ -635,7 +613,7 @@ test('real Git publication keeps the original download path when an edition PDF 
   for (const [file,bytes] of files) f.publisher.upload(agent,{executionId:task.executionId,file,offset:0,data:bytes.toString('base64')});
   const result = await f.publisher.publish(agent,{executionId:task.executionId},f.config);
   assert.equal(result.state,'completed');
-  const stored = JSON.parse(await f.git(f.remote,'show','main:'+directory+'/editions.json'));
+  const stored = JSON.parse(await f.git(f.remote,'show','main:'+directory+'/book.json')).history;
   assert.equal(stored.editions.at(-1).pdf.en,pdf);
   const changed = await f.git(f.remote,'diff','--name-only',baseline,'main');
   assert.ok(!changed.split('\n').some(name=>name.endsWith('.pdf')),changed);
@@ -706,8 +684,8 @@ test('Git publication materializes only the current package, preserving unrelate
 });
 
 test('schema 2 publishes a Romanian HTML-only generated book with no English or PDF edition',async t=>{
- const f=await fixture(t,{schemaVersion:2,kind:'book-proposal',coverMode:'generate'}),id=f.task.bookId,directory='books/generated-romanian';
- const document={schemaVersion:2,id,legacyDirectory:'books/generated/'+id,contentDirectory:directory,
+ const f=await fixture(t,{kind:'book-proposal',coverMode:'generate'}),id=f.task.bookId,directory='books/generated-romanian';
+ const document={schemaVersion:2,id,contentDirectory:directory,
   metadata:{id,title:{ro:'Carte generată'},coverUrl:{ro:'ro/cover.svg'},thumbnailUrl:{ro:'ro/cover.svg'},editions:{ro:{book:'ro/book.html',fullContent:'ro/full.html'}}},
   history:{bookId:id,editions:[]},resources:{'ro/full.html':directory+'/ro/full.html','ro/cover.svg':directory+'/ro/cover.svg'}};
  const metadata=Buffer.from(JSON.stringify(document));f.files.clear();
@@ -728,43 +706,33 @@ test('a requested generated cover is required, inventoried and published with it
   const target=publicationTarget(f.input.catalogue,f.input.branch);
   const manifest={taskType:f.task.type,bookId:f.task.bookId,sourceHashes:[],coverRequired:true};
   assert.throws(()=>checkPublicationPackage(manifest,target,f.files,f.previous),/requires its cover/);
-  const collection=JSON.parse(f.files.get('collection.json')),book=collection.books[0];
-  const cover=book.directory+'/en/cover.svg';
-  book.coverUrl={en:cover};book.thumbnailUrl={en:cover};
-  f.files.set('collection.json',Buffer.from(JSON.stringify(collection)));
+  const {collection,document}=readBook(f.files);
+  const alias = 'en/cover.svg', cover = f.directory+'/'+alias;
+  document.metadata.coverUrl = document.metadata.thumbnailUrl = {en:alias};
+  document.resources[alias] = cover;
+  writeBook(f.files,collection,document);
   assert.throws(()=>checkPublicationPackage(manifest,target,f.files,f.previous),/Missing.*artwork/);
-  f.files.set(cover,Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 1800"><rect width="1200" height="1800" fill="#163e30"/><text x="100" y="300" fill="white">Gardens</text></svg>'));
+  putResource(f.files,document,alias,Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 1800"><rect width="1200" height="1800" fill="#163e30"/><text x="100" y="300" fill="white">Gardens</text></svg>'));
+  writeBook(f.files,collection,document);
   assert.ok(checkPublicationPackage(manifest,target,f.files,f.previous));
   f.input.files=[...f.files].map(([path,bytes])=>({path,size:bytes.length,sha256:sha256(bytes)}));
   f.upload();
   assert.equal((await f.publisher.publish(agent,{executionId:f.task.executionId},f.config)).state,'completed');
-  const published=JSON.parse(await f.git(f.remote,'show','main:collection.json'));
-  assert.equal(published.books[0].coverUrl.en,cover);
-  assert.equal(published.books[0].thumbnailUrl.en,cover);
+  const published=JSON.parse(await f.git(f.remote,'show','main:'+f.directory+'/book.json'));
+  assert.equal(published.metadata.coverUrl.en,alias);
+  assert.equal(published.metadata.thumbnailUrl.en,alias);
   assert.match(await f.git(f.remote,'show','main:'+cover),/viewBox="0 0 1200 1800"/);
 });
 
-for (const [kind,schemaVersion] of [['book-proposal',1],['manuscript',1],['book-proposal',2]]) test(`an uploaded cover publishes unchanged for ${kind}, schema ${schemaVersion}`, async t => {
+for (const kind of ['book-proposal','manuscript']) test(`an uploaded cover publishes unchanged for ${kind}`, async t => {
   const image=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jXioAAAAASUVORK5CYII=','base64');
-  const f=await fixture(t,{kind,schemaVersion,coverMode:'upload',coverImage:image});
-  const collection=JSON.parse(f.files.get('collection.json')),book=collection.books[0];
-  let cover=book.directory+'/en/cover.png';
-  book.coverUrl={en:cover};book.thumbnailUrl={en:cover};
-  f.files.set('collection.json',Buffer.from(JSON.stringify(collection)));
-  f.files.set(cover,image);
-  const sourceHashes=kind==='manuscript'?[sha256(f.files.get(book.directory+'/en/book.pdf'))]:[];
-  if(schemaVersion===2) {
-    const html=f.files.get(book.directory+'/en/full.html');
-    book.directory='books/uploaded-cover';
-    cover=book.directory+'/en/cover.png';
-    const document={schemaVersion:2,id:f.task.bookId,legacyDirectory:book.directory+'/'+f.task.bookId,contentDirectory:book.directory,
-      metadata:{id:f.task.bookId,title:{en:'Gardens'},coverUrl:{en:'en/cover.png'},thumbnailUrl:{en:'en/cover.png'},editions:{en:{book:'en/book.html',fullContent:'en/full.html'}}},
-      history:{bookId:f.task.bookId,editions:[]},resources:{'en/full.html':book.directory+'/en/full.html','en/cover.png':cover}};
-    const metadata=Buffer.from(JSON.stringify(document));
-    f.files.clear();
-    f.files.set('collection.json',Buffer.from(JSON.stringify({schemaVersion:2,bookCount:1,books:[{id:f.task.bookId,path:book.directory+'/book.json',sha256:sha256(metadata)}]})));
-    f.files.set(book.directory+'/book.json',metadata);f.files.set(book.directory+'/en/full.html',html);f.files.set(cover,image);
-  }
+  const f=await fixture(t,{kind,coverMode:'upload',coverImage:image});
+  const {collection,document}=readBook(f.files);
+  const alias='en/cover.png', cover=f.directory+'/'+alias;
+  document.metadata.coverUrl = document.metadata.thumbnailUrl = {en:alias};
+  putResource(f.files,document,alias,image);
+  writeBook(f.files,collection,document);
+  const sourceHashes=kind==='manuscript'?[sha256(f.files.get(f.directory+'/en/book.pdf'))]:[];
   const manifest={taskType:f.task.type,bookId:f.task.bookId,coverRequired:true,coverSourceHash:sha256(image),sourceHashes};
   const target=publicationTarget(f.input.catalogue,f.input.branch);
   assert.ok(checkPublicationPackage(manifest,target,f.files,f.previous));
@@ -781,11 +749,10 @@ for (const [kind,schemaVersion] of [['book-proposal',1],['manuscript',1],['book-
 
 test('publishing the source and one translated edition retains the omitted-language warning in results and email',async t=>{
   const f=await fixture(t,{manageApprovals:true});
-  const collection=JSON.parse(f.files.get('collection.json'));
-  const directory=collection.books[0].directory;
-  collection.books[0].editions.ro={fullContent:directory+'/ro/full.html'};
-  f.files.set('collection.json',Buffer.from(JSON.stringify(collection)));
-  f.files.set(directory+'/ro/full.html',Buffer.from('<html lang="ro"><p>Manuscrisul tradus.</p></html>'));
+  const {collection,document}=readBook(f.files);
+  document.metadata.editions.ro={book:'ro/book.html',fullContent:'ro/full.html'};
+  putResource(f.files,document,'ro/full.html',Buffer.from('<html lang="ro"><p>Manuscrisul tradus.</p></html>'));
+  writeBook(f.files,collection,document);
   f.input.files=[...f.files].map(([path,bytes])=>({path,size:bytes.length,sha256:sha256(bytes)}));
   f.input.validation.translationOutcome={sourceLanguage:'en',requestedLanguages:['en','ro','es'],publishedLanguages:['en','ro'],omitted:[{language:'es',reason:'Spanish translation could not be validated.'}]};
   f.store.db.prepare('UPDATE approval_cycles SET reward=10 WHERE task_id=?').run(f.task.taskId);
@@ -793,8 +760,8 @@ test('publishing the source and one translated edition retains the omitted-langu
   const result=await f.publisher.publish(agent,{executionId:f.task.executionId},f.config);
   assert.equal(result.state,'completed');assert.match(result.result,/Partially completed.*en, ro.*es.*could not be validated/);
   assert.equal(f.pushes(),1);
-  const published=JSON.parse(await f.git(f.root,'--git-dir='+f.remote,'show','main:collection.json'));
-  assert.deepEqual(Object.keys(published.books[0].editions).sort(),['en','ro']);
+  const published=JSON.parse(await f.git(f.root,'--git-dir='+f.remote,'show','main:'+f.directory+'/book.json'));
+  assert.deepEqual(Object.keys(published.metadata.editions).sort(),['en','ro']);
   const {advanceCycles}=await import('../cycle-worker.mjs');const mail=[];
   await advanceCycles(f.store,{apply:async()=>({}),send:async notice=>{mail.push(notice);return {providerMessageId:'test-mail'};},report:message=>assert.fail(message)});
   assert.ok(mail.some(notice=>notice.subject.includes('incomplete translations') && /en, ro.*es.*could not be validated/.test(notice.message)),'the owner must receive the partial-completion warning even when a reward is pending');
@@ -804,13 +771,6 @@ test('the agent and packaged workflow validate the same content-book schema',asy
   const service = await fs.readFile(new URL('../content-book-schema.mjs',import.meta.url));
   const helper = await fs.readFile(new URL('../../skills/scriptahub-tasks/scripts/content-book-schema.mjs',import.meta.url));
   assert.deepEqual(service,helper);
-});
-
-test('catalogue validation ships with the service independently of the installed skill image', async () => {
-  const serviceModule = await fs.readFile(new URL('../catalogue-keywords.mjs',import.meta.url),'utf8');
-  const skillModule = await fs.readFile(new URL('../../skills/scriptahub-tasks/scripts/catalogue-keywords.mjs',import.meta.url),'utf8');
-  assert.equal(serviceModule,skillModule,'the separately deployed service and task helper must use identical keyword rules');
-  assert.doesNotMatch(serviceModule,/\/opt\/scriptahub|\.\.\/skills/);
 });
 
 test('publication requires all server-prepared units for the exact uploaded package',async t=>{
@@ -941,7 +901,7 @@ test('package rendering skips an independently moderated PDF with identical byte
   await f.service.moderateTask(agent,{...args,artifactId,action:'upload',file,offset:0,data:bytes.toString('base64')});
   const unit = await f.service.moderateTask(agent,{...args,artifactId,action:'next'});
   await f.service.moderateTask(agent,{...args,artifactId,action:'record',position:unit.position,digest:unit.digest,verdict:'passed'});
-  const publishedPdf = 'books/test/' + f.task.bookId + '/en/book.pdf';
+  const publishedPdf = f.directory + '/en/book.pdf';
   f.files.set(publishedPdf,bytes);
   f.input.files.push({path:publishedPdf,size:bytes.length,sha256:sha256(bytes)});
   f.upload();

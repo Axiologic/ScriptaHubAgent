@@ -23,7 +23,7 @@ try {
     result = { settings: {...settings,points:await loadPointsPolicy(path.dirname(settingsFile()))} };
   }
   else if (process.env.TOOL_NAME === 'scriptahub_config_set') {
-    result = await saveSourceConfig({schemaVersion:1,repositories:args.repositories,syncIntervalSeconds:args.syncIntervalSeconds});
+    result = await saveSourceConfig({schemaVersion:1,repositories:args.repositories});
   }
   else if (process.env.TOOL_NAME === 'scriptahub_points_config_set') result = {points:await savePointsPolicy(path.dirname(settingsFile()),args)};
   else throw new Error('Unknown settings tool');

@@ -50,14 +50,14 @@
       : `${options.modalInstruction} · ${panInstructions[language] || panInstructions.en}`;
     const modal = document.createElement("div");
     modal.className = "keyword-cloud-modal";
-    modal.innerHTML = `<section class="keyword-cloud-modal-stage" role="dialog" aria-modal="true" aria-label="${escapeHtml(options.ariaLabel)}" aria-describedby="keyword-cloud-selection-instruction">
+    modal.innerHTML = `<section class="site-dialog site-dialog-fullscreen keyword-cloud-modal-stage" role="dialog" aria-modal="true" aria-label="${escapeHtml(options.ariaLabel)}" aria-describedby="keyword-cloud-selection-instruction">
       <div class="keyword-cloud keyword-cloud-modal-canvas"></div>
       <p class="keyword-cloud-selection-instruction" id="keyword-cloud-selection-instruction">${escapeHtml(selectionInstruction)}</p>
-      <button class="keyword-cloud-modal-close" type="button" aria-label="${escapeHtml(options.closeLabel)}">×</button>
+      <button class="site-icon-button site-dialog-close site-dialog-close-overlay" type="button" aria-label="${escapeHtml(options.closeLabel)}"></button>
       <p class="keyword-cloud-modal-instruction">${escapeHtml(modalInstruction)}</p>
     </section>`;
     const modalCloud = modal.querySelector(".keyword-cloud-modal-canvas");
-    const closeButton = modal.querySelector(".keyword-cloud-modal-close");
+    const closeButton = modal.querySelector(".site-dialog-close");
     let dispose = () => {};
     const close = ({ restoreFocus = true } = {}) => {
       dispose();

@@ -38,22 +38,3 @@ export function combineCollections(books) {
   }
   return { schemaVersion: 1, supportedLanguages: languages.map(([code, name]) => ({ code, name })), bookCount: books.length, books, keywords };
 }
-
-
-export function validateCatalogueKeywords(collection) {
-  if (collection.schemaVersion !== 1) return;
-  if (!collection.keywords || typeof collection.keywords !== 'object' || Array.isArray(collection.keywords)) {
-    throw new Error('Missing or invalid catalogue keyword index');
-  }
-  const expected = combineCollections(collection.books).keywords;
-  for (const [language, entries] of Object.entries(expected)) {
-    const actual = collection.keywords[language];
-    if (!Array.isArray(actual) || actual.length !== entries.length || new Set(actual.map(item => item.id)).size !== actual.length) {
-      throw new Error('Invalid catalogue keyword index (' + language + ')');
-    }
-    const counts = new Map(entries.map(item => [item.id, item.count]));
-    if (actual.some(item => counts.get(item.id) !== item.count || typeof item.label !== 'string' || typeof item.slug !== 'string')) {
-      throw new Error('Catalogue keyword counts do not match its books (' + language + ')');
-    }
-  }
-}

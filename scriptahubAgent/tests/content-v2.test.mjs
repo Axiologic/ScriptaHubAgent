@@ -12,10 +12,10 @@ import { createSiteServer } from '../server.mjs';
 import { savePointsPolicy } from '../points-policy.mjs';
 
 const sha = value => crypto.createHash('sha256').update(value).digest('hex');
-test('content-only format renders the unchanged Metacult URL and maps shared resources', async t => {
+test('content-only format renders the canonical Metacult URL and maps shared resources', async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'scripta-v2-'));
   const published = path.join(root, 'published');
-  const id = 'bk-96a7b4595ce6486c', directory = `books/metacult/${id}`;
+  const id = 'bk-96a7b4595ce6486c', directory = `books/${id}`;
   const html = '<html lang="en"><body><h1 id="chapter">Metacult</h1><img src="cover.webp"><p>Original book text.</p></body></html>';
   const image = 'shared artwork';
   const content = 'books/metacult/en/full.html', cover = 'books/metacult/assets/cover.webp';
@@ -26,7 +26,7 @@ test('content-only format renders the unchanged Metacult URL and maps shared res
   await fs.writeFile(path.join(published, cover), image);
   const localized = value => Object.fromEntries(Object.keys(LANGUAGES).map(code => [code, value]));
   const document = {
-    schemaVersion: 2, id, legacyDirectory: directory, contentDirectory: 'books/metacult',
+    schemaVersion: 2, id, contentDirectory: 'books/metacult',
     metadata: { id, title: localized('Metacult'), subtitle: localized('Social technologies'), shortDescription: localized('Original description.'), category: 'Philosophy', group: 'philosophy', aboutBook: localized(['Original authored presentation.']), keywordIds: ['term:one'], keywords: localized(['community']), coverUrl: localized('en/cover.webp'), thumbnailUrl: localized('en/cover.webp'), editions: Object.fromEntries(Object.keys(LANGUAGES).map(code => [code, { book: `${code}/book.html`, cover: 'en/cover.webp', ...(code === 'en' ? { fullContent: 'en/full_content.html', shortContent: 'en/short_content.html' } : {}) }])) },
     history: { schemaVersion: 1, bookId: id, currentEdition: 'edition-1', editions: [{ id: 'edition-1', covers: { en: 'en/cover.webp' } }] },
     resources: { 'en/full_content.html': content, 'en/short_content.html': content, 'en/cover.webp': cover, 'ro/cover.webp': cover },
@@ -54,10 +54,10 @@ test('content-only format renders the unchanged Metacult URL and maps shared res
   server = createSiteServer(snapshot.site);
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${server.address().port}/base-agent-additional-server/scriptahubAgent/3002/`;
-  const legacyUrl = new URL(`${directory}/en/book.html?lang=en`, base);
-  const page = await fetch(legacyUrl);
+  const bookUrl = new URL(`${directory}/en/book.html?lang=en`, base);
+  const page = await fetch(bookUrl);
   assert.equal(page.status, 200);
-  assert.equal(page.url, legacyUrl.href);
+  assert.equal(page.url, bookUrl.href);
   const markup = await page.text();
   assert.match(markup, /data-book-id="bk-96a7b4595ce6486c"/);
   assert.match(markup, /Original authored presentation/);
@@ -67,16 +67,16 @@ test('content-only format renders the unchanged Metacult URL and maps shared res
   assert.doesNotMatch(markup.match(/<div class="book-actions">[^]*?<\/div>/)[0], /data-animation-link/);
   assert.equal(requests.length, 2, 'the book landing page is rendered by the agent');
   const css = markup.match(/href="([^"]*assets\/site\.css(?:\?[^"]*)?)"/)[1];
-  assert.equal((await fetch(new URL(css, legacyUrl))).status, 200);
+  assert.equal((await fetch(new URL(css, bookUrl))).status, 200);
   const controls = markup.match(/href="([^"]*assets\/controls\.css\?[^"]*)"/)[1];
-  assert.equal((await fetch(new URL(controls, legacyUrl))).status, 200);
+  assert.equal((await fetch(new URL(controls, bookUrl))).status, 200);
   assert.equal((await fetch(new URL(`books/${id}/en/book.html?lang=en`, base))).status, 200);
   assert.equal(await (await fetch(new URL(`${directory}/en/full_content.html`, base))).text(), html);
   assert.equal(requests.at(-1), '/' + content);
   for (const code of ['en', 'ro']) assert.equal(await (await fetch(new URL(`${directory}/${code}/cover.webp`, base))).text(), image);
   assert.deepEqual(requests.slice(-2), ['/' + cover, '/' + cover]);
-  assert.deepEqual(await (await fetch(new URL(`${directory}/editions.json`, base))).json(), document.history);
-  assert.deepEqual(await (await fetch(new URL(`${directory}/manifest.json`, base))).json(), document.metadata);
+  assert.deepEqual(await (await fetch(new URL(`${directory}/book.json`, base))).json(), document);
+  assert.equal((await fetch(new URL(`books/metacult/${id}/en/book.html`, base))).status,404);
   assert.equal((await fetch(new URL(`${directory}/not-published.pdf`, base))).status, 404);
   await assert.rejects(fs.stat(path.join(snapshot.site, 'books')), /ENOENT/);
   const cachedCount = requests.length;
@@ -89,7 +89,11 @@ test('content-only format renders the unchanged Metacult URL and maps shared res
 });
 
 test('content metadata rejects escaping resources and missing mapped editions', () => {
-  assert.throws(() => validateContentBook({ schemaVersion: 2, id: 'bk-one', metadata: { id: 'bk-one' }, legacyDirectory: '../private' }), /Invalid content path/);
+  const document = {schemaVersion:2,id:'bk-one',contentDirectory:'books/example',
+    metadata:{id:'bk-one',editions:{en:{book:'en/book.html',fullContent:'en/full.html'}}},
+    history:{bookId:'bk-one',editions:[]},resources:{'en/full.html':'../private'}};
+  assert.throws(() => validateContentBook(document), /Invalid content path/);
+  assert.throws(() => validateContentBook({...document,resources:{}}), /Unmapped edition resource/);
 });
 
 test('fork requests require an explicit reusable source licence before fetching content', async t => {
@@ -103,8 +107,12 @@ test('fork requests require an explicit reusable source licence before fetching 
   let downloads = 0;
   const origin = http.createServer((_req,res)=>{downloads++;res.end('<main>Original book</main>');});
   await new Promise(resolve=>origin.listen(0,'127.0.0.1',resolve));
-  await fs.writeFile(path.join(root,'remote-books.json'),JSON.stringify({schemaVersion:1,books:[
-    {directory,baseUrl:`http://127.0.0.1:${origin.address().port}/`},
+  const document = {schemaVersion:2,id,contentDirectory:'books/example',
+    metadata:{id,editions:{en:{book:'en/book.html',fullContent:'en/full.html'}}},
+    history:{bookId:id,editions:[]},resources:{'en/full.html':'books/example/en/full.html'}};
+  const book = normalizeContentBook(document);
+  await fs.writeFile(path.join(root,'remote-books.json'),JSON.stringify({schemaVersion:2,books:[
+    {directory,book,document,baseUrl:`http://127.0.0.1:${origin.address().port}/`},
   ]}));
   const server = createSiteServer(site,{dataDir:path.join(root,'data'),manageApprovals:true,verifyUser:async()=>user});
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
@@ -120,8 +128,8 @@ test('fork requests require an explicit reusable source licence before fetching 
     else process.env.SCRIPTA_RECORD_KEY = oldKey;
   });
   const submit = async license => {
-    const book = {id,directory,title:{en:'Original book'},editions:{en:{fullContent:directory+'/en/full.html'}},license};
-    await fs.writeFile(path.join(site,'collection.json'),JSON.stringify({books:[book]}));
+    const sourceBook = {...book,title:{en:'Original book'},license};
+    await fs.writeFile(path.join(site,'collection.json'),JSON.stringify({books:[sourceBook]}));
     const form = new FormData();
     form.set('metadata',JSON.stringify({submissionId:crypto.randomUUID(),kind:'fork',bookId:id,language:'en',
       confirmedCost:0,agreementVersion:'2026-09-10',agreementAccepted:true,
@@ -142,7 +150,7 @@ test('fork requests require an explicit reusable source licence before fetching 
 test('Romanian-only books render and route through available languages and formats', async () => {
   const localized = value => ({ ro: value });
   const document = {
-    schemaVersion: 2, id: 'bk-romanian', legacyDirectory: 'books/romanian/bk-romanian', contentDirectory: 'books/romanian',
+    schemaVersion: 2, id: 'bk-romanian', contentDirectory: 'books/romanian',
     metadata: { id: 'bk-romanian', title: localized('Carte românească'), subtitle: localized('Subtitlu'), shortDescription: localized('Descriere'), aboutBook: localized(['Prezentare']), keywordIds: [], keywords: {}, coverUrl: localized('ro/cover.webp'), thumbnailUrl: localized('ro/cover.webp'), editions: { ro: { book: 'ro/book.html', fullContent: 'ro/full.html', pdf: 'ro/book.pdf', cover: 'ro/cover.webp' } } },
     history: { bookId: 'bk-romanian', editions: [] },
     resources: { 'ro/full.html': 'books/romanian/ro/full.html', 'ro/book.pdf': 'books/romanian/ro/book.pdf', 'ro/cover.webp': 'books/romanian/assets/cover.webp' },

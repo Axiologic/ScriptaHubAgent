@@ -167,7 +167,8 @@ def migrate(source: Path, output: Path, ids: set[str] | None, repository: str, c
             resources[relative] = target
             originals[relative] = original_sha
         document = {
-            'schemaVersion': 2, 'id': book['id'], 'legacyDirectory': directory,
+            'schemaVersion': 2, 'id': book['id'],
+            'contentDirectory': 'books/' + '-'.join(directory.split('/')[1:-1]),
             'metadata': manifest, 'history': history, 'resources': resources,
             'provenance': {'repository': repository, 'commit': commit, 'originalSha256': originals},
         }
@@ -196,7 +197,7 @@ def read_document(root: Path, entry: dict, cache: dict | None = None):
     return document
 
 def organize(root: Path):
-    """Give every book a readable directory while preserving all legacy aliases and bytes."""
+    """Give every book a readable directory while preserving aliases and bytes."""
     index = json.loads((root / 'collection.json').read_text())
     validate(root, external=False)
     books, objects, slugs, old_files = [], {}, set(), set()
@@ -204,7 +205,7 @@ def organize(root: Path):
         if entry.get('baseUrl'):
             continue
         book = read_document(root, entry)
-        slug = '-'.join(book['legacyDirectory'].split('/')[1:-1])
+        slug = safe(book['contentDirectory']).removeprefix('books/')
         if not re.fullmatch(r'[a-z0-9]+(?:-[a-z0-9]+)*', slug) or slug in slugs:
             raise ValueError(f'Non-unique readable book name: {slug}')
         slugs.add(slug)
@@ -265,7 +266,8 @@ def organize(root: Path):
         book['resourceChecksums'] = {target: digest(planned[target]) for target in sorted(set(book['resources'].values()))}
         entry['title'] = book['metadata'].get('title', {}).get('en', book['id'])
         entry['path'] = book['contentDirectory'] + '/book.json'
-        fields = ('schemaVersion', 'id', 'contentDirectory', 'legacyDirectory', 'metadata', 'history', 'resources', 'resourceChecksums', 'provenance')
+        book.pop('legacyDirectory', None)
+        fields = ('schemaVersion', 'id', 'contentDirectory', 'metadata', 'history', 'resources', 'resourceChecksums', 'provenance')
         book = {**{key: book[key] for key in fields if key in book}, **{key: value for key, value in book.items() if key not in fields}}
         entry['sha256'] = write_json(root / entry['path'], book)
         new_files.add(entry['path'])
@@ -295,9 +297,9 @@ def validate(root: Path, external: bool = True):
         if entry.get('baseUrl') and not external:
             continue
         book = read_document(root, entry)
-        directory = safe(book['legacyDirectory'])
+        directory = safe(book['contentDirectory'])
         if directory in directories:
-            raise ValueError('Duplicate legacy directory')
+            raise ValueError('Duplicate content directory')
         directories.add(directory)
         if book['history']['bookId'] != book['id']:
             raise ValueError('Edition history identity changed')

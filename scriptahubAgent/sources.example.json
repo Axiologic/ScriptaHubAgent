@@ -1,9 +1,12 @@
 {
   "schemaVersion": 1,
-  "syncIntervalSeconds": 60,
   "repositories": [
-    "https://github.com/Axiologic/scriptaBooks-1/blob/master/collection.json",
-    "https://raw.githubusercontent.com/Axiologic/scriptaBooks-legacy/master/collection.json"
-  ],
-  "publication": null
+    "https://github.com/ScriptaHub/fiction",
+    "https://github.com/ScriptaHub/society",
+    "https://github.com/ScriptaHub/philosophy",
+    "https://github.com/ScriptaHub/technology",
+    "https://github.com/ScriptaHub/science",
+    "https://github.com/ScriptaHub/business",
+    "https://github.com/ScriptaHub/education"
+  ]
 }

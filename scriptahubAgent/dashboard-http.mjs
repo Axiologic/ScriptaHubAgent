@@ -6,6 +6,7 @@ import crypto from 'node:crypto';
 import { readBody } from './submissions.mjs';
 import { verifyRecord } from './record-integrity.mjs';
 import { publishedEditionReaders } from './edition-recheck.mjs';
+import { loadSourceConfig, saveSourceConfig } from './settings.mjs';
 
 function userAdminError(res, status, code) {
   res.writeHead(status, {'content-type':'application/json','cache-control':'no-store'});
@@ -27,11 +28,30 @@ function userAdminUpstreamError(res, operation, error) {
   userAdminError(res,...failure);
 }
 
-export async function handleDashboard({ req, res, url, pathname, verifyUser, getStore, catalogue, pointsPolicy, dataDir, rememberMember, isBetaVersion, publicMount = '' }) {
-  const body = req.method === 'POST' ? await readBody(req, 32768) : Buffer.alloc(0);
+export async function handleDashboard({ req, res, url, pathname, verifyUser, getStore, catalogue, pointsPolicy, dataDir, configPath, refreshCatalogue, rememberMember, isBetaVersion, publicMount = '' }) {
+  const sourceSettings = pathname === '/api/dashboard/settings/sources';
+  const sourceSync = pathname === '/api/dashboard/settings/sources/sync';
+  const body = req.method === 'POST' ? await readBody(req, sourceSettings ? 512 * 1024 : 32768) : Buffer.alloc(0);
   const user = await verifyUser(req, url, body);
   if (!user) { res.writeHead(401); res.end(); return; }
   let result;
+  if (sourceSettings || sourceSync) {
+    if (!user.roles?.includes('admin')) throw Object.assign(new Error('Admin access is required'),{status:403});
+    if (sourceSync) {
+      if (req.method !== 'POST') { res.writeHead(405,{'allow':'POST'}); res.end(); return; }
+      if (!refreshCatalogue) throw Object.assign(new Error('Catalogue refresh is unavailable.'),{status:503});
+      result = await refreshCatalogue();
+    } else if (req.method === 'GET') {
+      const {repositories} = await loadSourceConfig({configPath,dataDir});
+      result = {settings:{repositories}};
+    } else if (req.method === 'POST') {
+      const {repositories} = JSON.parse(body.toString());
+      result = await saveSourceConfig({schemaVersion:1,repositories},{dataDir});
+    } else { res.writeHead(405,{'allow':'GET, POST'}); res.end(); return; }
+    res.writeHead(200,{'content-type':'application/json','cache-control':'private, no-store'});
+    res.end(JSON.stringify(result));
+    return;
+  }
   if (pathname === '/api/dashboard/points/policy') {
     if (!user.roles?.includes('admin')) {res.writeHead(403);res.end();return;}
     if (req.method === 'GET') result = {points:await loadPointsPolicy(dataDir)};

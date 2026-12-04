@@ -1,7 +1,7 @@
 import { showToast } from './notifications.js';
 import './reading.js';
 import { hasRevisionInstructions, newSubmissionId } from './submission-policy.js';
-import { dashboardText } from './dashboard-copy.js?v=edition-recheck-1';
+import { dashboardText } from './dashboard-copy.js?v=shared-dialog-1';
 import { currentChangeStatus } from './change-status.js';
 const root = new URL('../', import.meta.url);
 const t = (key, values) => dashboardText(document.documentElement.lang, key, values);
@@ -46,6 +46,54 @@ function element(tag, text, className) {
 function button(text, action) {
   const node = element('button', t(text), 'button button-no-icon'); node.type = 'button'; node.addEventListener('click', action); return node;
 }
+function confirmAction(label, message, { askForReason = false } = {}) {
+  const dialog = element('dialog', undefined, 'site-dialog site-dialog-confirmation');
+  const header = element('header', undefined, 'site-dialog-header');
+  const title = element('h2', t(label));
+  title.id = 'dashboard-confirmation-title';
+  dialog.setAttribute('aria-labelledby', title.id);
+  const close = element('button', undefined, 'site-icon-button site-dialog-close');
+  close.type = 'button';
+  close.setAttribute('aria-label', t('Close'));
+  close.addEventListener('click', () => dialog.close());
+  header.append(title, close);
+
+  const form = element('form');
+  form.method = 'dialog';
+  const body = element('div', undefined, 'site-dialog-body');
+  const reason = askForReason ? element('input') : null;
+  if (reason) {
+    reason.type = 'text';
+    const field = element('label', undefined, 'form-field');
+    field.append(element('span', message), reason);
+    body.append(field);
+  } else {
+    const description = element('p', message);
+    description.id = 'dashboard-confirmation-message';
+    dialog.setAttribute('aria-describedby', description.id);
+    body.append(description);
+  }
+  const actions = element('footer', undefined, 'site-dialog-footer site-dialog-actions');
+  const cancel = button('Cancel', () => dialog.close());
+  cancel.classList.add('button-quiet');
+  const submit = element('button', t(label), 'button button-no-icon');
+  submit.type = 'submit';
+  submit.value = 'confirm';
+  actions.append(cancel, submit);
+  form.append(body, actions);
+  dialog.append(header, form);
+  document.body.append(dialog);
+  return new Promise(resolve => {
+    dialog.addEventListener('close', () => {
+      const confirmed = dialog.returnValue === 'confirm';
+      dialog.remove();
+      resolve(reason ? (confirmed ? reason.value : null) : confirmed);
+    }, { once: true });
+    dialog.showModal();
+    (reason || cancel).focus();
+  });
+}
+
 function lineIcon(shape) {
   const icon = document.createElementNS('http://www.w3.org/2000/svg','svg');
   for (const [name,value] of Object.entries({viewBox:'0 0 24 24',fill:'none',stroke:'currentColor','stroke-width':'1.8','stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'})) icon.setAttribute(name,value);
@@ -319,8 +367,8 @@ function collaboratorSection(bookId, collaborators) {
   for (const person of collaborators) {
     const row = element('div', undefined, 'dashboard-collaborator');
     row.append(element('span', person.name || person.email));
-    row.append(button('Remove access', () => {
-      if (confirm(t('Remove access for {name}?', { name: person.name || person.email }))) void mutate('/access', { bookId, email: person.email, remove: true });
+    row.append(button('Remove access', async () => {
+      if (await confirmAction('Remove access', t('Remove access for {name}?', { name: person.name || person.email }))) void mutate('/access', { bookId, email: person.email, remove: true });
     })); access.append(row);
   }
   const invite = element('form'), label = element('label', t('Account email')), input = element('input');
@@ -502,21 +550,21 @@ function changeCard(change, {showBookLink, showStatus, openDetails}) {
   }
   if (canReview && annotations.length) {
     const actions=element('div',undefined,'dashboard-actions');
-    actions.append(button('Finish review',()=>{
+    actions.append(button('Finish review',async()=>{
       if(annotations.some(item=>!['accept','reject'].includes(decisions[item.id]))){showToast(t('Approve or reject every annotation before finishing.'), 'error');return;}
       if (generalReview && !generalReview.value) {
         showToast(t('Approve or reject the general changes before finishing.'), 'error');
         generalReview.focus();
         return;
       }
-      if(confirm(t('Finish this review? Approved changes will wait for a new edition.'))) void mutate('/review',{changeId:change.id,decision:generalReview?.value || 'accept',annotationDecisions:decisions});
+      if(await confirmAction('Finish review', t('Finish this review? Approved changes will wait for a new edition.'))) void mutate('/review',{changeId:change.id,decision:generalReview?.value || 'accept',annotationDecisions:decisions});
     }));node.append(actions);
   } else if (canReview) {
     const actions = element('div', undefined, 'dashboard-actions dashboard-review-actions');
-    actions.append(reviewButton('accept', () => {
-      if (confirm(t('Approve this proposal?'))) void mutate('/review', { changeId: change.id, attempt:change.cycle?.attempt, decision: 'accept' });
-    }), reviewButton('reject', () => {
-      const note = prompt(t('Reason for rejection (optional)'));
+    actions.append(reviewButton('accept', async () => {
+      if (await confirmAction('Approve', t('Approve this proposal?'))) void mutate('/review', { changeId: change.id, attempt:change.cycle?.attempt, decision: 'accept' });
+    }), reviewButton('reject', async () => {
+      const note = await confirmAction('Reject', t('Reason for rejection (optional)'), { askForReason: true });
       if (note !== null) void mutate('/review', { changeId: change.id, attempt:change.cycle?.attempt, decision: 'reject', note });
     })); node.append(actions);
   }
@@ -537,10 +585,11 @@ function taskCard(task) {
   const canManage = task.owner === data.user.id || task.requester === data.user.id || data.canManageTasks;
   if (canManage && ['queued', 'running'].includes(task.state)) {
     const queued = task.state === 'queued';
-    const action = button(queued ? 'Cancel task' : 'Stop task', () => {
+    const label = queued ? 'Cancel task' : 'Stop task';
+    const action = button(label, async () => {
       const message = queued ? 'Cancel this queued task? The accepted change remains in history.'
         : 'Request stopping this task? Work already published cannot be undone.';
-      if (confirm(t(message))) void mutate('/cancel', { taskId: task.id });
+      if (await confirmAction(label, t(message))) void mutate('/cancel', { taskId: task.id });
     });
     action.classList.add('dashboard-task-action');
     header.append(action);
@@ -554,7 +603,7 @@ async function requestEdition(bookId) {
   const edition=data.editions.find(item=>item.bookId===bookId);
   if (!edition?.pendingCount || edition.activeTask || mutation) return;
   const confirmedCost=data.pointsPolicy?.editionCost || 0;
-  if (!confirm(t('Use {count} credits to create this edition?',{count:confirmedCost})))return;
+  if (!(await confirmAction('Submit new edition', t('Use {count} credits to create this edition?', {count:confirmedCost})))) return;
   if(!editionSubmissionIds.has(bookId))editionSubmissionIds.set(bookId,newSubmissionId());
   if(await mutate('/editions',{bookId,submissionId:editionSubmissionIds.get(bookId),confirmedCost}))editionSubmissionIds.delete(bookId);
 }
@@ -673,21 +722,23 @@ async function refreshPoints(entry) {
   if (view === 'points') await controller?.refresh();
 }
 
-function renderPointsSection(name, target) {
+function renderDashboardSection(name, target) {
   let entry = dashboardSections.get(name);
   if (!entry) {
-    const node = element('div', undefined, name === 'points' ? 'account-points' : 'account-users dashboard-' + (name === 'settings' ? 'admin' : name));
+    const node = element('div', undefined, name === 'points' ? 'account-points' : 'account-users dashboard-' + (name === 'users' ? 'users' : 'admin'));
     node.append(element('p', t('Loading dashboard…'), 'dashboard-meta'));
     entry = {node};dashboardSections.set(name,entry);
     const modules = {
       settings: () => import('./account-admin.js?v=book-collaborators-1'),
+      sources: () => import('./account-sources.js?v=shared-dialog-1'),
       users: () => import('./account-users.js?v=user-layout-1'),
-      points: () => import('./account-points.js?v=credits-tab-refresh-1'),
+      points: () => import('./account-points.js?v=shared-dialog-1'),
     };
     const loadModule = modules[name]();
     const creditPurchasesEnabled = data.isBetaVersion === false;
     entry.ready = loadModule.then(module => name === 'settings' ? module.mountAdministration(node, undefined, {creditPurchasesEnabled})
-      : name === 'users' ? module.mountUsers(node) : module.mountPoints(node, {accountId:data.user.id, creditPurchasesEnabled})).catch(error => {
+      : name === 'sources' ? module.mountSources(node, api)
+        : name === 'users' ? module.mountUsers(node) : module.mountPoints(node, {accountId:data.user.id, creditPurchasesEnabled})).catch(error => {
       node.replaceChildren(element('p', error.message, 'dashboard-meta'));
       dashboardSections.delete(name);
     });
@@ -700,8 +751,8 @@ function renderAdministration() {
   const tab = adminTabs.find(node => node.dataset.adminView === adminView && !node.hidden);
   markSelectedTab(adminTabs, tab);
   adminContent.setAttribute('aria-labelledby', tab.id);
-  if (adminView === 'settings' || adminView === 'users') {
-    renderPointsSection(adminView, adminContent);
+  if (['settings','sources','users'].includes(adminView)) {
+    renderDashboardSection(adminView, adminContent);
     return;
   }
   adminContent.replaceChildren();
@@ -727,7 +778,7 @@ function render() {
   }
   administrationTab.hidden = adminTabs.every(tab => tab.hidden);
   if (!data.canManageUsers) {
-    for (const name of ['settings','users']) {
+    for (const name of ['settings','sources','users']) {
       dashboardSections.get(name)?.node.replaceChildren();
       dashboardSections.delete(name);
     }
@@ -744,7 +795,7 @@ function render() {
     }
     return;
   }
-  if (view === 'points') { renderPointsSection(view, content); return; }
+  if (view === 'points') { renderDashboardSection(view, content); return; }
   renderBooks();
 }
 

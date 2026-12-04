@@ -19,9 +19,10 @@ test('every MCP tool registers with the actual Ploinky runtime schema compiler',
   }
   assert.equal(schemas.has('scriptahub_publication_auth'),false);
   assert.equal(schemas.get('scriptahub_config_get').safeParse({}).success,true);
-  const settings = {repositories:[],syncIntervalSeconds:60};
+  const settings = {repositories:[]};
   const save = schemas.get('scriptahub_config_set');
   assert.equal(save.safeParse(settings).success,true);
+  assert.equal(save.safeParse({...settings,syncIntervalSeconds:60}).success,false);
   assert.equal(save.safeParse({...settings,publication:{authorName:'Publisher',authorEmail:'publisher@example.test'}}).success,false);
   assert.equal(save.safeParse({...settings,publication:null}).success,false);
   assert.equal(save.safeParse({...settings,publication:{secretKey:'UNTRUSTED',authorName:'Publisher',authorEmail:'publisher@example.test'}}).success,false);

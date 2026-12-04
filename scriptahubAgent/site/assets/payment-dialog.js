@@ -30,11 +30,11 @@ export function paymentAppearance() {
 export function openPaymentDialog({quantity,create,verify,onSession,onUnpaid,loadSdk=loadStripeSdk}) {
   const ro=document.documentElement.lang==='ro',t=(en,romanian)=>ro?romanian:en;
   const el=(tag,text,props={})=>Object.assign(document.createElement(tag),{textContent:text,...props});
-  const dialog=el('dialog','',{className:'account-payment-dialog'});
+  const dialog=el('dialog','',{className:'site-dialog account-payment-dialog'});
   const title=el('h2',t('Buy credits','Cumpără credite'),{id:'account-payment-title'});
   dialog.setAttribute('aria-labelledby',title.id);
-  const close=el('button','×',{type:'button',className:'site-icon-button',title:t('Close','Închide')});close.setAttribute('aria-label',close.title);
-  const header=el('header','');header.append(title,close);
+  const close=el('button','',{type:'button',className:'site-icon-button site-dialog-close',title:t('Close','Închide')});close.setAttribute('aria-label',close.title);
+  const header=el('header','',{className:'site-dialog-header'});header.append(title,close);
   const summary=el('p',quantity===1?t('1 credit','1 credit'):t(`${quantity} credits`,`${quantity} credite`),{className:'account-payment-summary'});
   const total=el('p','',{className:'account-payment-total'});
   const totalAmount=el('span','');
@@ -50,13 +50,15 @@ export function openPaymentDialog({quantity,create,verify,onSession,onUnpaid,loa
   processingSpinner.setAttribute('aria-hidden','true');
   const payText=el('span',t('Pay','Plătește'));
   pay.append(processingSpinner,payText);
-  const footer=el('footer','');
+  const footer=el('footer','',{className:'site-dialog-actions'});
   footer.append(pay);
   form.append(mount,footer);
   const content=el('div','',{className:'account-payment-content',inert:true});
   content.dataset.loading='';
   content.append(overview,form);
-  dialog.append(header,loader,content);
+  const body=el('div','',{className:'site-dialog-body'});
+  body.append(loader,content);
+  dialog.append(header,body);
   document.body.append(dialog);
   dialog.showModal();
 

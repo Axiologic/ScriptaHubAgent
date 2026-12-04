@@ -4,17 +4,11 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { bridgeBookHtml, resolveSources, safeRelative, sourceState } from './published-content.mjs';
+import { resolveSources, safeRelative, sourceState } from './published-content.mjs';
 import { normalizeContentBook } from './content-v2.mjs';
 export { resolveSources, safeRelative, sourceState } from './published-content.mjs';
 
 const codeDir = path.dirname(fileURLToPath(import.meta.url));
-const languages = [
-  ['en', 'English'], ['fr', 'Français'], ['de', 'Deutsch'], ['es', 'Español'],
-  ['pt', 'Português'], ['it', 'Italiano'], ['ro', 'Română'], ['pl', 'Polski'],
-];
-const langCodes = languages.map(([code]) => code);
-
 async function hashSiteFiles(root, relative, hash) {
   const entries = await fs.readdir(path.join(root, relative), { withFileTypes: true });
   for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
@@ -30,57 +24,11 @@ async function hashSiteFiles(root, relative, hash) {
 export async function snapshotFingerprint(config) {
   const hash = crypto.createHash('sha256');
   const { syncIntervalSeconds, summaryReadingMinutes, publication, ...contentConfig } = config;
-  hash.update('http-content-v2\0').update(JSON.stringify(contentConfig)).update('\0');
+  hash.update('http-content-v4\0').update(JSON.stringify(contentConfig)).update('\0');
   await hashSiteFiles(path.join(codeDir, 'site'), '', hash);
   return hash.digest('hex');
 }
 
-
-async function regularFile(root, relative) {
-  const parts = safeRelative(relative).split('/');
-  let current = root;
-  for (const part of parts) {
-    current = path.join(current, part);
-    const stat = await fs.lstat(current);
-    if (stat.isSymbolicLink()) throw new Error(`Symlink in published path: ${relative}`);
-  }
-  const stat = await fs.stat(current);
-  if (!stat.isFile()) throw new Error(`Missing file: ${relative}`);
-}
-
-function bookPaths(book) {
-  if (!book || !/^bk-[a-z0-9]+$/.test(book.id || '')) throw new Error('Invalid book ID');
-  const directory = safeRelative(book.directory, 'books');
-  const paths = [];
-  for (const edition of Object.values(book.editions || {})) for (const [key, value] of Object.entries(edition || {})) {
-    if (['book', 'fullContent', 'shortContent', 'cover', 'thumbnail', 'sourceCover', 'pdf'].includes(key)) paths.push(value);
-  }
-  for (const field of ['coverUrl', 'thumbnailUrl']) for (const value of Object.values(book[field] || {})) paths.push(value);
-  for (const candidate of paths) safeRelative(candidate, directory);
-  return { directory, paths };
-}
-
-async function checkBook(repoDocs, book) {
-  const { directory, paths } = bookPaths(book);
-  await regularFile(repoDocs, `${directory}/manifest.json`);
-  await regularFile(repoDocs, `${directory}/editions.json`);
-  const manifest = JSON.parse(await fs.readFile(path.join(repoDocs, directory, 'manifest.json'), 'utf8'));
-  if (manifest.id !== book.id) throw new Error(`Manifest ID differs for ${directory}`);
-  for (const candidate of new Set(paths)) await regularFile(repoDocs, candidate);
-  return directory;
-}
-
-async function bridgeBookForms(bookRoot) {
-  const animation = path.join(bookRoot, 'Animation', 'index.html');
-  const html = await fs.readFile(animation, 'utf8').catch(error => {
-    if (error.code === 'ENOENT') return null;
-    throw error;
-  });
-  if (!html) return;
-  const updated = bridgeBookHtml(html);
-  if (updated === html) return;
-  await fs.writeFile(animation, updated);
-}
 
 export async function buildSnapshot({ configPath = process.env.SCRIPTA_CONFIG || path.join(codeDir, 'sources.json'), dataDir = process.env.SCRIPTA_DATA_DIR || path.join(codeDir, 'data'), allowLocal = false, config: suppliedConfig, resolved: suppliedResolved, signal } = {}) {
   const config = suppliedConfig || JSON.parse(await fs.readFile(path.join(dataDir, 'sources.json'), 'utf8').catch(error => {
@@ -100,46 +48,26 @@ export async function buildSnapshot({ configPath = process.env.SCRIPTA_CONFIG ||
     const books = [];
     const remoteBooks = [];
     const seenBooks = new Set();
-    const seenRoutes = new Set();
-    for (const entry of resolved) {
+    for (const { documents } of resolved) {
       signal?.throwIfAborted();
-      const source = entry.source;
-      const collection = entry.collection;
-      if (entry.documents) {
-        for (const { document, baseUrl } of entry.documents) {
-          const book = normalizeContentBook(document);
-          if (seenBooks.has(book.id) || seenRoutes.has(book.directory)) throw new Error(`Duplicate book ID or route: ${book.id}`);
-          seenBooks.add(book.id); seenRoutes.add(book.directory);
-          remoteBooks.push({ format: 'content-v2', directory: book.directory, canonicalDirectory: `books/${book.id}`, baseUrl, book, document });
-          books.push(book);
-        }
-        continue;
-      }
-      if (!Array.isArray(collection.books) || collection.bookCount !== collection.books.length) throw new Error(`Invalid catalogue in ${source.id}`);
-      for (const book of collection.books) {
-        signal?.throwIfAborted();
-        const { directory } = bookPaths(book);
-        if (seenBooks.has(book.id) || seenRoutes.has(directory)) throw new Error(`Duplicate book ID or route: ${book.id}`);
-        seenBooks.add(book.id); seenRoutes.add(directory);
-        if (entry.contentRoot) {
-          await checkBook(entry.contentRoot, book);
-          await fs.mkdir(path.dirname(path.join(site, directory)), { recursive: true });
-          await fs.cp(path.join(entry.contentRoot, directory), path.join(site, directory), { recursive: true, dereference: false });
-          await bridgeBookForms(path.join(site, directory));
-        } else {
-          remoteBooks.push({ directory, baseUrl: entry.baseUrl });
-        }
+      for (const { document, baseUrl } of documents) {
+        const book = normalizeContentBook(document);
+        if (seenBooks.has(book.id)) throw new Error(`Duplicate book ID: ${book.id}`);
+        seenBooks.add(book.id);
+        remoteBooks.push({ directory: book.directory, baseUrl, book, document });
         books.push(book);
       }
     }
     const collection = combineCollections(books);
     const weights = new Map(collection.keywords.en.map(keyword => [keyword.id, keyword.count]));
-    for (const route of remoteBooks) if (route.format === 'content-v2') route.keywordWeights = Object.fromEntries(route.book.keywordIds.map(id => [id, weights.get(id)]));
+    for (const route of remoteBooks) route.keywordWeights = Object.fromEntries(route.book.keywordIds.map(id => [id, weights.get(id)]));
     await fs.writeFile(path.join(site, 'collection.json'), JSON.stringify(collection, null, 2) + '\n');
     await fs.writeFile(path.join(site, 'collection.js'), `globalThis.SCRIPTA_COLLECTION = ${JSON.stringify(collection)};\n`);
-    await fs.writeFile(path.join(staging, 'remote-books.json'), JSON.stringify({ schemaVersion: 1, books: remoteBooks }) + '\n');
+    await fs.writeFile(path.join(staging, 'remote-books.json'), JSON.stringify({ schemaVersion: 2, books: remoteBooks }) + '\n');
     const activeTemp = path.join(dataDir, 'active.tmp');
-    await fs.writeFile(activeTemp, JSON.stringify({ generation, fingerprint, sources }) + '\n');
+    const repositoryCatalogues = resolved.flatMap(entry =>
+      entry.repositoryUrl ? [[entry.repositoryUrl, entry.source.url]] : []);
+    await fs.writeFile(activeTemp, JSON.stringify({ schemaVersion: 2, generation, fingerprint, sources, repositoryCatalogues }) + '\n');
     await fs.rename(activeTemp, path.join(dataDir, 'active.json'));
     return { generation, bookCount: books.length, site };
   } catch (error) {
@@ -149,7 +77,8 @@ export async function buildSnapshot({ configPath = process.env.SCRIPTA_CONFIG ||
 }
 
 export async function activeSite(dataDir = process.env.SCRIPTA_DATA_DIR || path.join(codeDir, 'data')) {
-  const { generation } = JSON.parse(await fs.readFile(path.join(dataDir, 'active.json'), 'utf8'));
+  const { schemaVersion, generation } = JSON.parse(await fs.readFile(path.join(dataDir, 'active.json'), 'utf8'));
+  if (schemaVersion !== 2) throw new Error('The active catalogue needs a schema 2 snapshot');
   if (!/^[0-9a-f-]{36}$/.test(generation)) throw new Error('Invalid active generation');
   return path.join(dataDir, 'snapshots', generation, 'site');
 }

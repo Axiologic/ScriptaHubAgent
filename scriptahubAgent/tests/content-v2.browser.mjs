@@ -28,7 +28,7 @@ try {
   let pagesChecked = 0;
   for (const { document } of resolved[0].documents) {
     for (const language of Object.keys(document.metadata.editions)) {
-      const response = await fetch(new URL(`${document.legacyDirectory}/${language}/book.html?lang=${language}`, base));
+      const response = await fetch(new URL(`books/${document.id}/${language}/book.html?lang=${language}`, base));
       assert.equal(response.status, 200);
       assert.ok((await response.text()).includes(document.id));
       pagesChecked++;
@@ -40,10 +40,10 @@ try {
   const page = await context.newPage(), errors = [], missing = [];
   page.on('pageerror', error => errors.push(error.stack));
   page.on('response', response => { if (response.status() >= 400) missing.push({ status: response.status(), url: response.url() }); });
-  const legacy = 'books/metacult/bk-96a7b4595ce6486c/en/book.html?lang=en';
-  await page.goto(base + legacy, { waitUntil: 'networkidle' });
+  const metacult = 'books/bk-96a7b4595ce6486c/en/book.html?lang=en';
+  await page.goto(base + metacult, { waitUntil: 'networkidle' });
   await page.evaluate(() => document.fonts.ready);
-  assert.equal(page.url(), base + legacy);
+  assert.equal(page.url(), base + metacult);
   assert.equal(await page.locator('.book-copy h1').textContent(), 'Metacult');
   assert.equal(await page.locator('.cover-link img').evaluate(image => image.naturalWidth > 0), true);
   await page.screenshot({ path: path.join(screenshots, 'metacult-desktop.png') });
@@ -57,7 +57,7 @@ try {
   assert.ok((await page.locator('.reader-html-content').textContent()).length > 10000);
   await page.screenshot({ path: path.join(screenshots, 'metacult-reader.png') });
   const romanian = resolved[0].documents.find(({ document }) => document.id !== 'bk-96a7b4595ce6486c' && document.metadata.editions.ro?.fullContent).document;
-  await page.goto(base + romanian.legacyDirectory + '/ro/book.html?lang=ro', { waitUntil: 'networkidle' });
+  await page.goto(base + 'books/' + romanian.id + '/ro/book.html?lang=ro', { waitUntil: 'networkidle' });
   assert.equal(await page.locator('html').getAttribute('lang'), 'ro');
   const roRead = await page.locator('[data-reading-format="read"]').getAttribute('href');
   assert.equal(new URL(roRead, page.url()).searchParams.get('language'), 'ro');

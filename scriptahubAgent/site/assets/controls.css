@@ -67,7 +67,7 @@
   opacity: 1;
   cursor: default;
 }
-:root body :is(.site-shell, dialog, [role="dialog"], [popover]) :is(.site-icon-button, .instruction-close, .dictation-button, .site-toast-close, .cover-preview-close, .keyword-cloud-modal-close) {
+:root body :is(.site-shell, dialog, [role="dialog"], [popover]) :is(.site-icon-button, .dictation-button, .site-toast-close) {
   width: var(--control-height);
   min-width: var(--control-height);
   padding: 0;

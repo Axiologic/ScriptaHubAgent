@@ -42,23 +42,18 @@ export async function publishedEditionReaders(publication, bookId, languages, fe
     return responseText(response,32 * 1024 * 1024);
   };
   const index = JSON.parse(await read(target.collection));
-  const book = index.books.find(item => item.id === bookId);
+  const book = index.schemaVersion === 2 && index.books.find(item => item.id === bookId);
   if (!book) throw unavailable();
-  const modern = index.schemaVersion === 2;
-  let document;
-  if (modern) {
-    const metadata = await read(target.root + book.path);
-    if (createHash('sha256').update(metadata).digest('hex') !== book.sha256) throw unavailable();
-    document = JSON.parse(metadata);
-  }
-  const metadata = document?.metadata ?? book;
-  const editionId = metadata.currentEdition || document?.history.currentEdition || 'edition-1';
+  const bytes = await read(target.root + book.path);
+  if (createHash('sha256').update(bytes).digest('hex') !== book.sha256) throw unavailable();
+  const {metadata, history, resources} = JSON.parse(bytes);
+  const editionId = metadata.currentEdition || history.currentEdition || 'edition-1';
   const readers = new Map();
   let browser;
   try {
     for (const language of languages) {
       const reader = metadata.editions?.[language]?.fullContent;
-      const resource = reader && (modern ? document.resources[reader] : reader);
+      const resource = resources[reader];
       if (!resource) continue;
       const html = await read(target.root + resource);
       if (!browser) {
@@ -69,7 +64,7 @@ export async function publishedEditionReaders(publication, bookId, languages, fe
         browser = await openBrowser(process.env.VALIDATEBOOK_CHROMIUM || 'chromium-browser');
       }
       readers.set(language,{edition:`${bookId}:${editionId}:${language}:read`,
-        path:'../' + (modern ? document.legacyDirectory + '/' + reader : reader),
+        path:`../books/${bookId}/${reader}`,
         text:await browser.evaluate(`(${readerText.toString()})(${JSON.stringify(html)})`)});
     }
     return readers;

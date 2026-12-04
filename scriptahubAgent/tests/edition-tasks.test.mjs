@@ -19,8 +19,8 @@ const other={id:'user:other',email:'other@example.test'};
 process.env.SCRIPTA_RECORD_KEY='edition-tests-signing-key-0123456789abcdef';
 test('reads correction anchors from the published commit using the reader DOM',
   {skip:!process.env.VALIDATEBOOK_TEST_CHROMIUM},async()=>{
-    const commit='a'.repeat(40), bookId='bk-book', bookDir='books/example/bk-book';
-    const document={id:bookId,legacyDirectory:bookDir,history:{currentEdition:'edition-2'},
+    const commit='a'.repeat(40), bookId='bk-book', bookDir='books/bk-book';
+    const document={id:bookId,history:{currentEdition:'edition-2'},
       metadata:{editions:{en:{fullContent:'en/read.html'}}},resources:{'en/read.html':'books/example/edition-2/en/read.html'}};
     const metadata=JSON.stringify(document);
     const files=new Map([

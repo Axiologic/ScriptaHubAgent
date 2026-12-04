@@ -461,8 +461,8 @@
           <ul class="instruction-pills" aria-labelledby="${id}-label"></ul>
           <button type="button" class="instruction-view-all" aria-haspopup="dialog" aria-controls="${id}-dialog" hidden>${escape(instructionPreviewCopy[lang][0])}</button>
         </div>
-        <dialog class="instruction-dialog" id="${id}-dialog" aria-labelledby="${id}-title" aria-describedby="${id}-help">
-          <header><div><h2 id="${id}-title">${label}</h2><p class="instruction-selection-count" role="status" aria-live="polite"></p></div><button type="button" class="instruction-close" aria-label="${escape(close)}" autofocus>×</button></header>
+        <dialog class="site-dialog instruction-dialog" id="${id}-dialog" aria-labelledby="${id}-title" aria-describedby="${id}-help">
+          <header class="site-dialog-header"><div><h2 id="${id}-title">${label}</h2><p class="instruction-selection-count" role="status" aria-live="polite"></p></div><button type="button" class="site-icon-button site-dialog-close" aria-label="${escape(close)}" autofocus></button></header>
           <div class="instruction-dialog-body">
             <p class="instruction-dialog-help" id="${id}-help">${escape(instructionDialogHelp[lang][name])}</p>
             <div class="instruction-choices" role="group" aria-labelledby="${id}-title">${choices}</div>
@@ -471,7 +471,7 @@
               <button type="button" class="instruction-add">${escape(add)}</button>
             </div>
           </div>
-          <footer><button type="button" class="workflow-submit instruction-done">${escape(done)}</button></footer>
+          <footer class="site-dialog-footer site-dialog-actions"><button type="button" class="workflow-submit instruction-done">${escape(done)}</button></footer>
         </dialog>
       </div>`;
     });
@@ -590,7 +590,7 @@
         observer.observe(picker);
       }
       document.fonts?.ready.then(() => { if (picker.isConnected) fitPreview(); });
-      panel.querySelector(".instruction-close").addEventListener("click", () => panel.close());
+      panel.querySelector(".site-dialog-close").addEventListener("click", () => panel.close());
       panel.querySelector(".instruction-done").addEventListener("click", () => { addCustom(); panel.close(); });
       panel.addEventListener("click", event => { if (event.target === panel) panel.close(); });
       panel.addEventListener("close", () => {
@@ -944,7 +944,7 @@
         editor.hidden = !opening;
         trigger.setAttribute('aria-expanded', String(opening));
       });
-      import('./suggest.js?v=exact-annotation-1').then(({renderSuggest}) => {
+      import('./suggest.js?v=shared-dialog-1').then(({renderSuggest}) => {
         if (editor.isConnected) return renderSuggest({root:editor,form,book,lang,siteRoot,words});
       }).catch(() => { editor.textContent = 'Could not open the annotation editor. Reload to try again.'; });
     }
@@ -965,7 +965,7 @@
 
   async function renderAnnotationRecheck(book,lang) {
     const [{dashboardText}, {renderSuggest}] = await Promise.all([
-      import('./dashboard-copy.js?v=edition-recheck-1'), import('./suggest.js?v=edition-recheck-1'),
+      import('./dashboard-copy.js?v=edition-recheck-1'), import('./suggest.js?v=shared-dialog-1'),
     ]);
     const t = key => dashboardText(lang,key);
     const title = t('Confirm correction');
@@ -1103,9 +1103,9 @@
     root.innerHTML = `${header}<h2 class="book-workflow-title">${escape(bookTitle)}</h2><section class="editions-list" data-editions-list><p class="workflow-message">…</p></section>`;
     const list = root.querySelector("[data-editions-list]");
     try {
-      const response = await fetch(`../${book.directory}/editions.json`);
+      const response = await fetch(`../${book.directory}/book.json`);
       if (!response.ok) throw new Error(String(response.status));
-      const history = await response.json();
+      const {history} = await response.json();
       if (!list.isConnected) return;
       list.innerHTML = [...history.editions].sort((a, b) => Number(b.number) - Number(a.number)).map((edition) => {
         const preparing = edition.status === "preparing";

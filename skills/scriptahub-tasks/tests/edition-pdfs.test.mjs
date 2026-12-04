@@ -41,7 +41,7 @@ test('edition PDF export runs languages in order, resumes the matching journal a
   const metadataPath = packageRoot + 'books/one/book.json', cataloguePath = packageRoot + 'collection.json';
   const downloads = Object.fromEntries(editions.map(({language})=>[language,language+'/book.pdf']));
   const resources = {};
-  const document = {schemaVersion:2,id:bookId,legacyDirectory:'books/one/'+bookId,contentDirectory:'books/one',
+  const document = {schemaVersion:2,id:bookId,contentDirectory:'books/one',
     metadata:{id:bookId,editions:{}},history:{bookId,currentEdition:'edition-2',
       editions:[{id:'edition-1'},{id:'edition-2',pdf:downloads}]},resources};
   for (const {language,candidateHtml,pdfPath} of editions) {
@@ -79,7 +79,7 @@ test('edition PDF export runs languages in order, resumes the matching journal a
   assert.deepEqual(commands.slice(2),[commands[1]]);
 });
 
-for (const schemaVersion of [1,2]) test(`schema ${schemaVersion} keeps the original download path for an unchanged language`, async t => {
+test('An unchanged language keeps its original download path', async t => {
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'reuse-edition-pdf-')));
   const cwd = process.cwd();
   t.after(async () => {process.chdir(cwd);await fs.rm(root,{recursive:true,force:true});});
@@ -92,10 +92,9 @@ for (const schemaVersion of [1,2]) test(`schema ${schemaVersion} keeps the origi
   };
   await save(taskDirectory+'/run-state/claimed.json',JSON.stringify({task:{type:'scriptahub.edit',executionId,bookId}}));
   await save(taskDirectory+'/run-state/handoff.json',JSON.stringify({context:{executionId,bookId,destination:{
-    catalogue:'https://github.com/example/books/blob/main/catalogue/collection.json',branch:'main',baseCommit,schemaVersion,contentRoot:'catalogue',
+    catalogue:'https://github.com/example/books/blob/main/catalogue/collection.json',branch:'main',baseCommit,schemaVersion:2,contentRoot:'catalogue',
   }}}));
-  const modern = schemaVersion === 2;
-  const bookDirectory = modern ? 'books/one' : 'books/one/'+bookId;
+  const schemaVersion = 2, bookDirectory = 'books/one';
   const packageRoot = taskDirectory + '/package/catalogue/';
   const oldPdf = '%PDF-1.7\nExisting English PDF';
   const originalReader = bookDirectory+'/en/reader.html';
@@ -103,12 +102,12 @@ for (const schemaVersion of [1,2]) test(`schema ${schemaVersion} keeps the origi
   const originalThumbnail = bookDirectory+'/en/thumbnail.svg';
   const originalPdf = bookDirectory+'/en/original.pdf';
   const resources = {'en/reader.html':originalReader,'en/cover.svg':originalCover,'en/thumbnail.svg':originalThumbnail,'en/original.pdf':originalPdf};
-  const reference = file => modern ? file : bookDirectory+'/'+file;
-  const original = {id:bookId,editions:{en:{fullContent:reference('en/reader.html'),pdf:reference('en/original.pdf')}},
-    coverUrl:{en:reference('en/cover.svg')},thumbnailUrl:{en:reference('en/thumbnail.svg')}};
-  const originalMetadata = JSON.stringify({metadata:original,resources});
+  const original = {id:bookId,editions:{en:{book:'en/book.html',fullContent:'en/reader.html',pdf:'en/original.pdf'}},
+    coverUrl:{en:'en/cover.svg'},thumbnailUrl:{en:'en/thumbnail.svg'}};
+  const originalMetadata = JSON.stringify({schemaVersion:2,id:bookId,contentDirectory:bookDirectory,metadata:original,
+    history:{bookId,editions:[]},resources});
   const metadataPath = bookDirectory+'/book.json';
-  const originalBook = modern ? {id:bookId,path:metadataPath,sha256:digest(originalMetadata)} : original;
+  const originalBook = {id:bookId,path:metadataPath,sha256:digest(originalMetadata)};
   const englishHtml = `<link rel="stylesheet" href="print.css"><main>en<svg><title/><circle cx="8" cy="8" r="6"/></svg>
     <img alt='Temperatures > 20°C. Example: src="graphic-50%.png"' src="figure.png"></main>`;
   const printCss = '@import "pages.css";';
@@ -145,36 +144,24 @@ for (const schemaVersion of [1,2]) test(`schema ${schemaVersion} keeps the origi
   const pdfAliases = Object.fromEntries(editions.map(item=>[item.language,'editions/edition-2/'+item.language+'/book.pdf']));
   const metadata = {id:bookId,editions:{}};
   const history = {bookId,currentEdition:'edition-2',editions:[{id:'edition-1',pdf:{en:'en/original.pdf'}},{id:'edition-2',pdf:pdfAliases}]};
-  const currentBook = modern ? {id:bookId,path:metadataPath} : {id:bookId,directory:bookDirectory,editions:{}};
+  const currentBook = {id:bookId,path:metadataPath};
   const coverAlias = 'editions/edition-2/en/cover.svg', thumbnailAlias = 'editions/edition-2/en/thumbnail.svg';
   const extraCoverAlias = 'en/duplicate-cover.svg';
   await save(packageRoot+bookDirectory+'/'+thumbnailAlias,'old thumbnail');
   metadata.coverUrl = {en:coverAlias};
   metadata.thumbnailUrl = {en:thumbnailAlias};
   history.editions.at(-1).covers = {en:coverAlias};
-  if (modern) {
-    resources[coverAlias] = bookDirectory+'/'+coverAlias;
-    resources[thumbnailAlias] = bookDirectory+'/'+thumbnailAlias;
-    resources[extraCoverAlias] = resources[coverAlias];
-  } else {
-    currentBook.coverUrl = {en:bookDirectory+'/'+coverAlias};
-    currentBook.thumbnailUrl = {en:bookDirectory+'/'+thumbnailAlias};
-  }
+  resources[coverAlias] = bookDirectory+'/'+coverAlias;
+  resources[thumbnailAlias] = bookDirectory+'/'+thumbnailAlias;
+  resources[extraCoverAlias] = resources[coverAlias];
   for (const {language,candidateHtml} of editions) {
     const reader = 'editions/edition-2/'+language+'/full_content.html';
     metadata.editions[language] = {book:language+'/book.html',fullContent:reader,pdf:pdfAliases[language]};
-    if (modern) {
-      resources[reader] = candidateHtml.slice(packageRoot.length);
-      resources[pdfAliases[language]] = bookDirectory+'/'+pdfAliases[language];
-    } else currentBook.editions[language] = {pdf:bookDirectory+'/'+pdfAliases[language]};
+    resources[reader] = candidateHtml.slice(packageRoot.length);
+    resources[pdfAliases[language]] = bookDirectory+'/'+pdfAliases[language];
   }
-  if (modern) {
-    await save(packageRoot+metadataPath,JSON.stringify({schemaVersion:2,id:bookId,legacyDirectory:bookDirectory+'/'+bookId,
-      contentDirectory:bookDirectory,metadata,history,resources}));
-  } else {
-    await save(packageRoot+bookDirectory+'/manifest.json',JSON.stringify(metadata));
-    await save(packageRoot+bookDirectory+'/editions.json',JSON.stringify(history));
-  }
+  await save(packageRoot+metadataPath,JSON.stringify({schemaVersion:2,id:bookId,
+    contentDirectory:bookDirectory,metadata,history,resources}));
   await save(packageRoot+'collection.json',JSON.stringify({schemaVersion,books:[currentBook]}));
   const rendered = [];
   const fetchImpl = async url => {
@@ -198,36 +185,26 @@ for (const schemaVersion of [1,2]) test(`schema ${schemaVersion} keeps the origi
   assert.equal(result.exports[0].path,packageRoot+originalPdf);
   assert.equal(await fs.readFile(packageRoot+originalPdf,'utf8'),oldPdf);
   await assert.rejects(fs.stat(editions[0].pdfPath),{code:'ENOENT'});
-  if (modern) {
-    const next = JSON.parse(await fs.readFile(packageRoot+metadataPath));
-    assert.equal(next.metadata.editions.en.pdf,'en/original.pdf');
-    assert.equal(next.history.editions.at(-1).pdf.en,'en/original.pdf');
-    assert.equal(next.resources['en/original.pdf'],originalPdf);
-    assert.ok(!Object.values(next.resources).includes(bookDirectory+'/editions/edition-2/en/book.pdf'));
-    assert.equal(next.metadata.coverUrl.en,'en/cover.svg');
-    assert.equal(next.metadata.thumbnailUrl.en,'en/thumbnail.svg');
-    assert.equal(next.history.editions.at(-1).covers.en,'en/cover.svg');
-    assert.equal(next.resources[coverAlias],originalCover);
-    assert.equal(next.resources[extraCoverAlias],originalCover);
-    assert.equal(next.resources[thumbnailAlias],originalThumbnail);
-    const coverCopy = bookDirectory+'/'+coverAlias, thumbnailCopy = bookDirectory+'/'+thumbnailAlias;
-    const catalogue = JSON.parse(await fs.readFile(packageRoot+'collection.json'));
-    const candidates = new Set([metadataPath, ...Object.values(next.resources), coverCopy, thumbnailCopy]);
-    const selected = await publicationFiles('collection.json',catalogue,bookId,candidates,
-      file => fs.readFile(packageRoot+file));
-    assert.ok(selected.has(originalCover));
-    assert.ok(selected.has(originalThumbnail));
-    assert.ok(!selected.has(coverCopy));
-    assert.ok(!selected.has(thumbnailCopy));
-  } else {
-    const next = JSON.parse(await fs.readFile(packageRoot+'collection.json'));
-    const nextHistory = JSON.parse(await fs.readFile(packageRoot+bookDirectory+'/editions.json'));
-    assert.equal(next.books[0].editions.en.pdf,originalPdf);
-    assert.equal(nextHistory.editions.at(-1).pdf.en,'en/original.pdf');
-    assert.equal(next.books[0].coverUrl.en,originalCover);
-    assert.equal(next.books[0].thumbnailUrl.en,originalThumbnail);
-    assert.equal(nextHistory.editions.at(-1).covers.en,'en/cover.svg');
-  }
+  const next = JSON.parse(await fs.readFile(packageRoot+metadataPath));
+  assert.equal(next.metadata.editions.en.pdf,'en/original.pdf');
+  assert.equal(next.history.editions.at(-1).pdf.en,'en/original.pdf');
+  assert.equal(next.resources['en/original.pdf'],originalPdf);
+  assert.ok(!Object.values(next.resources).includes(bookDirectory+'/editions/edition-2/en/book.pdf'));
+  assert.equal(next.metadata.coverUrl.en,'en/cover.svg');
+  assert.equal(next.metadata.thumbnailUrl.en,'en/thumbnail.svg');
+  assert.equal(next.history.editions.at(-1).covers.en,'en/cover.svg');
+  assert.equal(next.resources[coverAlias],originalCover);
+  assert.equal(next.resources[extraCoverAlias],originalCover);
+  assert.equal(next.resources[thumbnailAlias],originalThumbnail);
+  const coverCopy = bookDirectory+'/'+coverAlias, thumbnailCopy = bookDirectory+'/'+thumbnailAlias;
+  const catalogue = JSON.parse(await fs.readFile(packageRoot+'collection.json'));
+  const candidates = new Set([metadataPath, ...Object.values(next.resources), coverCopy, thumbnailCopy]);
+  const selected = await publicationFiles('collection.json',catalogue,bookId,candidates,
+    file => fs.readFile(packageRoot+file));
+  assert.ok(selected.has(originalCover));
+  assert.ok(selected.has(originalThumbnail));
+  assert.ok(!selected.has(coverCopy));
+  assert.ok(!selected.has(thumbnailCopy));
   const retry = await exportEditionPdfs({executionId,taskDirectory},null,{run,fetchImpl});
   assert.deepEqual(retry,result);
   assert.deepEqual(rendered,['ro']);

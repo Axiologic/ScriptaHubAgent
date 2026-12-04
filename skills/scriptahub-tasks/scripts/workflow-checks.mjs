@@ -1,6 +1,5 @@
 import {contentPath, validateContentBook} from './content-book-schema.mjs';
 import {editionPdfInputs, publicationFiles} from './publication-files.mjs';
-import { validateCatalogueKeywords } from './catalogue-keywords.mjs';
 import {withExecutionLock} from './anchored-files.mjs';
 import {guardRemoteBackups} from './remote-skill.mjs';
 import fs from 'node:fs/promises';
@@ -49,22 +48,20 @@ async function resolveDestination(catalogue, task, fetchCatalogue) {
       || collectionPath.split('/').some(part => !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(part))) {
     throw Error('Invalid publication catalogue path');
   }
-  let schemaVersion = 2;
   if (baseCommit) {
     const url = `https://raw.githubusercontent.com/${owner}/${repository}/${baseCommit}/${collectionPath}`;
     const response = await fetchCatalogue(url, {redirect:'error', signal:AbortSignal.timeout(30000)});
     if (!response.ok) throw Error('Cannot read the publication catalogue at the pinned commit (HTTP ' + response.status + ')');
     const collection = await response.json();
-    if (![1,2].includes(collection?.schemaVersion) || !Array.isArray(collection.books)) {
-      throw Error('Invalid schema in the publication catalogue at the pinned commit');
+    if (collection?.schemaVersion !== 2 || !Array.isArray(collection.books)) {
+      throw Error('The publication catalogue at the pinned commit must use schema 2');
     }
     if (task.type === 'scriptahub.edit' && !collection.books.some(book => book?.id === task.bookId)) {
       throw Error('The edited book is missing from the pinned publication catalogue');
     }
-    schemaVersion = collection.schemaVersion;
   }
   const contentRoot = path.posix.dirname(collectionPath);
-  return {catalogue,branch,baseCommit,contentRoot:contentRoot === '.' ? '' : contentRoot,schemaVersion};
+  return {catalogue,branch,baseCommit,contentRoot:contentRoot === '.' ? '' : contentRoot,schemaVersion:2};
 }
 export async function insideRun(value, { directory = false } = {}) {
   const root = await fs.realpath(process.cwd());
@@ -163,7 +160,7 @@ export async function publicationDestination(directory, executionId) {
   const destination = context?.destination;
   if (context?.executionId !== executionId || typeof destination?.catalogue !== 'string'
       || typeof destination.branch !== 'string' || typeof destination.contentRoot !== 'string'
-      || ![1,2].includes(destination.schemaVersion)) throw Error('Missing pinned publication destination for this execution');
+      || destination.schemaVersion !== 2) throw Error('Missing pinned publication destination for this execution');
   return destination;
 }
 
@@ -340,7 +337,7 @@ export async function verifyPackage(input,{hook=async()=>{}}={}) {
   if(path.posix.basename(collectionPath)!=='collection.json'||!candidates.has(collectionPath))throw new Error('Inventory must contain the catalogue update');
   const read = async name => fs.readFile(await insideRun(path.relative(process.cwd(),path.join(root,name))));
   const collection=JSON.parse(await read(collectionPath));
-  if(![1,2].includes(collection.schemaVersion)||!Array.isArray(collection.books)||collection.bookCount!==collection.books.length||new Set(collection.books.map(b=>b.id)).size!==collection.books.length||!collection.books.some(b=>b.id===input.bookId))throw new Error('Catalogue structure or task identity is invalid');
+  if(collection.schemaVersion !== 2||!Array.isArray(collection.books)||collection.bookCount!==collection.books.length||new Set(collection.books.map(b=>b.id)).size!==collection.books.length||!collection.books.some(b=>b.id===input.bookId))throw new Error('Catalogue structure or task identity is invalid');
   if (input.finalize && !input.directory) throw Error('Provide the task directory for publication approval');
   const destination = input.directory && await publicationDestination(input.directory,input.executionId);
   if (destination && (destination.catalogue !== input.catalogue || destination.branch !== input.branch
@@ -351,16 +348,13 @@ export async function verifyPackage(input,{hook=async()=>{}}={}) {
     throw Error('The package schema differs from the selected catalogue schema');
   }
   const draftSha256 = hash(inventoryBytes);
-  if (collection.schemaVersion === 2) {
-    const book = collection.books.find(entry => entry.id === input.bookId);
-    const file = path.posix.join(path.posix.dirname(collectionPath),contentPath(book.path));
-    if (!candidates.has(file)) throw Error('Missing current book.json in the inventory');
-    const contents = await read(file);
-    const document = validateContentBook(JSON.parse(contents));
-    if (document.id !== book.id || hash(contents) !== book.sha256) throw Error('Book metadata integrity mismatch');
-    if (document.contentDirectory && document.contentDirectory + '/book.json' !== book.path) throw Error('Book metadata path mismatch');
-  }
-  validateCatalogueKeywords(collection);
+  const book = collection.books.find(entry => entry.id === input.bookId);
+  const file = path.posix.join(path.posix.dirname(collectionPath),contentPath(book.path));
+  if (!candidates.has(file)) throw Error('Missing current book.json in the inventory');
+  const contents = await read(file);
+  const document = validateContentBook(JSON.parse(contents));
+  if (document.id !== book.id || hash(contents) !== book.sha256) throw Error('Book metadata integrity mismatch');
+  if (document.contentDirectory && document.contentDirectory + '/book.json' !== book.path) throw Error('Book metadata path mismatch');
   const names = await publicationFiles(collectionPath, collection, input.bookId, candidates, read);
   const files = inventory.files.filter(entry => names.has(entry.path));
   let bytes = 0;
@@ -604,16 +598,11 @@ export async function editionReaders(root, collectionPath, collection, bookId, n
   const book = collection.books.find(entry => entry.id === bookId);
   const prefix = path.posix.dirname(collectionPath);
   const resource = value => typeof value === 'string' ? path.posix.join(prefix, value) : null;
-  let metadata = book, resources, checksums;
-  if (collection.schemaVersion === 2) {
-    const filename = resource(book.path);
-    if (!names.has(filename)) throw Error('Missing current book metadata in the verified package');
-    const document = JSON.parse(await fs.readFile(path.join(root, filename), 'utf8'));
-    metadata = document.metadata;
-    resources = document.resources;
-    checksums = document.resourceChecksums;
-  }
-  const resolve = value => resource(resources ? resources[value] : value);
+  if (collection.schemaVersion !== 2 || !book) throw Error('Expected the claimed book in a schema 2 catalogue');
+  const filename = resource(book.path);
+  if (!names.has(filename)) throw Error('Missing current book metadata in the verified package');
+  const {metadata, resources, resourceChecksums:checksums} = validateContentBook(JSON.parse(await fs.readFile(path.join(root, filename), 'utf8')));
+  const resolve = value => resource(resources[value]);
   const readers = new Map();
   const editions = Object.entries(metadata?.editions || {});
   const landingRoutes = new Set(editions.map(([, edition]) => edition?.book));
@@ -621,13 +610,13 @@ export async function editionReaders(root, collectionPath, collection, bookId, n
     if (!requireAll && !edition?.fullContent) continue;
     const full = resolve(edition?.fullContent);
     if (requirePdf) {
-      const filename = resources ? resources[edition.pdf] : edition.pdf;
+      const filename = resources[edition.pdf];
       const pdf = resolve(edition.pdf);
       if (!(editing ? /\.pdf$/i.test(filename || '') : filename?.endsWith('/' + language + '/book.pdf'))
           || !names.has(pdf)) throw Error('Missing download PDF for ' + language);
       const bytes = await fs.readFile(path.join(root,pdf));
       const sha256 = hash(bytes);
-      if (bytes.subarray(0,5).toString() !== '%PDF-' || (resources && checksums?.[filename] !== sha256)) {
+      if (bytes.subarray(0,5).toString() !== '%PDF-' || checksums?.[filename] !== sha256) {
         throw Error('Invalid download PDF for ' + language);
       }
       editionPdfs.set(language, {path:pdf,sha256,size:bytes.length});
@@ -636,10 +625,10 @@ export async function editionReaders(root, collectionPath, collection, bookId, n
       const short = resolve(edition?.shortContent);
       const landing = resource(edition?.book);
       if (!landing || landingRoutes.has(edition.fullContent) || landingRoutes.has(edition.shortContent) || full === short
-        || full === landing || short === landing || (resources && [full, short].includes(resolve(edition.book)))) {
+        || full === landing || short === landing || [full, short].includes(resolve(edition.book))) {
         throw Error('View Book, Read Online and Read in 10 Min need distinct routes for ' + language);
       }
-      if ((!resources && !names.has(landing)) || !names.has(short)) throw Error('Missing landing page or comprehensive summary for ' + language);
+      if (!names.has(short)) throw Error('Missing comprehensive summary for ' + language);
       const summary = await fs.readFile(path.join(root, short), 'utf8');
       if (!/<meta\b(?=[^>]*\bname\s*=\s*["']summary-generator["'])(?=[^>]*\bcontent\s*=\s*["']comprehensivesummary-skill["'])[^>]*>/i.test(summary)) {
         throw Error('Read in 10 Min must open the comprehensive summary for ' + language);
@@ -653,15 +642,14 @@ export async function editionReaders(root, collectionPath, collection, bookId, n
         const reference = metadata[field]?.[language];
         if (reference === undefined && !artwork.required) continue;
         const file = resolve(reference);
-        const filename = resources ? resources[reference] : reference;
-        if (!artworkPath(reference) || !artworkPath(filename) || !names.has(file)
-            || (!resources && !filename.startsWith(book.directory + '/'))) {
+        const filename = resources[reference];
+        if (!artworkPath(reference) || !artworkPath(filename) || !names.has(file)) {
           throw Error('Missing or invalid ' + role + ' mapping for ' + language);
         }
         const image = await fs.readFile(path.join(root, file));
         const digest = hash(image);
         if (role === 'cover' && requirePdf) Object.assign(editionPdfs.get(language), {coverPath:file, coverSha256:digest});
-        if (!image.length || (resources && checksums?.[filename] !== digest)
+        if (!image.length || checksums?.[filename] !== digest
             || (artwork.sourceHash && artwork.sourceHash !== digest)) {
           throw Error('Invalid ' + role + ' bytes or checksum for ' + language);
         }

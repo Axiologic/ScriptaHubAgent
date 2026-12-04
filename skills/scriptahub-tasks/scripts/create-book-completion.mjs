@@ -206,7 +206,7 @@ export async function completeCreateBookPhase({directory, step, completionId}, c
     if (step === 'process-content') {
       const destination = ctx.destination;
       requireEvidence(ctx.repositories?.includes(destination?.catalogue) && destination?.branch
-        && [1,2].includes(destination.schemaVersion) && (destination.baseCommit !== null || destination.schemaVersion === 2)
+        && destination.schemaVersion === 2
         && (destination.baseCommit === null || /^[a-f0-9]{40}$/.test(destination.baseCommit)), 'Missing verified publication destination');
       requireEvidence(typeof ctx.translationRequest?.explicit === 'boolean' && Array.isArray(ctx.translationRequest.targets)
         && (ctx.translationRequest.explicit || !ctx.translationRequest.targets.length), 'Missing or inconsistent translation decision');
@@ -230,7 +230,7 @@ export async function completeCreateBookPhase({directory, step, completionId}, c
       const collectionFile = directory + '/package/' + inputs.collectionPath;
       const collection = await json(collectionFile, 'staged catalogue');
       const book = collection.books?.find(entry => entry.id === task.bookId);
-      const bookPath = collection.schemaVersion === 1 ? book?.directory : book?.path && path.posix.dirname(book.path);
+      const bookPath = collection.schemaVersion === 2 && book?.path && path.posix.dirname(book.path);
       requireEvidence(bookPath?.startsWith('books/'), 'Missing staged book in the catalogue');
       const bookDirectory = path.posix.dirname(collectionFile) + '/' + bookPath;
       const artwork = artworkRequirement(task);

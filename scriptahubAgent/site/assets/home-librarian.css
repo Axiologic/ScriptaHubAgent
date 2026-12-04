@@ -17,12 +17,10 @@
 .mascot-question:focus-within{outline:2px solid var(--green);outline-offset:3px}
 .mascot-question-actions{display:flex;flex-direction:column;justify-content:space-between;align-items:center;min-height:0}
 .mascot-question button{appearance:none;border:0;padding:0;border-radius:50%;width:43px;height:43px;display:grid;place-items:center;line-height:1;background:var(--green);color:var(--panel);font-size:1.4rem;cursor:pointer}
-.mascot-film-dialog{position:fixed;inset:0;width:100vw;height:100dvh;max-width:none;max-height:none;margin:0;padding:58px 16px 16px;border:0;background:#071111;color:white;overflow:auto}
-.mascot-film-dialog::backdrop{background:#071111}
+.mascot-film-dialog{position:fixed;inset:0;padding:58px 16px 16px;background:#071111;color:white}
 .mascot-film-dialog[open]{display:flex;align-items:center;justify-content:center}
 .mascot-film-viewer{position:relative;width:min(100%,calc((100dvh - 78px)*1.58));max-width:1600px;margin:auto}
 .mascot-film-dialog shf-player{width:100%;margin:0}
-.mascot-film-close{position:absolute;right:0;top:-44px;z-index:3}
 
 .mascot-film-status{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);max-width:80%;text-align:center}
 body.mascot-film-open{overflow:hidden}

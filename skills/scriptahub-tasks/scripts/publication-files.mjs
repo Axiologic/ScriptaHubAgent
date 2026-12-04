@@ -7,13 +7,6 @@ const cleanPath = name => typeof name === 'string' && !/[\\\0?#]/.test(name)
 const renderingAsset = /\.(?:html?|xhtml|css|svg|woff2?|ttf|otf|eot|png|jpe?g|gif|webp|avif|ico|bmp|mp3|mp4|ogg|wav|webm|m?js)$/i;
 const inspectable = /\.(?:html?|xhtml|css|svg)$/i;
 
-function* values(value) {
-  if (typeof value === 'string') yield value;
-  else if (value && typeof value === 'object') {
-    for (const entry of Object.values(value)) yield* values(entry);
-  }
-}
-
 export function localRenderingFiles(name, text, {strict = false} = {}) {
   const files = [];
   if (!inspectable.test(name)) return files;
@@ -74,51 +67,12 @@ export async function publicationFiles(collectionPath, collection, bookId, candi
     return JSON.parse(await read(name));
   };
 
-  if (collection.schemaVersion === 2) {
-    if (!cleanPath(book.path) || !book.path.startsWith('books/')) throw Error('Invalid book metadata path');
-    const document = await metadata(relative(book.path));
-    for (const [alias, name] of Object.entries(document.resources ?? {})) {
-      if (!cleanPath(alias) || !cleanPath(name)) throw Error('Invalid publication resource: ' + alias);
-      if (!add(relative(name))) throw Error('Missing book resource: ' + name);
-    }
-    return selected;
-  }
-
-  const directory = book.directory;
-  if (!cleanPath(directory) || !directory.startsWith('books/') || !directory.endsWith('/' + bookId)) {
-    throw Error('Book directory does not match the claimed task');
-  }
-  const bookRoot = relative(directory) + '/';
-  const inBook = name => name.startsWith(bookRoot);
-  function addReferences(base, ...fields) {
-    for (const value of values(fields)) {
-      if (!cleanPath(value)) continue;
-      const name = path.join(base, value);
-      if (inBook(name)) add(name);
-    }
-  }
-  const manifest = await metadata(bookRoot + 'manifest.json');
-  const history = await metadata(bookRoot + 'editions.json');
-  if (manifest?.id !== bookId) throw Error('Book manifest identity mismatch');
-  if (history?.bookId !== bookId || !Array.isArray(history.editions)) throw Error('Invalid edition history');
-  for (const edition of Object.values(book.editions ?? {})) {
-    if (!edition || typeof edition !== 'object' || Array.isArray(edition)) throw Error('Invalid edition resource');
-    for (const value of Object.values(edition)) {
-      if (!cleanPath(value) || !inBook(relative(value)) || !add(relative(value))) throw Error('Missing or unrelated edition resource');
-    }
-  }
-  addReferences(prefix, book.coverUrl, book.thumbnailUrl, book.animation?.page, book.animation?.shf);
-  addReferences(bookRoot, manifest.editions, manifest.coverUrl, manifest.thumbnailUrl, manifest.animation?.page, manifest.animation?.shf);
-  for (const edition of history.editions) {
-    addReferences(bookRoot, edition.readers, edition.files, edition.covers, edition.pdf, edition.source?.filename);
-  }
-
-  // The Set iterator also visits newly discovered stylesheets and other dependencies.
-  for (const name of selected) {
-    if (!inspectable.test(name)) continue;
-    for (const resource of localRenderingFiles(name, (await read(name)).toString('utf8'))) {
-      if (inBook(resource)) add(resource);
-    }
+  if (collection.schemaVersion !== 2 || !book) throw Error('Expected the claimed book in a schema 2 catalogue');
+  if (!cleanPath(book.path) || !book.path.startsWith('books/')) throw Error('Invalid book metadata path');
+  const document = await metadata(relative(book.path));
+  for (const [alias, name] of Object.entries(document.resources ?? {})) {
+    if (!cleanPath(alias) || !cleanPath(name)) throw Error('Invalid publication resource: ' + alias);
+    if (!add(relative(name))) throw Error('Missing book resource: ' + name);
   }
   return selected;
 }

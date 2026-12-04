@@ -38,16 +38,16 @@ export async function renderSuggest({root,form,book,lang,siteRoot,words,recheck}
     const revisionField=hidden('baseRevision',String(context.revision));
     const draftField=hidden('annotationDraftKey',draftKey);
     const heading=form.querySelector('[data-annotation-count]');
-    const dialog=el('dialog',undefined,'suggest-dialog');dialog.setAttribute('aria-labelledby','suggest-dialog-title');
-    const dialogHeader=el('header',undefined,'suggest-dialog-header');const dialogTitle=el('h2','Suggest a change');dialogTitle.id='suggest-dialog-title';
-    const close=el('button',undefined,'site-icon-button suggest-dialog-close');close.type='button';close.title='Close';close.setAttribute('aria-label','Close suggestion');close.append(icon(['M6 6l12 12M18 6 6 18']));close.onclick=()=>dialog.close();dialogHeader.append(dialogTitle,close);
-    const edit=el('form',undefined,'workflow-form');const quote=el('blockquote');
+    const dialog=el('dialog',undefined,'site-dialog suggest-dialog');dialog.setAttribute('aria-labelledby','suggest-dialog-title');
+    const dialogHeader=el('header',undefined,'site-dialog-header');const dialogTitle=el('h2','Suggest a change');dialogTitle.id='suggest-dialog-title';
+    const close=el('button',undefined,'site-icon-button site-dialog-close');close.type='button';close.setAttribute('aria-label',dashboardText(lang,'Close'));close.onclick=()=>dialog.close();dialogHeader.append(dialogTitle,close);
+    const edit=el('form',undefined,'workflow-form site-dialog-body');const quote=el('blockquote');
     const field=(label,name,tag)=>{const wrap=el('label',undefined,'form-field');wrap.append(el('span',label));const n=el(tag);n.name=name;wrap.append(n);edit.append(wrap);return n;};
     const passage=el('section',undefined,'suggest-passage');passage.append(el('span','Selected passage','suggest-field-label'),quote);edit.append(passage);
     const kind=field(words.kind,'kind','select');for(const label of words.kinds){const n=el('option',label);n.value=label;kind.append(n);}
     const feedback=field(dashboardText(lang,'Replacement text'),'feedback','textarea');feedback.required=true;feedback.maxLength=4000;
     const sources=field(words.sources,'sources','textarea');sources.maxLength=4000;
-    const save=el('button','Save annotation','workflow-submit');save.type='submit';const actions=el('footer',undefined,'suggest-dialog-actions');actions.append(save);edit.append(actions);dialog.append(dialogHeader,edit);
+    const save=el('button','Save annotation','workflow-submit');save.type='submit';const actions=el('footer',undefined,'site-dialog-actions site-dialog-footer');actions.append(save);edit.append(actions);dialog.append(dialogHeader,edit);
     const confirmationStatus=el('p','','workflow-status');
     if(recheck){
       save.textContent = dialogTitle.textContent = dashboardText(lang,'Confirm correction');

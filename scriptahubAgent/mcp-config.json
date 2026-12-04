@@ -3,7 +3,7 @@
     {
       "name": "scriptahub_config_get",
       "title": "Get ScriptaHub settings",
-      "description": "Administrator configuration for content catalogue URLs and refresh interval.",
+      "description": "Administrator configuration for content catalogue URLs.",
       "command": "node",
       "args": [
         "tools/settings-tool.mjs"
@@ -25,7 +25,7 @@
     {
       "name": "scriptahub_config_set",
       "title": "Save ScriptaHub settings",
-      "description": "Administrator configuration for content catalogue URLs and refresh interval.",
+      "description": "Administrator configuration for content catalogue URLs.",
       "command": "node",
       "args": [
         "tools/settings-tool.mjs"
@@ -42,17 +42,11 @@
               "type": "string",
               "maxLength": 4096
             }
-          },
-          "syncIntervalSeconds": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 2147483
           }
         },
         "additionalProperties": false,
         "required": [
-          "repositories",
-          "syncIntervalSeconds"
+          "repositories"
         ]
       },
       "tags": [

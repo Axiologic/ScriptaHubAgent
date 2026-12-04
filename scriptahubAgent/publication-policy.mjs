@@ -2,7 +2,6 @@ import {translationOutcome} from './translation-outcome.mjs';
 import { isDeepStrictEqual } from 'node:util';
 import { packagePath, publicationError as fail, sha256 } from './publication-transfer.mjs';
 import { validateContentBook } from './content-v2.mjs';
-import { validateCatalogueKeywords } from './catalogue-keywords.mjs';
 import { gitObjectId } from './publication-git.mjs';
 
 // The catalogue URL, not an executor-supplied remote, selects the Git destination.
@@ -49,13 +48,9 @@ function preserveEditionFormats(previous, candidate) {
     }
   }
 }
-export function previousEditionPaths(collection, book, document, target, language) {
-  const legacy = collection.schemaVersion === 1;
-  const metadata = legacy ? book : document.metadata;
-  const resolve = value => {
-    const file = legacy ? value : document.resources?.[value];
-    return file ? target.root + packagePath(file) : undefined;
-  };
+export function previousEditionPaths(document, target, language) {
+  const {metadata, resources} = document;
+  const resolve = value => resources[value] ? target.root + packagePath(resources[value]) : undefined;
   const edition = metadata.editions?.[language];
   return {html:resolve(edition?.fullContent), pdf:resolve(edition?.pdf), cover:resolve(metadata.coverUrl?.[language])};
 }
@@ -67,8 +62,8 @@ export function checkPublicationPackage(manifest, target, bytes, oldCollection, 
     try { return JSON.parse(value.toString('utf8')); } catch { fail(`Invalid package JSON: ${name}`); }
   };
   const collection = parse(target.collection);
-  if (![1,2].includes(collection.schemaVersion) || (oldCollection && collection.schemaVersion !== oldCollection.schemaVersion)
-    || !Array.isArray(collection.books) || collection.bookCount !== collection.books.length) fail('Invalid catalogue schema or book count');
+  if (collection.schemaVersion !== 2 || (oldCollection && oldCollection.schemaVersion !== 2)
+    || !Array.isArray(collection.books) || collection.bookCount !== collection.books.length) fail('Publication requires catalogue schema 2 with a valid book count');
   const ids = collection.books.map(book => book.id);
   if (ids.some(id => typeof id !== 'string') || new Set(ids).size !== ids.length || !ids.includes(manifest.bookId)) fail('Invalid catalogue identities');
   const editing = manifest.taskType === 'scriptahub.edit';
@@ -134,7 +129,7 @@ export function checkPublicationPackage(manifest, target, bytes, oldCollection, 
       const cover = metadata.coverUrl?.[language];
       const coverPath = cover && resolve(cover);
       if (evidence.reused === true) {
-        const previous = previousEditionPaths(oldCollection,previousBook,previousDocument,target,language);
+        const previous = previousEditionPaths(previousDocument,target,language);
         const sameBlob = (original, candidate) => original && candidate
           && previousBlobs.get(original) === gitObjectId('blob',candidate);
         if (manifest.editionCoverMode || pdfPath !== previous.pdf || !sameBlob(previous.html,htmlBytes) || !sameBlob(previous.pdf,pdfBytes)
@@ -155,82 +150,38 @@ export function checkPublicationPackage(manifest, target, bytes, oldCollection, 
     const other = collection.books.filter(book => book.id !== manifest.bookId);
     if (!isDeepStrictEqual(other, oldCollection.books.filter(book => !editing || book.id !== manifest.bookId))) fail('Publication cannot alter other books');
     for (const [key,value] of Object.entries(oldCollection)) {
-      if (!['books','bookCount','keywords'].includes(key) && !isDeepStrictEqual(collection[key], value)) fail('Publication cannot alter catalogue configuration');
+      if (!['books','bookCount'].includes(key) && !isDeepStrictEqual(collection[key], value)) fail('Publication cannot alter catalogue configuration');
     }
-    if (Object.keys(collection).some(key => !Object.hasOwn(oldCollection,key) && !['books','bookCount','keywords'].includes(key))) fail('Unexpected catalogue field');
-  } else if (collection.schemaVersion !== 2 || collection.books.length !== 1) fail('A new catalogue must use schema 2 and contain only the claimed book');
-  try { validateCatalogueKeywords(collection); }
-  catch (error) { fail(error.message, 400); }
-
+    if (Object.keys(collection).some(key => !Object.hasOwn(oldCollection,key) && !['books','bookCount'].includes(key))) fail('Unexpected catalogue field');
+  } else if (collection.books.length !== 1) fail('A new catalogue must use schema 2 and contain only the claimed book');
   const book = collection.books.find(book => book.id === manifest.bookId);
-  if (editing && (book.directory !== previousBook.directory || book.path !== previousBook.path)) fail('An edit cannot relocate the book');
-  let allowed;
-  if (collection.schemaVersion === 1) {
-    const directory = packagePath(book.directory);
-    if (!directory.startsWith('books/') || !directory.endsWith('/' + manifest.bookId)) fail('Book directory does not match the claimed task');
-    const full = target.root + directory + '/';
-    const metadata=parse(full+'manifest.json'),history=parse(full+'editions.json');
-    requireForkSource(metadata.provenance?.fork);
-    if (metadata.id !== manifest.bookId) fail('Book manifest identity mismatch');
-    if (editing) {
-      preserveEditionHistory(previousDocument,{metadata,history},manifest.bookId);
-      preserveEditionFormats(previousBook.editions,book.editions);
-      preserveEditionFormats(previousDocument.metadata.editions,metadata.editions);
-    }
-    for (const edition of Object.values(book.editions || {})) for (const value of Object.values(edition)) {
-      if (typeof value !== 'string') fail('Invalid edition resource');
-      const name = target.root + packagePath(value);
-      if (!name.startsWith(full) || !bytes.has(name)) fail('Missing or unrelated edition resource');
-    }
-    checkArtwork(book, value => {
-      const name = target.root + packagePath(value);
-      if (!name.startsWith(full)) fail('Missing or unrelated book artwork');
-      return name;
-    });
-    if (editing) {
-      const resolve = value => value && target.root + packagePath(value);
-      const relative = value => value && full + packagePath(value);
-      checkEditedEdition(book, history, resolve, relative);
-      for (const [language, edition] of Object.entries(book.editions)) {
-        if (relative(metadata.editions?.[language]?.pdf) !== resolve(edition.pdf)
-          || relative(metadata.editions?.[language]?.fullContent) !== resolve(edition.fullContent)
-          || relative(metadata.coverUrl?.[language]) !== resolve(book.coverUrl?.[language])
-          || relative(metadata.thumbnailUrl?.[language]) !== resolve(book.thumbnailUrl?.[language])) fail('Book manifest and catalogue resources disagree for ' + language);
-      }
-    }
-    checkGeneratedPdfs(book.editions, value => target.root + packagePath(value));
-    if (generated && !hasGeneratedEdition(book.editions, value => target.root + packagePath(value))) {
-      fail('A generated book requires full HTML; any declared PDF must be a valid PDF');
-    }
-    allowed = name => name.startsWith(full);
-  } else {
-    const metadataPath = target.root + packagePath(book.path);
-    const metadata = parse(metadataPath);
-    let document;
-    try { document = validateContentBook(metadata); }
-    catch (error) { fail(error.message); }
-    requireForkSource(document.provenance?.fork);
-    if (editing) {
-      preserveEditionHistory(previousDocument,document,manifest.bookId);
-      preserveEditionFormats(previousDocument.metadata.editions,document.metadata.editions);
-    }
-    if (editing && !Object.values(document.resources).every(value => Object.values(previousDocument.resources || {}).includes(value) || (target.root + packagePath(value)).startsWith(metadataPath.slice(0,metadataPath.lastIndexOf('/')+1)))) fail('Edited resources must stay inside the book directory');
-    if (document.id !== manifest.bookId || sha256(bytes.get(metadataPath)) !== book.sha256) fail('Book metadata integrity mismatch');
-    if (document.contentDirectory && target.root + document.contentDirectory + '/book.json' !== metadataPath) fail('Book metadata path mismatch');
-    checkArtwork(document.metadata, value => document.resources[value] && target.root + packagePath(document.resources[value]));
-    if (editing) {
-      const resolve = value => document.resources[value] && target.root + packagePath(document.resources[value]);
-      checkEditedEdition(document.metadata, document.history, resolve, resolve);
-    }
-    checkGeneratedPdfs(document.metadata.editions, value => document.resources[value] && target.root + packagePath(document.resources[value]));
-    const resources = new Set(Object.values(document.resources).map(value => target.root + packagePath(value)));
-    for (const name of resources) if (!bytes.has(name)) fail(`Missing book resource: ${name}`);
-    if (generated && !hasGeneratedEdition(document.metadata.editions, value => target.root + packagePath(document.resources[value]))) {
-      fail('A generated book requires full HTML; any declared PDF must be a valid PDF');
-    }
-    allowed = name => name === metadataPath || resources.has(name);
+  if (!/^books\/[a-z0-9]+(?:-[a-z0-9]+)*\/book\.json$/.test(book.path || '')) fail('Invalid book metadata path');
+  if (editing && book.path !== previousBook.path) fail('An edit cannot relocate the book');
+  const metadataPath = target.root + packagePath(book.path);
+  const metadata = parse(metadataPath);
+  let document;
+  try { document = validateContentBook(metadata); }
+  catch (error) { fail(error.message); }
+  requireForkSource(document.provenance?.fork);
+  if (editing) {
+    preserveEditionHistory(previousDocument,document,manifest.bookId);
+    preserveEditionFormats(previousDocument.metadata.editions,document.metadata.editions);
   }
-  for (const name of bytes.keys()) if (name !== target.collection && !allowed(name)) fail(`File is outside the claimed book: ${name}`, 403);
+  if (editing && !Object.values(document.resources).every(value => Object.values(previousDocument.resources || {}).includes(value) || (target.root + packagePath(value)).startsWith(metadataPath.slice(0,metadataPath.lastIndexOf('/')+1)))) fail('Edited resources must stay inside the book directory');
+  if (document.id !== manifest.bookId || sha256(bytes.get(metadataPath)) !== book.sha256) fail('Book metadata integrity mismatch');
+  if (document.contentDirectory && target.root + document.contentDirectory + '/book.json' !== metadataPath) fail('Book metadata path mismatch');
+  checkArtwork(document.metadata, value => document.resources[value] && target.root + packagePath(document.resources[value]));
+  if (editing) {
+    const resolve = value => document.resources[value] && target.root + packagePath(document.resources[value]);
+    checkEditedEdition(document.metadata, document.history, resolve, resolve);
+  }
+  checkGeneratedPdfs(document.metadata.editions, value => document.resources[value] && target.root + packagePath(document.resources[value]));
+  const resources = new Set(Object.values(document.resources).map(value => target.root + packagePath(value)));
+  for (const name of resources) if (!bytes.has(name)) fail(`Missing book resource: ${name}`);
+  if (generated && !hasGeneratedEdition(document.metadata.editions, value => target.root + packagePath(document.resources[value]))) {
+    fail('A generated book requires full HTML; any declared PDF must be a valid PDF');
+  }
+  for (const name of bytes.keys()) if (name !== target.collection && name !== metadataPath && !resources.has(name)) fail(`File is outside the claimed book: ${name}`, 403);
   if (generated && !fork && manifest.sourceHashes.length) fail('A book proposal cannot replace an uploaded source manuscript');
   if (fork && manifest.sourceHashes.some(hash => [...bytes.values()].some(value => sha256(value) === hash))) fail('Publish the derived edition without copying the source HTML as a separate resource');
   if (!editing && !generated && !manifest.sourceHashes.some(hash => [...bytes.values()].some(value => sha256(value) === hash))) fail('The package does not contain the verified source manuscript');

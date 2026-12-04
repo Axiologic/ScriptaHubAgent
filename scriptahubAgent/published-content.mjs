@@ -1,5 +1,3 @@
-import fs from 'node:fs/promises';
-import path from 'node:path';
 import crypto from 'node:crypto';
 import { validateContentBook } from './content-v2.mjs';
 
@@ -8,8 +6,7 @@ const bookCache = new Map();
 
 async function expandContentIndex(entry, { allowLocal, signal, fetchImpl }) {
   const index = entry.collection;
-  if (index.schemaVersion !== 2) return entry;
-  if (entry.contentRoot) throw new Error('Content format v2 needs an HTTP baseUrl for local development');
+  if (index.schemaVersion !== 2) throw new Error('Content repositories must use catalogue schema 2: ' + entry.source.url);
   if (!Array.isArray(index.books) || index.bookCount !== index.books.length) throw new Error('Invalid content index');
   const ids = new Set();
   for (const reference of index.books) {
@@ -80,33 +77,53 @@ function publicBase(value, allowLocal) {
   return url.href;
 }
 
+export function parseSourceUrl(value, { allowLocal = false } = {}) {
+  const hint = 'Use an HTTPS GitHub repository URL or a direct catalogue URL';
+  let url;
+  try { url = new URL(value); } catch { throw new Error(hint); }
+  if ((url.protocol !== 'https:' && !(allowLocal && url.protocol === 'http:'))
+    || url.username || url.password || url.search || url.hash) throw new Error(hint);
+  if (url.hostname === 'github.com') {
+    if (url.port || url.protocol !== 'https:') throw new Error(hint);
+    const root = /^\/([\w-]+)\/([\w.-]+)\/?$/.exec(url.pathname);
+    if (root) {
+      const repository = root[2].replace(/\.git$/, '');
+      if (!repository || repository === '.' || repository === '..') throw new Error(hint);
+      return { url, repository: root[1] + '/' + repository };
+    }
+    const blob = /^\/([\w.-]+)\/([\w.-]+)\/blob\/(.+\/collection\.json)$/.exec(url.pathname);
+    if (!blob) throw new Error(hint);
+    url.hostname = 'raw.githubusercontent.com';
+    url.pathname = `/${blob[1]}/${blob[2]}/${blob[3]}`;
+  }
+  if (!url.pathname.endsWith('/collection.json')) throw new Error(hint);
+  return { url };
+}
+
 export async function resolveSources(config, { allowLocal = false, signal, fetchImpl = fetch } = {}) {
   if (config.schemaVersion !== 1 || !Array.isArray(config.repositories)) throw new Error('Invalid sources.json');
   const seen = new Set();
   const resolved = [];
   for (const configured of config.repositories) {
-    if (typeof configured !== 'string' && !allowLocal) throw new Error('Sources must be direct collection.json URL strings');
-    // Filesystem and HTTP fixtures are used only by the local test harness.
+    if (typeof configured !== 'string' && !allowLocal) throw new Error('Sources must be HTTPS URL strings');
     const source = typeof configured === 'string' ? { url: configured } : { ...configured };
-    if (source.path) {
-      if (!allowLocal || !path.isAbsolute(source.path)) throw new Error('Local test source is disabled');
-      const contentPath = source.contentPath || '';
-      if (contentPath) safeRelative(contentPath);
-      const contentRoot = path.join(source.path, contentPath);
-      source.id ||= source.path;
-      if (seen.has(source.id)) throw new Error('Duplicate source URL');
-      seen.add(source.id);
-      const text = await fs.readFile(path.join(contentRoot, 'collection.json'), 'utf8');
-      resolved.push({ source, contentRoot, baseUrl: null, revision: crypto.createHash('sha256').update(text).digest('hex'), collection: JSON.parse(text) });
-      continue;
-    }
-    const url = new URL(source.url || new URL('collection.json', source.baseUrl).href);
-    if ((url.protocol !== 'https:' && !(allowLocal && url.protocol === 'http:')) || url.username || url.password || url.search || url.hash || !url.pathname.endsWith('/collection.json')) throw new Error('Use a direct HTTPS collection.json URL');
-    if (url.hostname === 'github.com') {
-      const blob = /^\/([\w.-]+)\/([\w.-]+)\/blob\/(.+\/collection\.json)$/.exec(url.pathname);
-      if (!blob || url.port) throw new Error('Use a GitHub blob link to collection.json');
-      url.hostname = 'raw.githubusercontent.com';
-      url.pathname = `/${blob[1]}/${blob[2]}/${blob[3]}`;
+    const configuredUrl = source.url || new URL('collection.json', source.baseUrl).href;
+    let { url, repository } = parseSourceUrl(configuredUrl, { allowLocal });
+    if (repository) {
+      const timeout = AbortSignal.timeout(60000);
+      const response = await fetchImpl(new URL(`https://api.github.com/repos/${repository}`), {
+        signal: signal ? AbortSignal.any([signal, timeout]) : timeout, cache: 'no-store',
+      });
+      if (!response.ok) {
+        await response.body?.cancel();
+        throw new Error(`Could not find the default branch for ${repository} (HTTP ${response.status})`);
+      }
+      const { default_branch: branch } = JSON.parse(await responseText(response));
+      if (typeof branch !== 'string' || !/^[\w.-]+(?:\/[\w.-]+)*$/.test(branch)
+        || branch.includes('..') || branch.split('/').includes('.')) {
+        throw new Error(`Invalid default branch for ${repository}`);
+      }
+      url = new URL(`https://raw.githubusercontent.com/${repository}/${branch}/collection.json`);
     }
     source.url = url.href;
     source.id = url.href;
@@ -134,23 +151,12 @@ export async function resolveSources(config, { allowLocal = false, signal, fetch
         if (catalogueCache.size > 8) catalogueCache.delete(catalogueCache.keys().next().value);
       }
     }
-    resolved.push(await expandContentIndex({ source, baseUrl, revision, collection }, { allowLocal, signal, fetchImpl }));
+    resolved.push(await expandContentIndex({ source, baseUrl, revision, collection, ...(repository && { repositoryUrl: configuredUrl }) }, { allowLocal, signal, fetchImpl }));
   }
   return resolved;
 }
 
 export function sourceState(resolved) {
   return crypto.createHash('sha256').update(JSON.stringify(resolved.map(({ source, revision }) =>
-    ({ url: source.url || source.path, revision })))).digest('hex');
-}
-
-export function bridgeBookHtml(html) {
-  const prefix = html.match(/href=["']([^"']*assets\/)site\.css(?:[?"'])/)?.[1];
-  if (prefix) html = html.replace(/(href=["'][^"']*assets\/site\.css)(?:\?[^"']*)?(["'])/, '$1?v=uniform-controls-2$2');
-  if (prefix && !html.includes('assets/controls.css')) {
-    html = html.replace('</head>', `<link rel="stylesheet" href="${prefix}controls.css?v=uniform-controls-2"></head>`);
-  }
-  if (!html.includes('assets/workflow.js') || html.includes('assets/workflow-bridge.js')) return html;
-  return html.replace(/(<script src=")([^"]*assets\/)workflow\.js[^"]*("><\/script>)/, (_match, start, prefix, end) =>
-    `${start}${prefix}workflow-bridge.js${end}<script src="${prefix}workflow.js${end}`);
+    ({ url: source.url, revision })))).digest('hex');
 }

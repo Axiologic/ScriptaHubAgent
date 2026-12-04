@@ -1,6 +1,6 @@
 import { dashboardText } from './dashboard-copy.js?v=credit-release-1';
 import { newSubmissionId } from './submission-policy.js';
-import { openPaymentDialog } from './payment-dialog.js?v=payment-feedback-7';
+import { openPaymentDialog } from './payment-dialog.js?v=shared-dialog-1';
 import { stripeCurrencyUnits } from './stripe-currencies.js?v=stripe-units-1';
 
 const root = new URL('../',import.meta.url);

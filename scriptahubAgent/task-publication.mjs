@@ -8,11 +8,11 @@ import { PublicationTransfer, packagePath, publicationError as fail } from './pu
 import { publicationTarget, checkPublicationPackage, previousEditionPaths, verifyCatalogueBranch } from './publication-policy.mjs';
 import { publicationGit, writePackageFile, gitObjectId as objectId } from './publication-git.mjs';
 import { requireNoActiveProcessing } from './processing-store.mjs';
-import { combineCollections } from './sync.mjs';
 
 const leaseMs = 600000;
 const retryMs = 3000;
 const refName = branch => 'refs/heads/' + branch;
+export const catalogueRefreshFile = 'catalogue-refresh.json';
 
 function verifyCommitObject(encoded, tree, parent) {
   if (typeof encoded !== 'string' || encoded.length > 16384 || !/^[a-zA-Z0-9+/]+={0,2}$/.test(encoded)) fail('Invalid publication commit object');
@@ -263,29 +263,22 @@ export class TaskPublication extends PublicationTransfer {
       catch { throw new PublicationConflict('Invalid publication metadata: ' + name); }
     };
     const original = base ? await read(base,target.collection) : null;
-    if (base && (!original || !Array.isArray(original.books) || original.books.some(book => !book || typeof book.id !== 'string'))) {
+    if (base && (!original || original.schemaVersion !== 2 || !Array.isArray(original.books) || original.books.some(book => !book || typeof book.id !== 'string'))) {
       throw new PublicationConflict('The validated baseline catalogue is invalid');
     }
     const originalBook = original?.books.find(book => book.id === manifest.bookId);
     const editable = new Set();
     let previousDocument;
     if (manifest.taskType === 'scriptahub.edit' && originalBook) {
-      if (original.schemaVersion === 1) {
-        const prefix = target.root + packagePath(originalBook.directory) + '/';
-        editable.add(prefix + 'manifest.json');
-        editable.add(prefix + 'editions.json');
-        previousDocument = { metadata: await read(base,prefix + 'manifest.json'), history: await read(base,prefix + 'editions.json') };
-      } else {
-        const metadata = target.root + packagePath(originalBook.path);
-        editable.add(metadata);
-        previousDocument = await read(base,metadata);
-      }
+      const metadata = target.root + packagePath(originalBook.path);
+      editable.add(metadata);
+      previousDocument = await read(base,metadata);
     }
     const previousBlobs = new Map();
     if (previousDocument) {
       for (const [language, evidence] of Object.entries(manifest.validation?.pdfExports || {})) {
         if (evidence?.reused !== true) continue;
-        const originalPaths = previousEditionPaths(original,originalBook,previousDocument,target,language);
+        const originalPaths = previousEditionPaths(previousDocument,target,language);
         for (const name of Object.values(originalPaths).filter(Boolean)) {
           if (previousBlobs.has(name)) continue;
           const item = await git('--literal-pathspecs','ls-tree',base,'--',name);
@@ -310,7 +303,7 @@ export class TaskPublication extends PublicationTransfer {
       }
       const packagePaths = paths.filter(name => name !== target.collection);
       const currentBookPaths = originalBook
-        ? [target.root + packagePath(originalBook.directory || originalBook.path).replace(/\/book\.json$/,'')]
+        ? [target.root + packagePath(originalBook.path).replace(/\/book\.json$/,'')]
         : [];
       const tree = async commit => commit
         ? git('--literal-pathspecs','ls-tree','-r','-z',commit,'--',...new Set([...packagePaths,...currentBookPaths]))
@@ -323,7 +316,6 @@ export class TaskPublication extends PublicationTransfer {
       const collection = { ...latest, books, bookCount: books.length };
       bytes = new Map(packageBytes);
       try {
-        if (collection.schemaVersion === 1 && (latest.keywords || candidate.keywords)) collection.keywords = combineCollections(books).keywords;
         bytes.set(target.collection,Buffer.from(JSON.stringify(collection,null,2) + '\n'));
         checkPublicationPackage(manifest,target,bytes,latest,previousDocument,previousBlobs);
       } catch (error) {
@@ -356,12 +348,25 @@ export class TaskPublication extends PublicationTransfer {
     return { tree, head };
   }
 
-  complete(executor, executionId, receipt) {
+  async complete(executor, executionId, receipt) {
     const status = this.service.status(executor,{executionId});
     if (status.state === 'completed') return { ...status, publication: receipt };
     const warning=translationOutcomeMessage(JSON.parse(this.row(executionId).manifest).validation?.translationOutcome);
     const result = `Published ${receipt.bookId} to ${receipt.repository} (${receipt.branch}), commit ${receipt.commit}.` + (warning ? ` ${warning}` : '');
-    return { ...this.service.finish(executor,{executionId,state:'completed',result}, { publication: true }), publication: receipt };
+    const completed = this.service.finish(executor,{executionId,state:'completed',result}, { publication: true });
+    // The MCP tool may finalize a publication in a different process from the site.
+    const signal = path.join(this.service.dataDir,catalogueRefreshFile);
+    const temporary = signal + '.' + crypto.randomUUID() + '.tmp';
+    try {
+      await fs.writeFile(temporary,JSON.stringify({commit:receipt.commit}),{mode:0o600,flag:'wx'});
+      await fs.rename(temporary,signal);
+    } catch (error) {
+      console.error(`ScriptaHub could not signal catalogue refresh: ${error.message}`);
+    } finally {
+      await fs.rm(temporary,{force:true}).catch(error =>
+        console.error(`ScriptaHub could not clean up the catalogue refresh signal: ${error.message}`));
+    }
+    return { ...completed, publication: receipt };
   }
 
   async resume(loadConfig, report = console.error) {

@@ -8,7 +8,6 @@ import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {editionPdfInputs, publicationFiles} from '../scripts/publication-files.mjs';
 import {editionReaders, insideRun, writeHandoff, requirePreflight, verifyPackage, readManuscriptEditorial} from '../scripts/workflow-checks.mjs';
-import {combineCollections, validateCatalogueKeywords} from '../scripts/catalogue-keywords.mjs';
 import {moderateContent, publishPackage} from '../scripts/run.mjs';
 import {applyManuscriptPresentation, prepareReadingRoutes} from '../scripts/prepare-reading-routes.mjs';
 
@@ -40,6 +39,25 @@ test('manuscript reader preferences preserve the original body and are idempoten
 });
 const emptyKeywords = Object.fromEntries(['en','fr','de','es','pt','it','ro','pl'].map(code => [code, []]));
 
+const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
+function schemaPackage(directory, metadata, files) {
+  const relative = file => file.slice(directory.length+1);
+  const resources = Object.fromEntries(files.filter(file=>file.path.startsWith(directory+'/')).map(file=>[relative(file.path),file.path]));
+  const editions = Object.fromEntries(Object.entries(metadata.editions).map(([language,routes])=>[
+    language,{book:language+'/book.html',...Object.fromEntries(Object.entries(routes).map(([name,value])=>[name,relative(value)]))},
+  ]));
+  const artwork = Object.fromEntries(['coverUrl','thumbnailUrl'].filter(field=>metadata[field]).map(field=>[
+    field,Object.fromEntries(Object.entries(metadata[field]).map(([language,value])=>[language,relative(value)])),
+  ]));
+  const document = JSON.stringify({schemaVersion:2,id:context.bookId,contentDirectory:directory,
+    metadata:{id:context.bookId,...metadata,editions,...artwork},history:{bookId:context.bookId,editions:[]},
+    resources,resourceChecksums:Object.fromEntries(files.filter(file=>file.path.startsWith(directory+'/')).map(file=>[file.path,file.sha256]))});
+  const metadataPath = directory+'/book.json';
+  return {[metadataPath]:document,'collection.json':JSON.stringify({
+    schemaVersion:2,bookCount:1,books:[{id:context.bookId,path:metadataPath,sha256:hash(document)}],
+  })};
+}
+
 test('publication pins the schema from the exact catalogue commit and rejects a replacement', async () => inRun(async root => {
   const directory = 'tasks/task-one', branch = 'release/books', baseCommit = 'a'.repeat(40);
   const catalogue = 'https://github.com/example/books/blob/release/books/library/collection.json';
@@ -58,15 +76,16 @@ else if (!process.argv.includes('check-ref-format')) process.exitCode = 1;
     const input = {step:'process-content',directory,catalogue,context};
     const fetchCatalogue = async url => {
       assert.equal(url,'https://raw.githubusercontent.com/example/books/' + baseCommit + '/library/collection.json');
-      return Response.json({schemaVersion:1,books:[]});
+      return Response.json({schemaVersion:2,books:[]});
     };
     await assert.rejects(writeHandoff({...input,context:{...context,destination:{schemaVersion:2}}}), /cannot be set or changed/);
+    await assert.rejects(writeHandoff(input,{fetchCatalogue:async()=>Response.json({schemaVersion:1,books:[]})}), /must use schema 2/);
     const pinned = await writeHandoff(input,{fetchCatalogue});
-    assert.deepEqual(pinned.destination,{catalogue,branch,baseCommit,contentRoot:'library',schemaVersion:1});
+    assert.deepEqual(pinned.destination,{catalogue,branch,baseCommit,contentRoot:'library',schemaVersion:2});
     await assert.rejects(writeHandoff({...input,catalogue:catalogueUrl}), /already pinned/);
     await writeHandoff({...input,step:'review-correct',catalogue:undefined});
     assert.deepEqual(JSON.parse(await fs.readFile(pinned.path)).context.destination,pinned.destination);
-    const staged = JSON.stringify({schemaVersion:2,bookCount:1,books:[{id:context.bookId}]});
+    const staged = JSON.stringify({schemaVersion:1,bookCount:1,books:[{id:context.bookId}]});
     await fs.mkdir('package/library',{recursive:true});
     await fs.writeFile('package/library/collection.json',staged);
     await fs.writeFile('inventory.json',JSON.stringify({executionId:context.executionId,baseCommit,files:[{
@@ -74,27 +93,27 @@ else if (!process.argv.includes('check-ref-format')) process.exitCode = 1;
     }]}));
     if (process.platform === 'linux') {
       await assert.rejects(verifyPackage({...context,directory,catalogue,branch,packageRoot:'package',inventory:'inventory.json'}),
-        /package schema differs/);
+        /Catalogue structure or task identity is invalid/);
     }
   } finally { process.env.PATH = previousPath; }
 }));
 
-for (const schemaVersion of [1, 2]) test('preparation writes the reading routes for schema ' + schemaVersion, {skip:process.platform!=='linux'}, async () => inRun(async () => {
-  const directory = 'tasks/task-one', bookDir = schemaVersion === 1 ? 'books/example/' + context.bookId : 'books/example';
+test('preparation writes schema 2 reading routes and checksums', {skip:process.platform!=='linux'}, async () => inRun(async () => {
+  const directory = 'tasks/task-one', bookDir = 'books/example';
   const pkg = directory + '/package', book = pkg + '/' + bookDir;
-  const metadataPath = book + (schemaVersion === 1 ? '/manifest.json' : '/book.json');
+  const metadataPath = book + '/book.json';
   const metadata = {id:context.bookId, title:{en:'Example'}, editions:{en:{book:'en/book.html',fullContent:'en/book.html'}}};
-  const entry = schemaVersion === 1 ? {...metadata, directory:bookDir} : {id:context.bookId,path:bookDir+'/book.json'};
-  const full = schemaVersion === 1 ? 'en/full_content.html' : 'en/manuscript.html';
+  const entry = {id:context.bookId,path:bookDir+'/book.json'};
+  const full = 'en/manuscript.html';
   const short = 'en/comprehensive-summary.html';
   await fs.mkdir(directory+'/run-state',{recursive:true});
   await fs.mkdir(book+'/en',{recursive:true});
   await fs.writeFile(directory+'/run-state/claimed.json',JSON.stringify({
     task:{...context,type:'scriptahub.book-proposal',values:{coverMode:'generate'}}
   }));
-  await fs.writeFile(pkg+'/collection.json',JSON.stringify({schemaVersion,books:[entry]}));
-  await saveDestination(directory,3 - schemaVersion,null);
-  await fs.writeFile(metadataPath,JSON.stringify(schemaVersion===1?metadata:{metadata,resources:{}}));
+  await fs.writeFile(pkg+'/collection.json',JSON.stringify({schemaVersion:2,books:[entry]}));
+  await saveDestination(directory,1,null);
+  await fs.writeFile(metadataPath,JSON.stringify({metadata,resources:{}}));
   await fs.writeFile(book+'/'+full,'<main>Full text</main>');
   await fs.writeFile(book+'/'+short,'<meta name="summary-generator" content="comprehensivesummary-skill">');
   const cover = 'en/cover.svg';
@@ -102,8 +121,8 @@ for (const schemaVersion of [1, 2]) test('preparation writes the reading routes 
   await fs.writeFile(book+'/'+cover,artwork);
   const input = {directory,executionId:context.executionId,collectionPath:'collection.json',
     editions:{en:{fullContent:full,comprehensiveSummary:short,shortDescription:'Short description',aboutBook:['Presentation']}}};
-  await assert.rejects(prepareReadingRoutes(input), /selected catalogue schema/);
-  await saveDestination(directory,schemaVersion,null);
+  await assert.rejects(prepareReadingRoutes(input), /Missing pinned publication destination/);
+  await saveDestination(directory,2,null);
   await assert.rejects(prepareReadingRoutes(input), /Provide a staged cover image for en/);
   input.editions.en.cover = cover;
   const pdf = 'en/book.pdf';
@@ -115,51 +134,30 @@ for (const schemaVersion of [1, 2]) test('preparation writes the reading routes 
   const catalogue = JSON.parse(await fs.readFile(pkg+'/collection.json','utf8'));
   const bytes = await fs.readFile(metadataPath);
   const saved = JSON.parse(bytes);
-  const finalMetadata = schemaVersion===1 ? saved : saved.metadata;
-  assert.deepEqual(finalMetadata.editions.en,{book:'en/book.html',fullContent:'en/full_content.html',shortContent:short,pdf});
+  const finalMetadata = saved.metadata;
+  assert.deepEqual(finalMetadata.editions.en,{book:'en/book.html',fullContent:full,shortContent:short,pdf});
   assert.deepEqual(finalMetadata.aboutBook.en,['Presentation']);
   assert.equal(finalMetadata.coverUrl.en,cover);
   assert.equal(finalMetadata.thumbnailUrl.en,cover);
-  if (schemaVersion===1) {
-    assert.equal(catalogue.books[0].editions.en.fullContent,bookDir+'/'+full);
-    assert.equal(catalogue.books[0].editions.en.pdf,bookDir+'/'+pdf);
-    assert.match(await fs.readFile(book+'/en/book.html','utf8'),/href="book.pdf" download/);
-    assert.equal(catalogue.books[0].coverUrl.en,bookDir+'/'+cover);
-    assert.equal(catalogue.books[0].thumbnailUrl.en,bookDir+'/'+cover);
-    assert.match(await fs.readFile(book+'/en/book.html','utf8'),/href="comprehensive-summary.html"/);
-  } else {
-    assert.equal(saved.legacyDirectory,bookDir+'/'+context.bookId);
-    assert.equal(saved.contentDirectory,bookDir);
-    assert.equal(saved.history.editions[0].readers.en.fullContent,'en/full_content.html');
-    assert.equal(saved.resources['en/full_content.html'],bookDir+'/'+full);
-    assert.equal(saved.resources[cover],bookDir+'/'+cover);
-    assert.equal(saved.resources[pdf],bookDir+'/'+pdf);
-    assert.equal(saved.resourceChecksums[bookDir+'/'+cover],crypto.createHash('sha256').update(artwork).digest('hex'));
-    assert.equal(catalogue.books[0].sha256,crypto.createHash('sha256').update(bytes).digest('hex'));
-  }
+  assert.equal(Object.hasOwn(saved,'legacyDirectory'),false);
+  assert.equal(saved.contentDirectory,bookDir);
+  assert.equal(saved.history.editions[0].readers.en.fullContent,full);
+  assert.equal(saved.resources[full],bookDir+'/'+full);
+  assert.equal(saved.resources[cover],bookDir+'/'+cover);
+  assert.equal(saved.resources[pdf],bookDir+'/'+pdf);
+  assert.equal(saved.resourceChecksums[bookDir+'/'+cover],hash(artwork));
+  assert.equal(catalogue.books[0].sha256,hash(bytes));
   const files = ['collection.json', bookDir + '/' + path.basename(metadataPath),
     bookDir + '/' + full, bookDir + '/' + short, bookDir + '/' + cover, bookDir + '/' + pdf];
-  if (schemaVersion === 1) {
-    files.push(bookDir + '/en/book.html', bookDir + '/editions.json');
-    const history = JSON.parse(await fs.readFile(book + '/editions.json'));
-    assert.equal(history.editions[0].readers.en.fullContent, full);
-  }
   assert.equal((await editionReaders(path.join(process.cwd(),pkg),'collection.json',catalogue,
     context.bookId,new Set(files),true,true,{required:true},true)).get('en'),bookDir + '/' + full);
   await assert.rejects(editionReaders(path.join(process.cwd(),pkg),'collection.json',catalogue,
     context.bookId,new Set(files.filter(name=>!name.endsWith('.pdf'))),true,true,undefined,true),/Missing download PDF for en/);
 
-  if (schemaVersion === 1) {
-    delete catalogue.books[0].thumbnailUrl;
-    catalogue.books[0].keywordIds = [];
-    catalogue.books[0].keywords = emptyKeywords;
-    Object.assign(catalogue,combineCollections(catalogue.books));
-  } else {
-    delete saved.metadata.thumbnailUrl;
-    const changed = JSON.stringify(saved);
-    await fs.writeFile(metadataPath,changed);
-    catalogue.books[0].sha256 = crypto.createHash('sha256').update(changed).digest('hex');
-  }
+  delete saved.metadata.thumbnailUrl;
+  const changed = JSON.stringify(saved);
+  await fs.writeFile(metadataPath,changed);
+  catalogue.books[0].sha256 = hash(changed);
   catalogue.bookCount = catalogue.books.length;
   await fs.writeFile(pkg+'/collection.json',JSON.stringify(catalogue));
   const inventory = directory+'/inventory.json';
@@ -172,14 +170,6 @@ for (const schemaVersion of [1, 2]) test('preparation writes the reading routes 
     catalogue:'https://github.com/example/books/blob/main/collection.json',branch:'main'};
   await assert.rejects(verifyPackage({...verification,checkReadingRoutes:true}),/thumbnail mapping for en/);
   await assert.rejects(verifyPackage({...verification,finalize:true}),/thumbnail mapping for en/);
-  if (schemaVersion === 2) {
-    delete saved.legacyDirectory;
-    const changed = Buffer.from(JSON.stringify(saved));
-    await fs.writeFile(metadataPath,changed);
-    catalogue.books[0].sha256 = crypto.createHash('sha256').update(changed).digest('hex');
-    await fs.writeFile(pkg+'/collection.json',JSON.stringify(catalogue));
-    await assert.rejects(verifyPackage({...verification,finalize:true}),/Missing book.json legacyDirectory/);
-  }
 }));
 
 test('artifact review uploads the exact reader and its rendering assets', {skip:process.platform !== 'linux'}, async () => inRun(async () => {
@@ -235,32 +225,29 @@ test('schema 2 publishes only the current book metadata and its declared physica
     /Invalid publication resource/);
 });
 
-test('both catalogue schemes bind each reading action to its own resource', async () => inRun(async root => {
+test('schema 2 binds each reading action to its own resource', async () => inRun(async root => {
+  const directory = 'books/example';
   const full = 'en/full.html', short = 'en/summary.html', landing = 'en/book.html';
-  await fs.mkdir('en');
-  await fs.writeFile(short, '<meta name="summary-generator" content="comprehensivesummary-skill">');
+  await fs.mkdir(directory+'/en',{recursive:true});
   const routes = {book:landing, fullContent:full, shortContent:short};
-  const metadata = {id:context.bookId, aboutBook:{en:['An editorial presentation.']}, editions:{en:routes}};
-  const files = new Set([full, short, landing, 'book.json']);
-  const check = collection => editionReaders(root, 'collection.json', collection, context.bookId, files, true, true);
-  const legacy = {schemaVersion:1, books:[metadata]};
-  assert.equal((await check(legacy)).get('en'), full);
-  routes.fullContent = landing;
-  await assert.rejects(check(legacy), /distinct routes/);
-  routes.fullContent = full;
-  await fs.writeFile(short, '<meta name="short-description-generator" content="shortdescription-skill">');
-  await assert.rejects(check(legacy), /must open the comprehensive summary/);
-  await fs.writeFile(short, '<meta content="comprehensivesummary-skill" name="summary-generator">');
-
-  const modern = {schemaVersion:2, books:[{id:context.bookId,path:'book.json'}]};
-  const resources = {[full]:'en/reader.html', [short]:'en/summary.html'};
-  files.delete(landing);
-  files.add(resources[full]);
-  await fs.writeFile('book.json', JSON.stringify({metadata, resources}));
-  assert.equal((await check(modern)).get('en'), resources[full]);
-  resources[short] = resources[full];
-  await fs.writeFile('book.json', JSON.stringify({metadata, resources}));
-  await assert.rejects(check(modern), /distinct routes/);
+  const document = {schemaVersion:2,id:context.bookId,contentDirectory:directory,
+    metadata:{id:context.bookId,aboutBook:{en:['An editorial presentation.']},editions:{en:routes}},
+    history:{bookId:context.bookId,editions:[]},
+    resources:{[full]:directory+'/'+full,[short]:directory+'/'+short},
+  };
+  const catalogue = {schemaVersion:2,books:[{id:context.bookId,path:directory+'/book.json'}]};
+  const files = new Set([directory+'/'+full,directory+'/'+short,directory+'/book.json']);
+  const check = async () => {
+    await fs.writeFile(directory+'/book.json',JSON.stringify(document));
+    return editionReaders(root,'collection.json',catalogue,context.bookId,files,true,true);
+  };
+  await fs.writeFile(directory+'/'+short,'<meta name="summary-generator" content="comprehensivesummary-skill">');
+  assert.equal((await check()).get('en'),directory+'/'+full);
+  document.resources[short] = document.resources[full];
+  await assert.rejects(check(),/distinct routes/);
+  document.resources[short] = directory+'/'+short;
+  await fs.writeFile(directory+'/'+short,'<meta name="short-description-generator" content="shortdescription-skill">');
+  await assert.rejects(check(),/must open the comprehensive summary/);
 }));
 
 test('durable handoffs preserve execution identity, accept large context and reject secrets and symlinks', async () => inRun(async root => {
@@ -299,20 +286,15 @@ test('claim requires a fresh successful preflight, including a valid timestamp',
 }));
 
 test('batch verification refuses different bytes, execution identity and unsafe inventory paths before remote access', async () => inRun(async () => {
-  const directory = 'books/current/' + context.bookId;
+  const directory = 'books/current';
   await fs.mkdir('package/' + directory,{recursive:true});
   const stage = async (file, bytes) => {
     await fs.writeFile('package/' + file,bytes);
     return {path:file,size:Buffer.byteLength(bytes),sha256:crypto.createHash('sha256').update(bytes).digest('hex')};
   };
-  const entry = await stage(directory + '/book.html','book');
-  const manifest = await stage(directory + '/manifest.json',JSON.stringify({id:context.bookId}));
-  const history = await stage(directory + '/editions.json',JSON.stringify({bookId:context.bookId,editions:[]}));
-  const collection = Buffer.from(JSON.stringify(combineCollections([{
-    id:context.bookId, directory, editions:{en:{fullContent:entry.path}}, keywordIds:[], keywords:emptyKeywords
-  }])));
-  const catalogueEntry = await stage('collection.json',collection);
-  const metadata = [catalogueEntry,manifest,history];
+  const entry = await stage(directory + '/full.html','book');
+  const staged = schemaPackage(directory,{editions:{en:{fullContent:entry.path}}},[entry]);
+  const metadata = await Promise.all(Object.entries(staged).map(([name,bytes])=>stage(name,bytes)));
   const inventory = {executionId:context.executionId, baseCommit:null, files:[entry,...metadata]};
   const input = {...context, packageRoot:'package', inventory:'inventory.json', catalogue:'https://github.com/example/books/blob/main/collection.json', branch:'main'};
   for (const [change, pattern] of [[{executionId:'another'}, /another execution/], [{files:[{...entry,sha256:'0'.repeat(64)},...metadata]}, /differs/], [{files:[{...entry,path:'../book.html'}]}, /Unsafe/], [{files:[entry,entry]}, /duplicate/]]) {
@@ -332,45 +314,12 @@ test('batch item handoffs isolate identities and reject directories outside the 
   await assert.rejects(writeHandoff({step:'apply-edit',directory:'tasks/task-one',context:secondContext}),/another execution/);
 }));
 
-test('package verification rejects incomplete keyword metadata and stale counts before remote access', async () => inRun(async () => {
-  await fs.mkdir('package');
-  const labels = Object.fromEntries(['en','fr','de','es','pt','it','ro','pl'].map(code=>[code,['Dacians']]));
-  const book = {id:context.bookId,keywordIds:['term:dacians'],keywords:labels};
-  const collection = combineCollections([book]);
-  validateCatalogueKeywords(collection);
-  const input = {...context,packageRoot:'package',inventory:'inventory.json',
-    catalogue:'https://github.com/example/books/blob/main/collection.json',branch:'main'};
-  for (const [mutate, pattern] of [
-    [value=>delete value.keywords,/Missing or invalid catalogue keyword index/],
-    [value=>{value.keywords=null;},/Missing or invalid catalogue keyword index/],
-    [value=>delete value.books[0].keywordIds,/Invalid keyword catalogue/],
-    [value=>delete value.books[0].keywords.ro,/Invalid keyword catalogue/],
-    [value=>{value.keywords.en=[];},/Invalid catalogue keyword index/],
-    [value=>{value.keywords.en[0].count=2;},/keyword counts/],
-  ]) {
-    const candidate=structuredClone(collection);mutate(candidate);
-    const bytes=Buffer.from(JSON.stringify(candidate));
-    await fs.writeFile('package/collection.json',bytes);
-    await fs.writeFile('inventory.json',JSON.stringify({executionId:context.executionId,baseCommit:null,
-      files:[{path:'collection.json',size:bytes.length,sha256:crypto.createHash('sha256').update(bytes).digest('hex')}]}));
-    await assert.rejects(verifyPackage(input),pattern);
-  }
-  assert.throws(()=>combineCollections([{...book,keywordIds:['term:dacians','term:dacians']}]),/Invalid keyword catalogue/);
-  const shared=combineCollections([book,{...book,id:'another-book'}]);
-  assert.equal(shared.keywords.en[0].count,2);
-  validateCatalogueKeywords(shared);
-}));
-
 test('a sparse non-Git publication package keeps its validated baseline when the remote advances',async()=>inRun(async root=>{
  const originalPath=process.env.PATH;
  try{
-  const sha='a'.repeat(40),head='b'.repeat(40),directory='books/current/'+context.bookId;
-  const collection=combineCollections([{id:context.bookId,directory,editions:{en:{fullContent:directory+'/en/book.html'}},keywordIds:[],keywords:emptyKeywords}]);
+  const sha='a'.repeat(40),head='b'.repeat(40),directory='books/current';
   await fs.mkdir('package/'+directory+'/en/assets',{recursive:true});await fs.mkdir('bin');
   const staged = {
-    'collection.json': JSON.stringify(collection),
-    [directory+'/manifest.json']: JSON.stringify({id:context.bookId}),
-    [directory+'/editions.json']: JSON.stringify({bookId:context.bookId,editions:[]}),
     [directory+'/en/book.html']: '<link rel="stylesheet" href="assets/main.css"><main>Current book</main>',
     [directory+'/en/assets/main.css']: '@import "font.css";',
     [directory+'/en/assets/font.css']: '@font-face {src:url(book.woff2)}',
@@ -378,6 +327,9 @@ test('a sparse non-Git publication package keeps its validated baseline when the
     [directory+'/en/assets/.pdf2html-skill']: 'working marker',
     [directory+'/en/assets/unused.png']: 'unreferenced image'
   };
+  const resourceFiles = Object.entries(staged).filter(([name])=>!/unused|\.pdf2html-skill/.test(name))
+    .map(([path,value])=>({path,sha256:hash(value)}));
+  Object.assign(staged,schemaPackage(directory,{editions:{en:{fullContent:directory+'/en/book.html'}}},resourceFiles));
   const files=[];
   for(const [name,content] of Object.entries(staged)){
     const bytes=Buffer.from(content);
@@ -388,24 +340,24 @@ test('a sparse non-Git publication package keeps its validated baseline when the
   await fs.writeFile('bin/git',`#!${process.execPath}\nif(process.argv.includes('ls-remote'))process.stdout.write('${head}\\trefs/heads/main\\n');else process.exit(99);\n`,{mode:0o700});
   process.env.PATH=path.join(root,'bin')+path.delimiter+originalPath;
   const result=await verifyPackage({...context,packageRoot:'package',inventory:'inventory.json',catalogue:'https://github.com/example/books/blob/main/collection.json',branch:'main'});
-  assert.equal(result.ok,true);assert.equal(result.baseCommit,sha);assert.equal(result.fileCount,7);
+  assert.equal(result.ok,true);assert.equal(result.baseCommit,sha);assert.equal(result.fileCount,6);
  }finally{process.env.PATH=originalPath;}
 }));
 
 test('generated HTML is accepted without PDF only after a strict native reader/layout audit',async()=>inRun(async root=>{
  const savedPath=process.env.PATH;
  try{
-  const sha='b'.repeat(40), directory='books/current/'+context.bookId, reader=directory+'/book.html';await fs.mkdir('package/'+directory,{recursive:true});await fs.mkdir('bin');await fs.mkdir('tasks/a/run-state',{recursive:true});
+  const sha='b'.repeat(40), directory='books/current', reader=directory+'/book.html';await fs.mkdir('package/'+directory,{recursive:true});await fs.mkdir('bin');await fs.mkdir('tasks/a/run-state',{recursive:true});
   await fs.writeFile('tasks/a/run-state/claimed.json',JSON.stringify({task:{type:'scriptahub.book-proposal',executionId:context.executionId,bookId:context.bookId}}));
-  await saveDestination('tasks/a',1,sha);
-  await fs.writeFile('package/'+reader,'<!doctype html><html lang="ro"><body><main><p>Cartea generată.</p></main></body></html>');
-  await fs.writeFile('package/collection.json',JSON.stringify(combineCollections([{id:context.bookId,directory,editions:{ro:{fullContent:reader}},keywordIds:[],keywords:emptyKeywords}])));
-  await fs.writeFile('package/'+directory+'/manifest.json',JSON.stringify({id:context.bookId}));
-  await fs.writeFile('package/'+directory+'/editions.json',JSON.stringify({bookId:context.bookId,editions:[]}));
-  const files=[];for(const name of ['collection.json',reader,directory+'/manifest.json',directory+'/editions.json']){const bytes=await fs.readFile('package/'+name);files.push({path:name,size:bytes.length,sha256:crypto.createHash('sha256').update(bytes).digest('hex')});}
+  await saveDestination('tasks/a',2,sha);
+  const readerHtml = '<!doctype html><html lang="ro"><body><main><p>Cartea generată.</p></main></body></html>';
+  await fs.writeFile('package/'+reader,readerHtml);
+  const staged = schemaPackage(directory,{editions:{ro:{fullContent:reader}}},[{path:reader,sha256:hash(readerHtml)}]);
+  for (const [file,bytes] of Object.entries(staged)) await fs.writeFile('package/'+file,bytes);
+  const files = [{path:reader,size:Buffer.byteLength(readerHtml),sha256:hash(readerHtml)},...Object.entries(staged).map(([path,bytes])=>({path,size:Buffer.byteLength(bytes),sha256:hash(bytes)}))];
   await fs.writeFile('inventory.json',JSON.stringify({executionId:context.executionId,baseCommit:sha,files}));
   await fs.writeFile('bin/git',`#!${process.execPath}\nif(process.argv.includes('ls-remote'))process.stdout.write('${sha}\\trefs/heads/main\\n');else process.exit(99);\n`,{mode:0o700});process.env.PATH=path.join(root,'bin')+path.delimiter+savedPath;
-  const native={scope:'edition_layout_regression',status:'passed',autoCorrect:false,errorFindings:0,existingFindings:0,findings:[],candidate:{file:path.join(root,'package',reader),sha256:files[1].sha256}};
+  const native={scope:'edition_layout_regression',status:'passed',autoCorrect:false,errorFindings:0,existingFindings:0,findings:[],candidate:{file:path.join(root,'package',reader),sha256:files[0].sha256}};
   const input={...context,directory:'tasks/a',packageRoot:'package',inventory:'inventory.json',audit:'audit.json',catalogue:'https://github.com/example/books/blob/main/collection.json',branch:'main'};
   await fs.writeFile('audit.json',JSON.stringify(native));
   assert.equal((await verifyPackage(input)).audit.scope,'html_layout_integrity');
@@ -421,7 +373,7 @@ test('final edit approval requires every affected reader and binds the exact inv
   const save = (file, value) => fs.writeFile(file, JSON.stringify(value));
   const digest = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
   const editions = [], audits = [], files = [], readers = {};
-  const bookDirectory = 'books/current/' + context.bookId;
+  const bookDirectory = 'books/current';
   const coverBytes = '<svg xmlns="http://www.w3.org/2000/svg"/>';
   try {
     await fs.mkdir(directory + '/run-state', {recursive: true});
@@ -431,7 +383,7 @@ test('final edit approval requires every affected reader and binds the exact inv
     process.env.PATH = path.join(root, 'bin') + path.delimiter + previousPath;
     const requests = ['en','ro'].map(language => ({id:'request-'+language,language,revisionInstructions:'Revise the original wording'}));
     await save(directory + '/run-state/claimed.json', {task: {...context, type: 'scriptahub.edit', requests, editionCover:{mode:'generate'}}});
-    await saveDestination(directory,1,commit);
+    await saveDestination(directory,2,commit);
     for (const {language} of requests) {
       const file = bookDirectory + '/' + language + '.html', candidateHtml = 'package/' + file, baselineHtml = language + '-original.html', changesPath = language + '-changes.json';
       const candidate = '<main>Revised ' + language + '</main>', baseline = '<main>Original ' + language + '</main>';
@@ -468,22 +420,13 @@ test('final edit approval requires every affected reader and binds the exact inv
     const cover = bookDirectory+'/cover.svg';
     await stage(cover,coverBytes);
     const artwork = Object.fromEntries(Object.keys(readers).map(language=>[language,cover]));
-    const book = {id:context.bookId, editions:readers, coverUrl:artwork, thumbnailUrl:artwork, keywordIds:[], keywords:emptyKeywords};
-    const writeCollection = async () => {
-      const collection = JSON.stringify(combineCollections([book]));
-      await stage('collection.json',collection);
-      await save('inventory.json',{executionId:context.executionId,baseCommit:commit,files});
-    };
-    await writeCollection();
-    await assert.rejects(verifyPackage(input),/Book directory does not match/);
-    files.pop();
-    book.directory = bookDirectory;
-    await writeCollection();
-    await assert.rejects(verifyPackage(input),/Missing package metadata: .*manifest.json/);
-    await stage(bookDirectory+'/manifest.json',JSON.stringify({id:context.bookId}));
+    const metadata = {editions:readers,coverUrl:artwork,thumbnailUrl:artwork};
+    const staged = schemaPackage(bookDirectory,metadata,files);
+    const metadataPath = bookDirectory+'/book.json';
+    await stage('collection.json',staged['collection.json']);
     await save('inventory.json',{executionId:context.executionId,baseCommit:commit,files});
-    await assert.rejects(verifyPackage(input),/Missing package metadata: .*editions.json/);
-    await stage(bookDirectory+'/editions.json',JSON.stringify({bookId:context.bookId,editions:[]}));
+    await assert.rejects(verifyPackage(input),/Missing current book.json in the inventory/);
+    await stage(metadataPath,staged[metadataPath]);
     await stage('.pdf2html-skill','working marker');
     await save('inventory.json',{executionId:context.executionId,baseCommit:commit,files});
     await save('edition-plan.json',{editions});
@@ -515,7 +458,7 @@ test('final edit approval requires every affected reader and binds the exact inv
     assert.equal(approved.audit.scope, 'edition_layout_regression');
     const verified = JSON.parse(await fs.readFile(approved.approval.inventory));
     assert.deepEqual(verified.files.map(entry => entry.path), [bookDirectory+'/en.html',readers.en.pdf,bookDirectory+'/ro.html',readers.ro.pdf,cover,'collection.json',
-      bookDirectory+'/manifest.json',bookDirectory+'/editions.json']);
+      bookDirectory+'/book.json']);
     const validation = JSON.parse(await fs.readFile(approved.approval.validation));
     assert.deepEqual(validation.reports.map(report => report.language), ['en', 'ro']);
     assert.equal(validation.inventorySha256, digest(await fs.readFile(approved.approval.inventory)));
@@ -579,7 +522,7 @@ test('each published manuscript edition requires its own pinned PDF and reader a
   const previousPath = process.env.PATH;
   const directory = 'tasks/task-one';
   const packageRoot = directory + '/package';
-  const bookDirectory = 'books/current/' + context.bookId;
+  const bookDirectory = 'books/current';
   const save = (file, value) => fs.writeFile(file, JSON.stringify(value));
   const digest = value => crypto.createHash('sha256').update(value).digest('hex');
   const editions = {};
@@ -645,15 +588,13 @@ test('each published manuscript edition requires its own pinned PDF and reader a
       ...context, editorialSource:{language, path:source, sha256}, manuscriptEditions, sourceAudits
     }});
     await save(directory + '/run-state/claimed.json', {task:{...context, type:'scriptahub.manuscript'}});
-    await saveDestination(directory,1,null);
+    await saveDestination(directory,2,null);
     await assert.rejects(writeHandoff({step:'review-correct', directory, context:{
       ...context, manuscriptEditions:{...manuscriptEditions, ro:{...manuscriptEditions.ro, referencePdfSha256:'0'.repeat(64)}}
     }}), /Manuscript editions are pinned/);
     const aboutBook = {en:['English edition'], ro:['Ediție în română']};
-    const collection = JSON.stringify(combineCollections([{id:context.bookId,directory:bookDirectory,editions,aboutBook,keywordIds:[],keywords:emptyKeywords}]));
-    await stage('collection.json', collection);
-    await stage(bookDirectory+'/manifest.json',JSON.stringify({id:context.bookId}));
-    await stage(bookDirectory+'/editions.json',JSON.stringify({bookId:context.bookId,editions:[]}));
+    const staged = schemaPackage(bookDirectory,{editions,aboutBook,keywordIds:[],keywords:emptyKeywords},files);
+    for (const [file,bytes] of Object.entries(staged)) await stage(file,bytes);
     const inventory = directory + '/inventory.json';
     await save(inventory, {executionId:context.executionId, baseCommit:null, files});
     const input = {...context, directory, packageRoot, inventory, finalize:true,

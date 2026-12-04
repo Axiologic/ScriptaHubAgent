@@ -8,12 +8,56 @@ import { once } from 'node:events';
 import { DashboardStore } from '../dashboard-store.mjs';
 import { createSiteServer } from '../server.mjs';
 import { defaultPoints } from '../points-policy.mjs';
+import { loadSourceConfig } from '../settings.mjs';
 
 process.env.SCRIPTA_RECORD_KEY = 'test-dashboard-key-0123456789abcdef0123456789';
 const user = name => ({ id: `user:${name}`, email: `${name}@example.test`, displayName: name,
   installationAdministratorId: 'user:system' });
 const record = (owner, bookId, kind = 'edit') => ({ id: crypto.randomUUID(), owner: owner.id, createdAt: new Date().toISOString(),
   metadata: { kind, ...(bookId ? { bookId } : {}), values: { title: 'A real book', instructions: 'Improve the examples' } }, files: [] });
+
+test('only dashboard administrators can read and save the persistent catalogue settings', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(),'scripta-dashboard-sources-'));
+  const dataDir = path.join(root,'data'), configPath = path.join(root,'sources.json');
+  const defaults = {schemaVersion:1,repositories:['https://example.test/collection.json']};
+  await fs.writeFile(configPath,JSON.stringify(defaults));
+  let syncs = 0;
+  const server = createSiteServer(root,{dataDir,configPath,refreshCatalogue:async () => ({changed:++syncs === 1}),verifyUser:async req => {
+    const name = req.headers['x-test-user'];
+    return name && {...user(name),roles:[name === 'system' ? 'admin' : 'member']};
+  }});
+  t.after(async () => {
+    await new Promise(resolve => server.close(resolve));
+    await fs.rm(root,{recursive:true,force:true});
+  });
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  const url = `http://127.0.0.1:${server.address().port}/api/dashboard/settings/sources`;
+  const request = (name, body, suffix = '') => fetch(url + suffix,{
+    headers:{...(name && {'x-test-user':name}),'content-type':'application/json'},
+    ...(body && {method:'POST',body:JSON.stringify(body)}),
+  });
+  const settings = {repositories:[]};
+  assert.equal((await request()).status,401);
+  assert.equal((await request('member')).status,403);
+  assert.equal((await request('member',settings)).status,403);
+  assert.deepEqual(await loadSourceConfig({dataDir,configPath}),defaults);
+  const initial = await request('system');
+  assert.match(initial.headers.get('cache-control'),/no-store/);
+  assert.deepEqual(await initial.json(),{settings:{repositories:defaults.repositories}});
+  const saved = await request('system',settings);
+  assert.equal(saved.status,200);
+  assert.deepEqual((await saved.json()).settings,{schemaVersion:1,...settings});
+  assert.equal((await request('system',{...settings,repositories:['https://example.test/books.git']})).status,400);
+  assert.deepEqual((await (await request('system')).json()).settings,settings);
+  assert.deepEqual(await loadSourceConfig({dataDir,configPath}),{schemaVersion:1,...settings});
+  assert.equal((await request(undefined,{},'/sync')).status,401);
+  assert.equal((await request('member',{},'/sync')).status,403);
+  assert.equal((await request('system',undefined,'/sync')).status,405);
+  assert.equal(syncs,0);
+  assert.deepEqual(await (await request('system',{},'/sync')).json(),{changed:true});
+  assert.deepEqual(await (await request('system',{},'/sync')).json(),{changed:false});
+});
 
 test('change authors and history resolve current account names without displaying internal IDs', async t => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'scripta-dashboard-names-'));

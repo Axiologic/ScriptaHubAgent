@@ -113,19 +113,23 @@ async function bookSite(t, routes, upstream) {
   await fs.writeFile(path.join(site, 'collection.json'), JSON.stringify({ books: routes.catalogue || [] }));
   const origin = http.createServer((req, res) => upstream(req, res));
   await listen(origin);
-  await fs.writeFile(path.join(root, 'remote-books.json'), JSON.stringify({ schemaVersion: 1, books: routes.books(`http://127.0.0.1:${origin.address().port}/`) }));
+  await fs.writeFile(path.join(root, 'remote-books.json'), JSON.stringify({ schemaVersion: 2, books: routes.books(`http://127.0.0.1:${origin.address().port}/`) }));
   const server = createSiteServer(site, { dataDir: path.join(root, 'data'), verifyUser });
   await listen(server);
   t.after(async () => { await close(server); await close(origin); await fs.rm(root, { recursive: true, force: true }); });
   return relative => fetch(`http://127.0.0.1:${server.address().port}${mount}/${relative}`, { redirect: 'manual' });
 }
 
-test('remote legacy book page and proxied resources: no-cache, media and ranges no-store', async t => {
-  const directory = 'books/legacy';
-  const book = { id: 'bk-legacy', directory, title: { en: 'Legacy' }, editions: { en: { book: `${directory}/en/book.html`, fullContent: `${directory}/en/full.html` } } };
+test('generated book page and proxied resources: no-cache, media and ranges no-store', async t => {
+  const directory = 'books/bk-cacherange';
+  const book = { id: 'bk-cacherange', directory, title: { en: 'Range' }, editions: { en: { book: `${directory}/en/book.html`, fullContent: `${directory}/en/full.html` } } };
+  const names = ['en/full.html','cover.png','song.mp3','clip.mp4','clip.webm','missing.png'];
+  const document = {schemaVersion:2,id:book.id,contentDirectory:'books/cache-range',
+    metadata:{id:book.id,editions:{en:{book:'en/book.html',fullContent:'en/full.html'}}},
+    history:{bookId:book.id,editions:[]},resources:Object.fromEntries(names.map(name=>[name,'books/cache-range/'+name]))};
   const types = { '.html': 'text/html', '.mp3': 'audio/mpeg', '.mp4': 'video/mp4', '.webm': 'video/webm', '.png': 'image/png' };
   const get = await bookSite(t,
-    { catalogue: [book], books: baseUrl => [{ directory, baseUrl }] },
+    { catalogue: [book], books: baseUrl => [{ directory, baseUrl, book, document }] },
     (req, res) => {
       const type = types[path.extname(req.url)] || 'application/octet-stream';
       if (req.url.endsWith('missing.png')) { res.writeHead(404); res.end(); return; }
@@ -138,13 +142,14 @@ test('remote legacy book page and proxied resources: no-cache, media and ranges 
   assert.equal(cache(page), 'no-cache', 'agent-rendered landing page');
   const html = await get(`${directory}/en/full.html`);
   assert.equal(cache(html), 'no-cache', 'proxied html');
-  assert.equal(cache(await get(`${directory}/cover.png`)), 'no-cache', 'proxied image');
+  const cover = await get(`${directory}/cover.png`);
+  assert.equal(cache(cover), 'no-cache', 'proxied image');
   for (const name of ['song.mp3', 'clip.mp4', 'clip.webm']) {
     const response = await get(`${directory}/${name}`);
     assert.equal(response.status, 200, name);
     assert.equal(cache(response), 'no-store', name);
   }
-  const ranged = await fetch(html.url.replace('full.html', 'cover.png'), { headers: { range: 'bytes=0-1' } });
+  const ranged = await fetch(cover.url, { headers: { range: 'bytes=0-1' } });
   assert.equal(ranged.status, 206);
   assert.equal(cache(ranged), 'no-store', 'a partial answer is never marked revalidatable');
   const missing = await get(`${directory}/missing.png`);
@@ -156,15 +161,15 @@ test('content-v2 book files answer no-cache and their media no-store', async t =
   const id = 'bk-cachetest', directory = `books/${id}`;
   const localized = value => Object.fromEntries(Object.keys(LANGUAGES).map(code => [code, value]));
   const document = {
-    schemaVersion: 2, id, legacyDirectory: directory, contentDirectory: 'books/cachetest',
+    schemaVersion: 2, id, contentDirectory: 'books/cachetest',
     metadata: { id, title: localized('T'), subtitle: localized('S'), shortDescription: localized('D'), category: 'Philosophy', group: 'philosophy', aboutBook: localized(['A']), keywordIds: [], keywords: localized([]), coverUrl: localized('en/cover.webp'), thumbnailUrl: localized('en/cover.webp'), editions: Object.fromEntries(Object.keys(LANGUAGES).map(code => [code, { book: `${code}/book.html`, cover: 'en/cover.webp' }])) },
     history: { schemaVersion: 1, bookId: id, currentEdition: 'edition-1', editions: [{ id: 'edition-1', covers: { en: 'en/cover.webp' } }] },
     resources: { 'en/cover.webp': 'books/cachetest/cover.webp', 'en/song.mp3': 'books/cachetest/song.mp3' },
   };
   const get = await bookSite(t,
-    { catalogue: [], books: baseUrl => [{ format: 'content-v2', directory, canonicalDirectory: directory, baseUrl, document, book: { id, directory, title: localized('T'), editions: document.metadata.editions } }] },
+    { catalogue: [], books: baseUrl => [{ directory, baseUrl, document, book: { id, directory, title: localized('T'), editions: document.metadata.editions } }] },
     (req, res) => { res.writeHead(200, { 'content-type': 'application/octet-stream' }); res.end('bytes'); });
-  for (const name of ['manifest.json', 'editions.json']) {
+  for (const name of ['book.json']) {
     const response = await get(`${directory}/${name}`);
     assert.equal(response.status, 200, name);
     assert.equal(cache(response), 'no-cache', name);

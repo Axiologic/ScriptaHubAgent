@@ -68,7 +68,7 @@ The executor's finish operation accepts failed or cancelled, with bounded result
 
 ## Robot publication
 
-Configure the Git author name, email and GitHub write credentials on the RoboTeam robot assigned to publication. ScriptaHub Settings contain the catalogue URLs and refresh interval. GitHub blob/raw catalogue URLs determine the authorized remote, branch and content root. ScriptaHub reads the public repository to validate the baseline and confirm the remote commit.
+Configure the Git author name, email and GitHub write credentials on the RoboTeam robot assigned to publication. In the ScriptaHub dashboard, open Administration → Repositories to manage catalogue URLs and refresh from the saved repositories. GitHub blob/raw catalogue URLs determine the authorized remote, branch and content root. ScriptaHub reads the public repository to validate the baseline and confirm the remote commit.
 
 The workflow submits the independently validated inventory and exact package files via the publication tools. The service checks file hashes, book identity, source manuscript, allowed paths, edition history and catalogue schema. It stages the approved Git tree against the current baseline, preserving unrelated catalogue entries. The package limit is 500 files, 50 MB per file and 512 MB total.
 

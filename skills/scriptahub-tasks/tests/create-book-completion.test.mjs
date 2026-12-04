@@ -136,7 +136,7 @@ test('multilingual summary requires the accepted output and passing receipt for 
   // This is a separate fixture handoff with its own pinned PDF digests.
   await atomicJson(handoffPath, {step: 'process-content', context: ctx});
   await atomicJson(directory + '/package/collection.json', {
-    schemaVersion: 1, books: [{id: task.bookId, directory: 'books/book-one'}],
+    schemaVersion: 2, books: [{id: task.bookId, path: 'books/book-one/book.json'}],
   });
   const review = () => completeCreateBookPhase({
     directory, step: 'review-correct', completionId: '61c48feb-c363-4eb5-b280-e9f96aeeb6a7',

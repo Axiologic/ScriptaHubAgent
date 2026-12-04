@@ -3,10 +3,11 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import os from 'node:os';
 import { resolveSources, buildSnapshot } from './sync.mjs';
+import { parseSourceUrl } from './published-content.mjs';
 
 export const SUMMARY_READING_MINUTES = 10;
 function sourceSettings(config) {
-  const { summaryReadingMinutes, publication, ...settings } = config;
+  const { syncIntervalSeconds, summaryReadingMinutes, publication, ...settings } = config;
   return settings;
 }
 
@@ -23,15 +24,31 @@ export async function loadSourceConfig({ configPath = process.env.SCRIPTA_CONFIG
   return config;
 }
 export function validateSourceConfig(config) {
-  if (!config || config.schemaVersion !== 1 || !Array.isArray(config.repositories) || config.repositories.length > 100) throw new Error('Provide up to 100 catalogue URLs');
-  if (!Number.isSafeInteger(config.syncIntervalSeconds) || config.syncIntervalSeconds < 1 || config.syncIntervalSeconds > 2147483) throw new Error('Refresh interval must be an integer between 1 and 2147483 seconds');
+  if (!config || config.schemaVersion !== 1 || !Array.isArray(config.repositories) || config.repositories.length > 100) throw new Error('Provide up to 100 repository or catalogue URLs');
   for (const value of config.repositories) {
-    if (typeof value !== 'string' || value.length > 4096) throw new Error('Each source must be a collection.json URL');
-    const url = new URL(value);
-    if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash || !url.pathname.endsWith('/collection.json')) throw new Error('Use HTTPS collection.json URLs, including GitHub blob links');
+    if (typeof value !== 'string' || value.length > 4096) throw new Error('Each source must be a URL');
+    parseSourceUrl(value);
   }
-  return { schemaVersion: 1, syncIntervalSeconds: config.syncIntervalSeconds, repositories: [...config.repositories] };
+  return { schemaVersion: 1, repositories: [...config.repositories] };
 }
+export async function loadPublicationConfig({ configPath, dataDir = path.dirname(settingsFile()) } = {}) {
+  const config = validateSourceConfig(await loadSourceConfig({ configPath, dataDir }));
+  if (!config.repositories.some(value => parseSourceUrl(value).repository)) return config;
+  const active = await fs.readFile(path.join(dataDir, 'active.json'), 'utf8').then(JSON.parse).catch(error => {
+    if (error.code !== 'ENOENT') throw error;
+    return {};
+  });
+  const catalogues = new Map(active.repositoryCatalogues);
+  return { ...config, repositories: config.repositories.map(value => {
+    if (!parseSourceUrl(value).repository) return value;
+    const catalogue = catalogues.get(value);
+    if (!catalogue) {
+      throw Object.assign(new Error('Refresh the catalogue to resolve the configured repositories.'), { status: 503 });
+    }
+    return catalogue;
+  }) };
+}
+
 export async function saveSourceConfig(config, { dataDir, resolve = resolveSources } = {}) {
   const validated = validateSourceConfig(config);
   const resolved = await resolve(validated);

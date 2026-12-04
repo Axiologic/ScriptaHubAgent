@@ -4,30 +4,27 @@ Agent Ploinky pentru catalogul și cititorul ScriptaHub. Shell-ul din `scriptahu
 
 ## Configurarea surselor
 
-În Explorer, autentificat ca administrator, deschide **Settings → ScriptaHub → Configure** (sau Configure din lista agenților). Fiecare repository apare separat, cu nume, URL și butoane **Edit** și **Delete**. **Add repository** adaugă o sursă nouă; editarea poate fi încheiată cu **Done** sau anulată cu **Cancel**. Poți schimba și intervalul de actualizare în secunde. Toate modificările se aplică prin **Save changes**. Sunt acceptate URL-uri raw și linkuri GitHub `/blob/`. La Save, agentul validează cataloagele, metadatele și unicitatea cărților înainte să salveze; o eroare păstrează configurația anterioară. Modificările se aplică automat, fără restart.
+În dashboardul ScriptaHub, deschide **Administrare → Repo-uri** cu un cont de administrator. Poți adăuga, edita sau elimina un URL de catalog și rula **Actualizează catalogul din repo-uri** pentru sursele salvate. **Salvează** validează sursele înainte de a le aplica, iar **Resetează** readuce valorile salvate. O sursă invalidă păstrează configurația anterioară.
 
-Setările salvate din Configure sunt persistente în `/data/sources.json` și au prioritate față de `scriptahubAgent/sources.json`, care rămâne configurația inițială. În workspace-ul local, fișierul persistent este `.data/scriptahubAgent/sources.json`. Dacă Configure nu apare după actualizarea agentului, reîncarcă pagina Explorer.
+Setările se păstrează în `/data/sources.json` și au prioritate față de configurația inițială din `scriptahubAgent/sources.json`. În workspace-ul local, fișierul persistent este `.data/scriptahubAgent/sources.json`.
 
-La prima instalare a acestei funcții într-un workspace deja pornit, rulează `ploinky restart` din workspace: Routerul înregistrează la pornire permisiunile noilor tool-uri MCP. Un restart numai al agentului nu este suficient pentru această înregistrare și poate lăsa Configure cu mesajul „Access denied”. Schimbările ulterioare ale surselor din Configure nu necesită restart.
-
-Sursele active sunt URL-uri directe către `collection.json`, descrise în [CONTENT-REPOSITORY.md](CONTENT-REPOSITORY.md). De exemplu:
+Sursele active pot fi adresele repo-urilor GitHub, descrise în [CONTENT-REPOSITORY.md](CONTENT-REPOSITORY.md). De exemplu:
 
 ```json
 {
   "schemaVersion": 1,
-  "syncIntervalSeconds": 60,
   "repositories": [
-    "https://raw.githubusercontent.com/Axiologic/scriptaBooks-1/master/collection.json",
-    "https://raw.githubusercontent.com/Axiologic/scriptaBooks-legacy/master/collection.json"
+    "https://github.com/ScriptaHub/fiction",
+    "https://github.com/ScriptaHub/society"
   ]
 }
 ```
 
-Fiecare intrare este URL-ul direct al unui fișier JSON. Este acceptat și linkul GitHub copiat din browser, de exemplu `https://github.com/Axiologic/scriptaBooks-1/blob/master/collection.json`; agentul îl convertește în URL raw. Ramura rămâne cea scrisă în adresă. Căile relative din catalog se rezolvă față de acel URL, conform regulilor HTTP obișnuite. ID-urile și rutele cărților trebuie să fie unice între surse.
+Agentul găsește `collection.json` la rădăcina ramurii implicite a repo-ului. Este acceptat și linkul GitHub copiat din browser, de exemplu `https://github.com/Axiologic/scriptaBooks-1/blob/master/collection.json`; agentul îl convertește în URL raw. Pentru un link explicit către catalog, agentul folosește ramura din adresă. Căile relative din catalog se rezolvă față de acel URL, conform regulilor HTTP obișnuite. ID-urile și rutele cărților trebuie să fie unice între surse.
 
-La `npm start`, agentul servește imediat ultimul snapshot bun (sau un catalog inițial gol), verifică sursele la pornire și apoi la intervalul `syncIntervalSeconds` din configurația activă (implicit 60 de secunde, număr întreg, minimum 1 secundă). De exemplu, `"syncIntervalSeconds": 300` verifică la fiecare 5 minute. Setarea din Configure se aplică automat. Variabila de mediu `SCRIPTA_SYNC_INTERVAL_MS`, dacă este definită, are prioritate și exprimă intervalul în milisecunde (minimum 1000 ms). Agentul cere indexul prin HTTP, cu ETag când sursa îl oferă; pentru schema 2 încarcă și metadatele cărților noi sau modificate și verifică hashurile lor. Dacă metadatele s-au schimbat, validează structura și rutele, reface `collection.json`/`collection.js` și activează atomic noul catalog și maparea URL-urilor. O sincronizare eșuată păstrează catalogul anterior. Publisherul trebuie să actualizeze `collection.json` la adăugarea, eliminarea sau modificarea metadatelor unei cărți; un fișier nou neînregistrat în catalog nu este descoperit automat. Paginile Home și All Books deja deschise verifică și reîncarcă lista când aceasta se schimbă.
+La `npm start`, agentul servește imediat ultimul snapshot bun (sau un catalog inițial gol) și verifică sursele la pornire. Verificarea pornește și după salvarea surselor, după o publicare confirmată prin ScriptaHub sau la comanda **Actualizează catalogul din repo-uri**. Agentul cere indexul prin HTTP, cu ETag când sursa îl oferă; încarcă și metadatele cărților noi sau modificate și verifică hashurile lor. Dacă metadatele s-au schimbat, validează structura și rutele, reface `collection.json`/`collection.js` și activează atomic noul catalog și maparea URL-urilor. O sincronizare eșuată păstrează catalogul anterior. Publisherul trebuie să actualizeze `collection.json` la adăugarea, eliminarea sau modificarea metadatelor unei cărți; un fișier nou neînregistrat în catalog nu este descoperit automat. Paginile Home și All Books arată catalogul actualizat la următoarea deschidere sau reîncărcare.
 
-Pentru schema 2, agentul randează paginile de prezentare din metadate și păstrează URL-urile originale. Conținutul brut, PDF-urile, imaginile și celelalte resurse ale cărților sunt servite prin rutele locale `books/...`, încărcate la cerere din URL-ul public. Nu sunt copiate în snapshot. Resursele relative și cititorul ScriptaHub își păstrează rutele, iar PDF-urile pot folosi cereri Range dacă serverul sursă le acceptă. Fișierele indisponibile răspund cu 404/502; validarea catalogului nu certifică existența sau conținutul fiecărui fișier. Catalogul rămâne disponibil la o cădere a sursei, dar lectura necesită acces la sursa HTTP. Pe ramuri mobile, fișierele urmează conținutul publicat pe acea ramură; pentru o ediție imuabilă, URL-ul catalogului poate indica un commit.
+Agentul randează paginile de prezentare din metadate pe ruta `/books/<bk-id>/`. Conținutul brut, PDF-urile, imaginile și celelalte resurse ale cărților sunt servite prin rutele locale `books/...`, încărcate la cerere din URL-ul public. Nu sunt copiate în snapshot. Resursele relative și cititorul ScriptaHub își păstrează rutele, iar PDF-urile pot folosi cereri Range dacă serverul sursă le acceptă. Fișierele indisponibile răspund cu 404/502; validarea catalogului nu certifică existența sau conținutul fiecărui fișier. Catalogul rămâne disponibil la o cădere a sursei, dar lectura necesită acces la sursa HTTP. Pe ramuri mobile, fișierele urmează conținutul publicat pe acea ramură; pentru o ediție imuabilă, URL-ul catalogului poate indica un commit.
 
 ## Editare locală în Explorer
 
@@ -71,7 +68,7 @@ EmailAgent trimite aici numai confirmarea depunerii către adresa din cont, dup�
 
 Implementate: shell-ul separat, sincronizarea și compunerea catalogului din repo-uri, servirea rutelor, SSO UserPersisto și profilul delegat, upload-ul autentificat, taskul durabil și confirmarea prin EmailAgent. Verificate: testele locale pentru catalog, rollback, HTTP, upload, idempotency și notificarea de primire.
 
-Primele 10 cărți sunt publicate în [scriptaBooks-1](https://github.com/Axiologic/scriptaBooks-1), în schema 2 cu resurse deduplicate și randare în agent. Configurația curentă încarcă 20 de cărți din două URL-uri de catalog: 10 în schema 2 din `scriptaBooks-1` și alte 10, cu structura originală în schema 1, din [scriptaBooks-legacy](https://github.com/Axiologic/scriptaBooks-legacy). Manifestele repo-urilor descriu cărțile și resursele; nu sunt necesare excluderi sau liste de ID-uri în agent. ScriptaHub original rămâne nemodificat.
+Sursele implicite sunt repo-urile publice fiction, society, philosophy, technology, science, business și education din organizația [ScriptaHub](https://github.com/ScriptaHub). Toate folosesc schema 2.
 
 Protocolul de execuție MCP este implementat și testat automat; activarea manifestului și testarea unei publicări reale prin workflow într-un Box Ploinky rămân verificări de deployment distincte. Testul E2E SSO/EmailAgent într-un Box Ploinky rămâne de executat. EmailAgent nu oferă cheie idempotentă pentru mesaje, deci o oprire exact între trimitere și salvarea stării poate produce o confirmare duplicată. Nu s-a procesat niciun task pe cărți reale și nu s-a trimis niciun email real.
 
@@ -97,7 +94,7 @@ When adding MCP tools, restart the Router with `ploinky restart router` as well:
 
 ### Publication access
 
-In RoboTeam, configure Git credentials on the robot assigned to the publication step. Set its Git author name and email, and give its GitHub credential write permission on the configured public content repositories. ScriptaHub Settings contain catalogue URLs and the refresh interval.
+In RoboTeam, configure Git credentials on the robot assigned to the publication step. Set its Git author name and email, and give its GitHub credential write permission on the configured public content repositories. The ScriptaHub dashboard lists catalogue URLs under Administration → Repositories.
 
 
 ### Manuscript workflow

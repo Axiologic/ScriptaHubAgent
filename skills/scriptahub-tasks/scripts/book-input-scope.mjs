@@ -91,16 +91,13 @@ export async function bookInputScope(root,{args,taskDirectory,virtualCwd,bookId,
       if(name==='package'||name.endsWith('/books'))throw Error('Skill inputs must name the current book, not the package or books collection');
       continue;
     }
-    const identity=bookId?parts.indexOf(bookId,books+1):-1;
-    const candidate=parts.slice(0,identity>=0?identity+1:books+2).join('/');
+    const candidate=parts.slice(0,books+2).join('/');
     if(bookRoot&&candidate!==bookRoot)throw Error('One skill command cannot address multiple package books');
     bookRoot=candidate;
-    for(const metadata of ['book.json','manifest.json']) {
-      try {
-        const value=JSON.parse(await read(root,candidate+'/'+metadata));
-        if(!bookId || (value.id||value.bookId)!==bookId)throw Error('Package book metadata does not match the claimed book');
-      } catch(error){if(error.code!=='ENOENT')throw error;}
-    }
+    try {
+      const value=JSON.parse(await read(root,candidate+'/book.json'));
+      if(!bookId || value.id!==bookId)throw Error('Package book metadata does not match the claimed book');
+    } catch(error){if(error.code!=='ENOENT')throw error;}
   }
   const assets=new Set(),visited=new Set();
   const allows=name=>!name.startsWith('package/')&&name!=='package'||!!bookRoot&&beneath(name,bookRoot)||assets.has(name);
