@@ -9,6 +9,7 @@ import {runRemoteSkill,runRemoteSequence,releaseIncompleteRemote,discardTranslat
 import {localRenderingFiles} from './publication-files.mjs';
 import {insideRun,preflight,preparedPackage,writeHandoff,verifyPackage,requirePreflight} from './workflow-checks.mjs';
 import {completeCreateBookPhase} from './create-book-completion.mjs';
+import {exportEditionPdfs} from './edition-pdfs.mjs';
 import { constants } from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -277,7 +278,7 @@ async function main() {
   let client;
   try {
     const operation = process.argv[2];
-    if (process.argv.length !== 3 || (!operations[operation] && !['batch-start', 'batch-status', 'batch-next', 'batch-close', 'batch-defer', 'exec', 'exec-sequence', 'release-incomplete', 'discard-translation-job', 'download', 'choose', 'moderate-content', 'stage-publication', 'publish', 'retry-publication', 'preflight', 'handoff', 'verify-package', 'prepare-reading-routes', 'shared-editorial', 'complete-phase'].includes(operation))) throw new Error('Use batch-start, batch-status, batch-next, batch-close, batch-defer, exec, exec-sequence, preflight, claim, status, moderate-content, download, choose, handoff, shared-editorial, prepare-reading-routes, verify-package, complete-phase, stage-publication, publish, retry-publication or finish');
+    if (process.argv.length !== 3 || (!operations[operation] && !['batch-start', 'batch-status', 'batch-next', 'batch-close', 'batch-defer', 'exec', 'exec-sequence', 'release-incomplete', 'discard-translation-job', 'download', 'choose', 'moderate-content', 'stage-publication', 'publish', 'retry-publication', 'preflight', 'handoff', 'verify-package', 'prepare-reading-routes', 'shared-editorial', 'complete-phase', 'export-edition-pdfs'].includes(operation))) throw new Error('Use batch-start, batch-status, batch-next, batch-close, batch-defer, exec, exec-sequence, preflight, claim, status, moderate-content, download, choose, handoff, shared-editorial, prepare-reading-routes, export-edition-pdfs, verify-package, complete-phase, stage-publication, publish, retry-publication or finish');
     const chunks = [];
     let size = 0;
     for await (const chunk of process.stdin) {
@@ -316,6 +317,7 @@ async function main() {
     if (operation === 'release-incomplete') { const exitCode = await releaseIncompleteRemote(input,call); process.stdout.write(JSON.stringify({released:true,executionId:input.executionId,originalExitCode:exitCode})+'\n'); return; }
     if (operation === 'preflight') { const receipt = await call('scriptahub_skills_preflight',{}); await preflight(receipt); process.stdout.write(JSON.stringify(receipt)+'\n'); return; }
     const result = operation.startsWith('batch-') ? await runBatchOperation(call,operation,input)
+      : operation === 'export-edition-pdfs' ? await exportEditionPdfs(input,call)
       : operation === 'complete-phase' ? await completeCreateBookPhase(input,call)
       : operation === 'download' ? await downloadDocument(call,input)
       : operation === 'moderate-content' ? await moderateContent(call,input)

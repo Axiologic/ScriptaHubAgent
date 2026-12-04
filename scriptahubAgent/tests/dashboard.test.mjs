@@ -198,12 +198,13 @@ test('annotations are reviewed individually, owner edits auto-accept, and typed 
   const directory=await fs.mkdtemp(path.join(os.tmpdir(),'scripta-annotations-'));
   const store=new DashboardStore(directory);t.after(async()=>{store.close();await fs.rm(directory,{recursive:true,force:true});});
   const owner=user('system'),author=user('writer');store.remember(owner,[{id:'bk-annotated',title:'Annotated book'}]);store.remember(author);
-  const make=(who,revision=store.book('bk-annotated').revision)=>{
-    const result=record(who,'bk-annotated');result.metadata.language='en';result.metadata.values={baseRevision:String(revision),annotations:JSON.stringify(['one','two'].map(id=>({id,quote:'Text',start:0,end:4,kind:'Editorial structure',feedback:id,sources:'',edition:'edition-1',language:'en'})))};return result;
+  const make=(who,revision=store.book('bk-annotated').revision,starts=[0,0])=>{
+    const result=record(who,'bk-annotated');result.metadata.language='en';result.metadata.values={baseRevision:String(revision),annotations:JSON.stringify(['one','two'].map((id,index)=>({id,quote:'Text',start:starts[index],end:starts[index]+4,kind:'Editorial structure',feedback:id,sources:'',edition:'edition-1',language:'en'})))};return result;
   };
   const change=make(author);store.submit(change);
   assert.throws(()=>store.decide(author,change.id,'accept','',{one:'accept',two:'reject'}),/Only the book owner/);
   assert.throws(()=>store.decide(owner,change.id,'accept','',{one:'accept'}),/Decide every annotation/);
+  assert.throws(()=>store.decide(owner,change.id,'accept','',{one:'accept',two:'accept'}),/overlaps this passage/);
   const accepted=store.decide(owner,change.id,'accept','',{one:'accept',two:'reject'});
   assert.equal(accepted.task,null);store.submitEdition(owner,'bk-annotated',crypto.randomUUID());
   const {TaskExecution}=await import('../task-execution.mjs');const service=new TaskExecution(store,directory);
@@ -215,7 +216,8 @@ test('annotations are reviewed individually, owner edits auto-accept, and typed 
   assert.equal(service.status('agent:test/robot',{executionId:task.executionId}).state,'failed');
   const rejected=make(author);store.submit(rejected);assert.equal(store.decide(owner,rejected.id,'accept','',{one:'reject',two:'reject'}).state,'rejected');
   assert.equal(store.receipt(store.db.prepare('SELECT * FROM changes WHERE id=?').get(rejected.id)).task,null);
-  const self=make(owner);assert.equal(store.submit(self).state,'accepted');
+  assert.throws(()=>store.submit(make(owner)),/overlaps this passage/);
+  const self=make(owner,0,[4,8]);assert.equal(store.submit(self).state,'accepted');
   store.submitEdition(owner,'bk-annotated',crypto.randomUUID());
   const own=service.claim('agent:test/robot',{runId:'next-edit',taskType:'edit'}).task;assert.equal(own.annotations.length,3);assert.equal(own.requests.length,2);
   store.db.prepare('UPDATE books SET revision=revision+1 WHERE id=?').run('bk-annotated');
@@ -229,11 +231,11 @@ test('a mixed proposal sends the approved general changes and passage correction
   const owner = user('system'), author = user('writer');
   store.remember(owner, [{id:'bk-mixed', title:'Mixed revisions'}]);
   store.remember(author);
-  const propose = (feedback, file) => {
+  const propose = (feedback, file, start = 0) => {
     const submission = record(author, 'bk-mixed');
     submission.metadata.language = 'en';
     submission.metadata.values = {feedback, sources:'See notes', baseRevision:'0', annotations:JSON.stringify([
-      {id:'passage', quote:'Text', start:0, end:4, kind:'Other', feedback:'Clarify this', edition:'edition-en', language:'en'},
+      {id:'passage', quote:'Text', start, end:start + 4, kind:'Other', feedback:'Clarify this', edition:'edition-en', language:'en'},
     ])};
     submission.files = [{originalName:file, sha256:'a'.repeat(64)}];
     store.submit(submission);
@@ -241,9 +243,12 @@ test('a mixed proposal sends the approved general changes and passage correction
   };
   const general = propose('Expand the conclusion', 'accepted.pdf');
   const passage = propose('Remove the conclusion', 'rejected.pdf');
-  const both = propose('Improve the introduction', 'both.pdf');
+  const both = propose('Improve the introduction', 'both.pdf', 4);
+  const conflict = propose('Clarify another section', 'conflict.pdf', 2);
   assert.equal(store.decide(owner, general, 'accept', '', {passage:'reject'}).state, 'accepted');
   assert.equal(store.decide(owner, passage, 'reject', '', {passage:'accept'}).state, 'accepted');
+  assert.throws(() => store.decide(owner, conflict, 'accept', '', {passage:'accept'}), /overlaps this passage/);
+  assert.equal(store.decide(owner, conflict, 'reject', '', {passage:'reject'}).state, 'rejected');
   assert.equal(store.decide(owner, both, 'accept', '', {passage:'accept'}).state, 'accepted');
   assert.equal(store.decide(owner, passage, 'reject', '', {passage:'accept'}).state, 'accepted');
   assert.throws(() => store.decide(owner, passage, 'accept', '', {passage:'accept'}), /already been decided/);

@@ -9,7 +9,7 @@ const commands = Object.freeze({
   pdf2html:['doctor','convert','check','decorations','fonts'], 'relevant-keywords':['doctor','batch-contract','submit-batch','analyze','status','build'],
   'short-description':['doctor','batch-contract','submit-batch','prepare','status','build','validate'],
   'translate-html':['doctor','batch-contract','submit-batch','prepare','status','build','validate','repair'],
-  'validate-book':['doctor','prepare','status','report','complete','complete-plan','complete-status','compare-edition'],
+  'validate-book':['doctor','prepare','status','report','complete','complete-plan','complete-status','apply-annotations','compare-edition'],
   'theatrical-audio':['providers','plan','validate','say','draft','render','verify','preview','voices','doctor'],
   'shf-presentation-creator':['install-player','analyze','compile','validate','voice-tasks','attach-voice','catalog','music','captions'],
 });

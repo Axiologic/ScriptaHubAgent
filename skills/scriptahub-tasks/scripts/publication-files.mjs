@@ -1,5 +1,6 @@
 import {posix as path} from 'node:path';
-import {responsiveImageReferences} from './book-input-scope.mjs';
+import {createHash} from 'node:crypto';
+import {renderingReferences} from './book-input-scope.mjs';
 
 const cleanPath = name => typeof name === 'string' && !/[\\\0?#]/.test(name)
   && name.split('/').every(part => part && !part.startsWith('.'));
@@ -13,34 +14,49 @@ function* values(value) {
   }
 }
 
-function* localReferences(text, cssFile) {
-  const markup = text.replace(/<!--[\s\S]*?-->/g, '');
-  if (!cssFile) {
-    for (const [tag] of markup.matchAll(/<[a-z][^>]*>/gi)) {
-      for (const [, attribute, double, single, unquoted] of tag.matchAll(/\s(src|poster|data|(?:xlink:)?href)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>\x60]+))/gi)) {
-        if (!/href$/i.test(attribute) || /^<(?:link|image|use|script)\b/i.test(tag)) yield double ?? single ?? unquoted;
-      }
-      yield* responsiveImageReferences(tag);
-    }
-  }
-  const css = (cssFile ? markup : [...markup.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style\s*>|\sstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)]
-    .map(([, block, double, single]) => block ?? double ?? single).join('\n')).replace(/\/\*[\s\S]*?\*\//g, '');
-  for (const match of css.matchAll(/url\(\s*(?:"([^"]+)"|'([^']+)'|([^'"\s)]+))\s*\)|@import\s+["']([^"']+)["']/gi)) {
-    yield match[1] ?? match[2] ?? match[3] ?? match[4];
-  }
-}
-
-export function localRenderingFiles(name, text) {
+export function localRenderingFiles(name, text, {strict = false} = {}) {
   const files = [];
   if (!inspectable.test(name)) return files;
-  for (const url of localReferences(text, /\.css$/i.test(name))) {
+  for (const url of renderingReferences(text, /\.css$/i.test(name))) {
     const reference = url.trim().replace(/&amp;/g, '&');
     if (!reference || /^(?:[a-z][a-z0-9+.-]*:|\/)/i.test(reference)) continue;
     const decoded = decodeURIComponent(reference.split(/[?#]/, 1)[0]);
     const resource = path.join(path.dirname(name), decoded);
-    if (decoded && cleanPath(resource) && renderingAsset.test(resource)) files.push(resource);
+    if (!decoded || !renderingAsset.test(resource)) continue;
+    if (cleanPath(resource)) files.push(resource);
+    else if (strict) throw Error('Rendering input leaves the package: ' + resource);
   }
   return files;
+}
+
+export async function renderingInputDigest(entry, read, root = '') {
+  const files = new Set([entry]);
+  const inventory = [];
+  let complete = true;
+  for (const name of files) {
+    if (!cleanPath(name) || (root && !name.startsWith(root))) throw Error('Rendering input leaves the package: ' + name);
+    const bytes = await read(name);
+    const key = name === entry ? '' : path.relative(path.dirname(entry), name);
+    if (!bytes) {
+      complete = false;
+      inventory.push([key, null]);
+      continue;
+    }
+    inventory.push([key, createHash('sha256').update(bytes).digest('hex')]);
+    if (inspectable.test(name)) {
+      for (const dependency of localRenderingFiles(name, bytes.toString('utf8'), {strict:true})) files.add(dependency);
+    }
+  }
+  inventory.sort(([a],[b]) => a < b ? -1 : a > b ? 1 : 0);
+  return {sha256:createHash('sha256').update(JSON.stringify(inventory)).digest('hex'), complete};
+}
+
+export async function editionPdfInputs(reader, cover, read, root) {
+  const [readerInputs, coverInputs] = await Promise.all([
+    renderingInputDigest(reader, read, root), renderingInputDigest(cover, read, root),
+  ]);
+  return {reader:readerInputs, cover:coverInputs,
+    sha256:createHash('sha256').update(readerInputs.sha256).update(coverInputs.sha256).digest('hex')};
 }
 
 export async function publicationFiles(collectionPath, collection, bookId, candidates, read) {

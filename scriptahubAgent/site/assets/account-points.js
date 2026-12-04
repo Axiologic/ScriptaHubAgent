@@ -160,9 +160,17 @@ export async function mountPoints(section, {userId = '', accountId = '', creditP
     return action().catch(error => {status.textContent = error.message;}).finally(()=>{button.disabled = false;});
   }
 
+  let latestRender = 0;
   async function render(start = 0) {
+    const renderId = ++latestRender;
     const query = new URLSearchParams({start,lang:document.documentElement.lang,...(userId ? {userId} : {})});
     const {balance,ledger} = await pointsApi('?' + query);
+    if (renderId !== latestRender) return;
+    if (!userId && creditPurchasesEnabled && !offer) {
+      const currentOffer = await pointsApi('/offer').catch(()=>({available:false}));
+      if (renderId !== latestRender) return;
+      offer = currentOffer;
+    }
     const overview = el('div','',{className:'account-credit-overview'});
     const balanceCard = el('div','',{className:'account-credit-balance'});
     const wallet = el('span','',{className:'account-credit-wallet'});
@@ -185,7 +193,6 @@ export async function mountPoints(section, {userId = '', accountId = '', creditP
       balanceDetails.append(el('p',expiry,{className:'account-credit-expiry'}));
     }
     if (!userId && creditPurchasesEnabled) {
-      offer ||= await pointsApi('/offer').catch(()=>({available:false}));
       if (offer.available) {
         const purchase = el('form','',{className:'account-credit-purchase'});
         const amount = el('input','',{type:'number',min:1,max:Math.floor(99999999 / offer.unitAmountMinor),step:1,value:purchaseQuantity,placeholder:'0',required:true});

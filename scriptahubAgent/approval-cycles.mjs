@@ -22,6 +22,10 @@ export function contributionKey(record) {
 
 export function createCycleTables(store) {
   const {db} = store;
+  const rewardMembers = `CREATE TABLE IF NOT EXISTS edition_reward_members (
+    reward_id TEXT NOT NULL REFERENCES approval_cycles(id), change_id TEXT NOT NULL REFERENCES changes(id),
+    PRIMARY KEY(reward_id,change_id)
+  );`;
   db.exec(`CREATE TABLE IF NOT EXISTS approval_cycles (
     id TEXT PRIMARY KEY, request_key TEXT NOT NULL UNIQUE, kind TEXT NOT NULL, owner TEXT NOT NULL,
     book_id TEXT NOT NULL REFERENCES books(id), change_id TEXT REFERENCES changes(id), phase TEXT NOT NULL,
@@ -35,15 +39,21 @@ export function createCycleTables(store) {
   CREATE TABLE IF NOT EXISTS edition_reward_terms (
     task_id TEXT PRIMARY KEY REFERENCES tasks(id), reward INTEGER NOT NULL, validity_days INTEGER NOT NULL
   );
-  CREATE TABLE IF NOT EXISTS edition_reward_members (
-    reward_id TEXT NOT NULL REFERENCES approval_cycles(id), change_id TEXT NOT NULL UNIQUE REFERENCES changes(id),
-    PRIMARY KEY(reward_id,change_id)
-  );
+  ${rewardMembers}
   CREATE TABLE IF NOT EXISTS cycle_notifications (
     id TEXT PRIMARY KEY, recipient TEXT NOT NULL, subject TEXT NOT NULL, message TEXT NOT NULL,
     sent_at TEXT
   );`);
-
+  if (db.prepare('PRAGMA index_list(edition_reward_members)').all().some(index => index.origin === 'u')) {
+    store.transaction(() => {
+      if (!db.prepare('PRAGMA index_list(edition_reward_members)').all().some(index => index.origin === 'u')) return;
+      db.exec(`ALTER TABLE edition_reward_members RENAME TO edition_reward_members_old;
+        ${rewardMembers}
+        INSERT INTO edition_reward_members SELECT reward_id,change_id FROM edition_reward_members_old;
+        DROP TABLE edition_reward_members_old;`);
+    });
+  }
+  db.exec('CREATE INDEX IF NOT EXISTS edition_reward_change ON edition_reward_members(change_id)');
 }
 
 export class ApprovalCycles {
@@ -67,7 +77,7 @@ export class ApprovalCycles {
       .run(change.id, contributionKey(record), change.kind, record.owner, change.book_id, change.id, phase, cost, reward, now(), validityDays);
   }
 
-  addEdition(user, book, submissionId, cost, policy = {}) {
+  addEdition(user, book, submissionId, cost, policy = {}, recheck) {
     if (typeof submissionId !== 'string' || !uuid.test(submissionId)) fail('Invalid edition submission ID.', 400);
     const existing = this.read(submissionId);
     if (existing) {
@@ -82,7 +92,7 @@ export class ApprovalCycles {
     }
     this.db.prepare(`INSERT INTO approval_cycles (id,request_key,kind,owner,book_id,phase,cost,updated_at)
       VALUES(?,?,'edition',?,?,?,?,?)`).run(submissionId, `edition:${submissionId}`, user.id, book.id, 'funding', cost, now());
-    const task = this.store.queueEdition(user, book.id, submissionId);
+    const task = this.store.queueEdition(user, book.id, submissionId,recheck);
     this.db.prepare('UPDATE approval_cycles SET task_id=? WHERE id=?').run(task.taskId,submissionId);
     this.db.prepare('INSERT INTO edition_reward_terms VALUES(?,?,?)')
       .run(task.taskId,policy.correctionReward || 0,policy.rewardValidityDays || 0);
@@ -138,6 +148,7 @@ export class ApprovalCycles {
       WHERE tc.task_id=? AND c.kind='edit' AND ac.phase='awaiting_publication'
       ORDER BY tc.position`).all(taskId);
     const contributors = new Map();
+    const remaining = new Set(this.store.pendingEditionChanges(bookId,{includeActive:true}).map(({change}) => change.id));
     for (const change of included) {
       if (!contributors.has(change.author)) contributors.set(change.author,[]);
       contributors.get(change.author).push(change.id);
@@ -151,7 +162,7 @@ export class ApprovalCycles {
       const reward = this.db.prepare('SELECT * FROM approval_cycles WHERE request_key=?').get(key);
       for (const changeId of changes) {
         this.db.prepare('INSERT OR IGNORE INTO edition_reward_members VALUES(?,?)').run(reward.id,changeId);
-        this.db.prepare('UPDATE approval_cycles SET phase=?,updated_at=? WHERE id=?')
+        if (!remaining.has(changeId)) this.db.prepare('UPDATE approval_cycles SET phase=?,updated_at=? WHERE id=?')
           .run(terms.reward ? 'published' : 'completed',now(),changeId);
       }
     }

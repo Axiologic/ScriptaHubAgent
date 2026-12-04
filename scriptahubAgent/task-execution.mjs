@@ -1,6 +1,6 @@
 import {activeModerationArtifact, approvedArtifactFile, artifactFileReview, clearModerationArtifact, createModerationArtifactTables, moderationArtifact} from './moderation-artifacts.mjs';
 import { blockedMessage, categories, policyVersion, portableVisualKey, prepareReviewUnits } from './content-moderation.mjs';
-import { approvedAnnotations } from './annotations.mjs';
+import { approvedAnnotations, editionAnnotations } from './annotations.mjs';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import { constants } from 'node:fs';
@@ -79,9 +79,12 @@ export class TaskExecution {
       let fileIndex = 0;
       const requests = this.store.editionRequests(row.task_id).map(request => {
         const input=JSON.parse(request.payload);
+        const values = input.generalDecision === 'reject' || input.editionSelection?.general === false ? {}
+          : Object.fromEntries(Object.entries(input.metadata.values).filter(([key])=>!['annotations','annotationDraftKey','baseRevision'].includes(key)));
         return {id:request.id,authorId:request.author,kind:input.metadata.kind,baseRevision:request.base_revision,language:input.metadata.language,
-          values:input.generalDecision === 'reject' ? {} : Object.fromEntries(Object.entries(input.metadata.values).filter(([key])=>!['annotations','annotationDraftKey','baseRevision'].includes(key))),
-          annotations:approvedAnnotations(input),
+          values,
+          revisionInstructions:['feedback','instructions','prompt','description'].map(key => values[key]?.trim()).filter(Boolean).join('\n\n'),
+          annotations:editionAnnotations(input).map(annotation => ({...annotation, replacement:annotation.feedback})),
           files:editionRequestFiles(input).map(file=>({index:fileIndex++,originalName:file.originalName,sha256:file.sha256,...(file.role && {role:file.role})}))};
       });
       if (!requests.length) fail('The edition task has no approved request snapshot',409);

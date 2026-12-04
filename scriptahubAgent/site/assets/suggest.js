@@ -1,6 +1,7 @@
 import {newSubmissionId} from './submission-policy.js';
+import {dashboardText} from './dashboard-copy.js?v=edition-recheck-1';
 // The editor contributes annotation fields to the revision form.
-export async function renderSuggest({root,form,book,lang,siteRoot,words}) {
+export async function renderSuggest({root,form,book,lang,siteRoot,words,recheck}) {
   const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
   const icon=(paths)=>{const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('fill','none');svg.setAttribute('stroke','currentColor');svg.setAttribute('stroke-width','1.8');svg.setAttribute('stroke-linecap','round');svg.setAttribute('stroke-linejoin','round');svg.setAttribute('aria-hidden','true');for(const d of paths){const p=document.createElementNS(svg.namespaceURI,'path');p.setAttribute('d',d);svg.append(p);}return svg;};
   root.replaceChildren();
@@ -14,14 +15,18 @@ export async function renderSuggest({root,form,book,lang,siteRoot,words}) {
     const response=await fetch(contextURL,{credentials:'same-origin',cache:'no-store'});
     if(!response.ok)throw Error('Could not open this book for suggestions.');
     const context=await response.json();
-    const readerURL=globalThis.ScriptaReading.readingUrl(book,lang,'read',lang,siteRoot);
-    if(!readerURL)throw Error('An HTML edition is required to annotate this book.');
+    const readerURL=globalThis.ScriptaReading.readingUrl(book,recheck?.item.language || lang,'read',lang,siteRoot);
+    if(!readerURL || (recheck && readerURL.searchParams.get('language') !== recheck.item.language))throw Error('An HTML edition is required to annotate this book.');
     const language=readerURL.searchParams.get('language'),edition=readerURL.searchParams.get('id');
     const key=`scriptahub:suggest:${context.bookId}:${context.revision}:${language}`;
     const user=(await session.json()).user;const draftKey=key+':'+user.id;
     let items=[];try{const saved=JSON.parse(sessionStorage.getItem(draftKey)||'[]');if(Array.isArray(saved))items=saved;}catch{}
-    const help=el('p','Select a passage, then choose “Suggest a change”. Review all annotations before submitting.','workflow-note');
+    const help=el('p',recheck ? dashboardText(lang,'Select passage in current edition') : 'Select a passage, then choose “Suggest a change”. Review all annotations before submitting.','workflow-note');
     const add=el('button',undefined,'button button-no-icon suggest-selection-action');add.append(icon(['M21 11V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v16l4-4h8','m13 11 6-6 3 3-6 6-4 1 1-4Z']),el('span','Suggest a change'));add.type='button';add.title='Suggest a change';add.setAttribute('aria-label','Suggest a change');add.setAttribute('aria-haspopup','dialog');add.disabled=true;add.hidden=true;
+    if (recheck) {
+      add.lastElementChild.textContent = add.title = dashboardText(lang,'Confirm correction');
+      add.setAttribute('aria-label',add.title);
+    }
     readerURL.searchParams.set('view','suggest');
     const frame=el('iframe');frame.title='Book to annotate';frame.loading='lazy';frame.src=readerURL.href;frame.className='suggest-reader';
     const list=el('details',undefined,'suggest-annotations');list.setAttribute('aria-label','Draft annotations');
@@ -40,10 +45,22 @@ export async function renderSuggest({root,form,book,lang,siteRoot,words}) {
     const field=(label,name,tag)=>{const wrap=el('label',undefined,'form-field');wrap.append(el('span',label));const n=el(tag);n.name=name;wrap.append(n);edit.append(wrap);return n;};
     const passage=el('section',undefined,'suggest-passage');passage.append(el('span','Selected passage','suggest-field-label'),quote);edit.append(passage);
     const kind=field(words.kind,'kind','select');for(const label of words.kinds){const n=el('option',label);n.value=label;kind.append(n);}
-    const feedback=field(words.feedback,'feedback','textarea');feedback.required=true;feedback.maxLength=4000;
+    const feedback=field(dashboardText(lang,'Replacement text'),'feedback','textarea');feedback.required=true;feedback.maxLength=4000;
     const sources=field(words.sources,'sources','textarea');sources.maxLength=4000;
     const save=el('button','Save annotation','workflow-submit');save.type='submit';const actions=el('footer',undefined,'suggest-dialog-actions');actions.append(save);edit.append(actions);dialog.append(dialogHeader,edit);
-    feedback.rows=4;feedback.placeholder=words.feedbackHint||'';sources.rows=2;sources.placeholder=words.sourcesHint||'';ScriptaContributionBridge.bindFormValidity(edit);
+    const confirmationStatus=el('p','','workflow-status');
+    if(recheck){
+      save.textContent = dialogTitle.textContent = dashboardText(lang,'Confirm correction');
+      for (const control of [kind,feedback,sources]) {
+        control.disabled = true;
+        control.closest('label').hidden = true;
+      }
+      const replacement=el('section',undefined,'suggest-passage');
+      replacement.append(el('span',dashboardText(lang,'Suggested correction'),'suggest-field-label'),el('blockquote',recheck.item.feedback));
+      actions.before(replacement,confirmationStatus);
+      confirmationStatus.setAttribute('role','status');
+    }
+    feedback.rows=4;feedback.placeholder=dashboardText(lang,'Enter the exact text that should replace the selected passage.');sources.rows=2;sources.placeholder=words.sourcesHint||'';ScriptaContributionBridge.bindFormValidity(edit);
     const fitDialog=()=>{const viewport=window.visualViewport;if(!viewport||!dialog.open)return;const margin=innerWidth<=600?10:16;dialog.style.maxHeight=Math.max(100,viewport.height-2*margin)+'px';dialog.style.top=viewport.offsetTop+'px';dialog.style.bottom=Math.max(0,innerHeight-viewport.offsetTop-viewport.height)+'px';};
     const openDialog=()=>{add.hidden=true;edit.updateContributionState();dialog.showModal();fitDialog();window.visualViewport?.addEventListener('resize',fitDialog);window.visualViewport?.addEventListener('scroll',fitDialog);};
     dialog.addEventListener('close',()=>{window.visualViewport?.removeEventListener('resize',fitDialog);window.visualViewport?.removeEventListener('scroll',fitDialog);dialog.style.removeProperty('max-height');dialog.style.removeProperty('top');dialog.style.removeProperty('bottom');refreshSelection();});
@@ -122,7 +139,14 @@ export async function renderSuggest({root,form,book,lang,siteRoot,words}) {
       refreshSelection();
     });
     add.onclick=()=>{if(!selected)return;editing=null;edit.reset();quote.textContent=selected.quote;openDialog();};
-    edit.onsubmit=event=>{event.preventDefault();if(!edit.reportValidity()||!selected)return;
+    edit.onsubmit=async event=>{event.preventDefault();if(!edit.reportValidity()||!selected)return;
+      if(recheck){
+        save.disabled=true;
+        confirmationStatus.textContent='';
+        try { await recheck.confirm({...selected,reader:readerURL.searchParams.get('html')},context.revision); }
+        catch(error){confirmationStatus.textContent=error.message;save.disabled=false;}
+        return;
+      }
       const item={...selected,id:editing?.id||newSubmissionId(),kind:kind.value,feedback:feedback.value,sources:sources.value};delete item.text;
       const next=editing?items.map(old=>old.id===editing.id?item:old):[...items,item];
       if(next.length>50||JSON.stringify(next).length>16000){status.textContent='This proposal is too large. Shorten the annotations or submit a smaller set.';return;}
@@ -131,7 +155,11 @@ export async function renderSuggest({root,form,book,lang,siteRoot,words}) {
     form.dataset.annotationLanguage = language;
     window.addEventListener('scroll',queuePosition,{capture:true,passive:true});window.addEventListener('resize',queuePosition);
     window.visualViewport?.addEventListener('scroll',queuePosition,{passive:true});window.visualViewport?.addEventListener('resize',queuePosition);
-    root.replaceChildren(help,add,frame,list,status);
+    if(recheck){
+      const previous=el('section',undefined,'suggest-passage');
+      previous.append(el('span',dashboardText(lang,'Original passage'),'suggest-field-label'),el('blockquote',recheck.item.quote));
+      root.replaceChildren(previous,help,add,frame,status);
+    } else root.replaceChildren(help,add,frame,list,status);
     form.after(dialog);
     layoutObserver.observe(frame);show();
   }catch(error){status.textContent=error.message;}

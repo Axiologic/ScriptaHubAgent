@@ -5,6 +5,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { readBody } from './submissions.mjs';
 import { verifyRecord } from './record-integrity.mjs';
+import { publishedEditionReaders } from './edition-recheck.mjs';
 
 function userAdminError(res, status, code) {
   res.writeHead(status, {'content-type':'application/json','cache-control':'no-store'});
@@ -116,6 +117,10 @@ export async function handleDashboard({ req, res, url, pathname, verifyUser, get
     result = {bookId:book.id,revision:book.revision,owner:book.owner === user.id,canManageBook:store.canManageBook(book,user)};
   }
   else if (req.method === 'GET' && pathname === '/api/dashboard') result = { ...store.overview(user), pointsPolicy: policy, isBetaVersion };
+  else if (req.method === 'GET' && pathname === '/api/dashboard/recheck-annotation') {
+    const {book,item} = store.annotationForRecheck(user,url.searchParams.get('changeId'),url.searchParams.get('annotationId'));
+    result = {bookId:book.id,item};
+  }
   else if (req.method === 'GET' && pathname === '/api/dashboard/points-policy') result = policy;
   else if (req.method === 'GET' && /^\/api\/dashboard\/files\/[0-9a-f-]{36}\/\d+$/.test(pathname)) {
     const [, submissionId, index] = pathname.match(/files\/([^/]+)\/(\d+)$/);
@@ -137,7 +142,16 @@ export async function handleDashboard({ req, res, url, pathname, verifyUser, get
     else if (pathname === '/api/dashboard/editions') {
       const {editionCost} = policy;
       if (!store.cycles.read(input.submissionId ?? '') && (input.confirmedCost ?? 0) !== editionCost) throw Object.assign(new Error('The points cost has changed. Review it before continuing.'), {status:409});
-      result = store.submitEdition(user,input.bookId,input.submissionId,editionCost,policy);
+      const recheck = store.cycles.read(input.submissionId ?? '') ? undefined
+        : await store.editionRecheck(user,input.bookId,publishedEditionReaders);
+      result = store.submitEdition(user,input.bookId,input.submissionId,editionCost,policy,recheck);
+    }
+    else if (pathname === '/api/dashboard/recheck-annotation') {
+      const {changeId,annotationId,selection,revision} = input;
+      const {book,item} = store.annotationForRecheck(user,changeId,annotationId);
+      if (revision !== book.revision) throw Object.assign(new Error('The book has changed. Open the current edition again.'), {status:409});
+      const readers = await publishedEditionReaders(store.latestEditionPublication(book.id),book.id,[item.language]);
+      result = store.confirmAnnotation(user,changeId,annotationId,{revision,reader:readers.get(item.language),selection});
     }
     else if (pathname === '/api/dashboard/retry') result = store.transaction(() => store.cycles.retry(user,input.cycleId,input.attempt));
     else if (pathname === '/api/dashboard/cancel') { store.cancel(user, input.taskId); result = { ok: true }; }

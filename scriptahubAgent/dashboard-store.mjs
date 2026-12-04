@@ -1,7 +1,8 @@
 import { submissionCreditCost } from './points-policy.mjs';
 import { ApprovalCycles, createCycleTables } from './approval-cycles.mjs';
 import { prepareTaskSchema } from './task-schema.mjs';
-import { annotations } from './annotations.mjs';
+import { annotations, approvedAnnotations, editionAnnotations } from './annotations.mjs';
+import { exactPassage } from './edition-recheck.mjs';
 import { hasRevisionInstructions } from './site/assets/submission-policy.js';
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync, chmodSync } from 'node:fs';
@@ -12,6 +13,7 @@ const fail = (message, status = 400) => { throw Object.assign(new Error(message)
 const now = () => new Date().toISOString();
 const id = prefix => `${prefix}-${crypto.randomUUID().replaceAll('-', '')}`;
 const text = (value, max = 16000) => typeof value === 'string' && value.trim().length <= max ? value.trim() : fail('Invalid text');
+const overlaps = (a,b) => a.language === b.language && a.start < b.end && b.start < a.end;
 
 const standaloneEditionInstructions = 'Review the existing book and prepare a complete new edition, preserving its subject and attribution.';
 const wordSegments = new Intl.Segmenter(undefined, { granularity: 'word' });
@@ -150,6 +152,91 @@ export class DashboardStore {
     if (!this.canRequestEdition(book,user)) fail('A new edition requires book ownership or an approved contribution to this book.',403);
   }
   requireBookManager(book, user) { if (!this.canManageBook(book,user)) fail('Only the book owner or a workspace administrator can perform this action', 403); }
+  requireNonOverlappingAnnotations(book, selected) {
+    if (!selected.length) return;
+    const accepted = this.pendingEditionChanges(book.id,{includeActive:true})
+      .flatMap(request => request.items.map(item => this.currentAnnotation(request,item,book.revision)).filter(Boolean));
+    for (const item of selected) {
+      if (accepted.some(other => overlaps(item,other))) {
+        fail('An approved correction already overlaps this passage. Keep one correction for the passage.', 409);
+      }
+      accepted.push(item);
+    }
+  }
+  pendingEditionChanges(bookId, {includeActive = false} = {}) {
+    const rows = this.db.prepare(`SELECT c.* FROM changes c WHERE c.book_id=? AND c.state='accepted' AND c.kind<>'edition-request'
+      AND (c.kind NOT IN ('manuscript','book-proposal','fork') OR json_extract(c.payload,'$.metadata.targetBookId') IS NOT NULL)
+      ORDER BY c.created_at,c.rowid`).all(bookId);
+    if (!rows.length) return [];
+    const accounted = this.db.prepare(`SELECT tc.change_id,tc.snapshot FROM task_changes tc
+      JOIN tasks t ON t.id=tc.task_id JOIN changes c ON c.id=tc.change_id WHERE c.book_id=?
+      AND (t.state='completed' OR (? = 0 AND t.state IN ('queued','running','stop_requested')))`).all(bookId,Number(includeActive));
+    const byChange = new Map();
+    for (const row of accounted) {
+      const payload = JSON.parse(JSON.parse(row.snapshot).payload);
+      if (!byChange.has(row.change_id)) byChange.set(row.change_id,{general:false,annotations:new Set()});
+      const previous = byChange.get(row.change_id);
+      previous.general ||= payload.editionSelection?.general ?? (payload.generalDecision !== 'reject');
+      for (const item of editionAnnotations(payload)) previous.annotations.add(item.id);
+    }
+    return rows.flatMap(change => {
+      const payload = JSON.parse(change.payload), selected = byChange.get(change.id);
+      const items = approvedAnnotations(payload).filter(item => !selected?.annotations.has(item.id));
+      const general = !selected?.general && payload.generalDecision !== 'reject'
+        && (!annotations(payload.metadata) || hasRevisionInstructions(payload.metadata.values));
+      return items.length || general ? [{change,payload,items,general}] : [];
+    });
+  }
+  currentAnnotation({change,payload}, item, revision) {
+    const saved = payload.annotationAnchors?.[item.id];
+    if (saved?.revision === revision) return {...item,...saved.anchor};
+    return change.base_revision === revision ? item : null;
+  }
+  latestEditionPublication(bookId) {
+    const row = this.db.prepare(`SELECT p.receipt,p.manifest FROM task_publications p
+      JOIN task_executions e ON e.id=p.execution_id JOIN tasks t ON t.id=e.task_id
+      JOIN changes c ON c.id=t.change_id WHERE c.book_id=? AND t.state='completed' AND p.receipt IS NOT NULL
+      ORDER BY e.finished_at DESC,t.rowid DESC LIMIT 1`).get(bookId);
+    return row && {receipt:JSON.parse(row.receipt),manifest:JSON.parse(row.manifest)};
+  }
+  async editionRecheck(user, bookId, loadReaders) {
+    const book = this.book(bookId);
+    this.editionAccess(book,user);
+    const languages = new Set(this.pendingEditionChanges(bookId).flatMap(request =>
+      request.items.filter(item => !this.currentAnnotation(request,item,book.revision)).map(item => item.language)));
+    const readers = languages.size ? await loadReaders(this.latestEditionPublication(bookId),bookId,languages) : new Map();
+    return {revision:book.revision,readers};
+  }
+  annotationForRecheck(user,changeId,annotationId) {
+    const entry = this.db.prepare('SELECT book_id FROM changes WHERE id=?').get(changeId);
+    const book = entry?.book_id && this.book(entry.book_id);
+    if (!book) fail('Correction not found.',404);
+    this.requireBookManager(book,user);
+    const request = this.pendingEditionChanges(book.id).find(row => row.change.id === changeId);
+    const item = request?.items.find(candidate => candidate.id === annotationId);
+    if (!item || this.currentAnnotation(request,item,book.revision)) fail('This correction no longer needs recheck.',409);
+    return {book,request,item};
+  }
+  confirmAnnotation(user, changeId, annotationId, {revision,reader,selection}) {
+    return this.transaction(() => {
+      const {book,request,item} = this.annotationForRecheck(user,changeId,annotationId);
+      if (revision !== book.revision || !reader || selection?.edition !== reader.edition || selection.reader !== reader.path) {
+        fail('The book has changed. Open the current edition again.',409);
+      }
+      const {start,end,quote} = selection;
+      if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end <= start
+          || end > reader.text.length || typeof quote !== 'string' || !quote.trim() || quote.length > 4000
+          || reader.text.slice(start,end) !== quote) fail('Select a passage in the current edition.',409);
+      const anchor = {start,end,quote,prefix:reader.text.slice(Math.max(0,start - 100),start),
+        suffix:reader.text.slice(end,end + 100),edition:reader.edition};
+      this.requireNonOverlappingAnnotations(book,[{...item,...anchor}]);
+      request.payload.annotationAnchors ??= {};
+      request.payload.annotationAnchors[item.id] = {revision,anchor,reviewer:user.id,confirmedAt:now()};
+      this.db.prepare('UPDATE changes SET payload=? WHERE id=?').run(JSON.stringify(request.payload),changeId);
+      this.event(user.id,'change.rechecked',book.id,changeId);
+      return {bookId:book.id};
+    });
+  }
   validateSubmission(user, meta) {
     if (meta.kind === 'fork' && !meta.targetBookId) {
       const source = this.book(meta.bookId);
@@ -203,9 +290,11 @@ export class DashboardStore {
       } else if (meta.kind !== 'librarian-feedback') fail('A book is required');
       const change = { id: record.id, book_id: book?.id || null, author: record.owner, kind: meta.kind,
         state, base_revision: book?.revision || 0 };
+      const autoApproved = state === 'accepted' ? annotations(meta) : null;
+      if (autoApproved) this.requireNonOverlappingAnnotations(book, autoApproved);
       this.db.prepare('INSERT INTO changes(id,book_id,author,kind,state,base_revision,payload,created_at,decided_at,decided_by) VALUES(?,?,?,?,?,?,?,?,?,?)')
         .run(change.id, change.book_id, change.author, change.kind, state, change.base_revision,
-          JSON.stringify({ metadata: meta, files: record.files, ...(record.source ? {source:record.source} : {}), ...(annotations(meta) && state === 'accepted' ? {annotationDecisions:Object.fromEntries(annotations(meta).map(item=>[item.id,'accept']))} : {}) }), record.createdAt,
+          JSON.stringify({ metadata: meta, files: record.files, ...(record.source ? {source:record.source} : {}), ...(autoApproved ? {annotationDecisions:Object.fromEntries(autoApproved.map(item=>[item.id,'accept']))} : {}) }), record.createdAt,
           state === 'accepted' ? now() : null, state === 'accepted' ? record.owner : null);
       this.event(record.owner, state === 'accepted' ? 'change.accepted' : 'change.proposed', change.book_id, change.id);
       if (managed) this.cycles.addContribution(record,change,{
@@ -252,6 +341,7 @@ export class DashboardStore {
       if (change.state !== 'open') fail('This proposal has already been decided', 409);
       if (change.kind === 'animation' && cycle && cycle.phase !== 'review') fail('The animation credit payment must be confirmed before review.',409);
       if (decision === 'accept' && change.base_revision !== book.revision) fail('The book has changed. Ask the author to submit an updated proposal.', 409);
+      if (items) this.requireNonOverlappingAnnotations(book, items.filter(item => annotationDecisions[item.id] === 'accept'));
       if (items) this.db.prepare('UPDATE changes SET payload=? WHERE id=?').run(JSON.stringify(payload),changeId);
       this.db.prepare('UPDATE changes SET state=?,decided_at=?,decided_by=?,decision_note=? WHERE id=?')
         .run(state, now(), user.id, text(note), changeId);
@@ -273,13 +363,13 @@ export class DashboardStore {
       return this.receipt(this.db.prepare('SELECT * FROM changes WHERE id=?').get(changeId));
     });
   }
-  submitEdition(user, bookId, submissionId, cost = 0, policy = {}) {
+  submitEdition(user, bookId, submissionId, cost = 0, policy = {}, recheck) {
     return this.transaction(() => {
       const book = this.book(bookId); this.editionAccess(book,user);
-      return this.manageApprovals ? this.cycles.addEdition(user,book,submissionId,cost,policy) : this.queueEdition(user,bookId,submissionId);
+      return this.manageApprovals ? this.cycles.addEdition(user,book,submissionId,cost,policy,recheck) : this.queueEdition(user,bookId,submissionId,recheck);
     });
   }
-  queueEdition(user, bookId, submissionId) {
+  queueEdition(user, bookId, submissionId, recheck) {
     if (typeof bookId !== 'string' || !bookId || bookId.length > 128) fail('Invalid book ID');
     if (typeof submissionId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(submissionId)) fail('Invalid edition submission ID');
     const book = this.book(bookId);this.editionAccess(book,user);
@@ -293,11 +383,29 @@ export class DashboardStore {
     }
     if (this.db.prepare(`SELECT 1 FROM tasks t JOIN changes c ON c.id=t.change_id
       WHERE c.book_id=? AND t.state IN ('queued','running','stop_requested')`).get(bookId)) fail('This book already has a pending or running edition task.',409);
-    const requests = this.db.prepare(`SELECT c.* FROM changes c WHERE c.book_id=? AND c.state='accepted' AND c.kind<>'edition-request' AND (c.kind NOT IN ('manuscript','book-proposal','fork') OR json_extract(c.payload,'$.metadata.targetBookId') IS NOT NULL) AND NOT EXISTS
-      (SELECT 1 FROM task_changes tc JOIN tasks t ON t.id=tc.task_id WHERE tc.change_id=c.id AND t.state NOT IN ('failed','cancelled'))
-      ORDER BY c.created_at,c.rowid`).all(bookId);
+    if (recheck && recheck.revision !== book.revision) fail('The book has changed. Request the edition again.',409);
+    const pending = this.pendingEditionChanges(bookId);
+    const accepted = pending.flatMap(request => request.items.map(item => this.currentAnnotation(request,item,book.revision)).filter(Boolean));
+    const requests = pending.flatMap(request => {
+      const {change,payload,items,general} = request;
+      const verified = items.flatMap(item => {
+        const current = this.currentAnnotation(request,item,book.revision);
+        if (current) return [current];
+        const reader = recheck?.readers.get(item.language);
+        const match = reader && exactPassage(reader.text,item);
+        if (!match) return [];
+        const rebased = {...item,...match,edition:reader.edition};
+        if (accepted.some(other => overlaps(rebased,other))) return [];
+        accepted.push(rebased);
+        return [rebased];
+      });
+      if (!verified.length && !general) return [];
+      // The submitted metadata remains intact for signed attachment verification.
+      return [{...change,base_revision:book.revision,payload:JSON.stringify({...payload,
+        editionSelection:{general,annotations:verified}})}];
+    });
     const changeCount = requests.length;
-    if (!changeCount) fail('There are no approved changes for a new edition.',409);
+    if (!changeCount) fail(pending.length ? 'The approved passages need recheck in the current edition.' : 'There are no approved changes for a new edition.',409);
     const time=now();
     this.db.prepare("INSERT INTO tasks(id,change_id,kind,base_revision,state,created_at,updated_at) VALUES(?,?,'edit',?,'queued',?,?)")
       .run(taskId,requests[0].id,book.revision,time,time);
@@ -350,7 +458,7 @@ export class DashboardStore {
         ...(creation_id && {creation:{kind:creation_kind,state:creation_state,error:creation_error,
           cycle:this.canManageBook(book,user) ? this.cycles.present(this.cycles.read(creation_id)) : null}})
       }));
-    const changes = this.db.prepare(`SELECT c.*,b.title,b.owner,t.state AS processing_state,t.updated_at AS processing_updated_at, t.error AS processing_error,
+    const changes = this.db.prepare(`SELECT c.*,b.title,b.owner,b.revision AS book_revision,t.state AS processing_state,t.updated_at AS processing_updated_at, t.error AS processing_error,
       COALESCE(NULLIF(trim(p.name),''),p.email) AS author_name FROM changes c LEFT JOIN books b ON b.id=c.book_id
       LEFT JOIN people p ON p.id=c.author LEFT JOIN tasks t ON t.id=(SELECT latest.id FROM tasks latest JOIN task_changes tc ON tc.task_id=latest.id WHERE tc.change_id=c.id ORDER BY latest.rowid DESC LIMIT 1) WHERE c.kind<>'edition-request' AND (c.author=? OR b.owner=? OR EXISTS
       (SELECT 1 FROM collaborators a WHERE a.book_id=b.id AND a.user_id=?)
@@ -360,17 +468,24 @@ export class DashboardStore {
       JOIN books b ON b.id=c.book_id ORDER BY t.created_at DESC`).all() : [];
     const editionBooks = this.db.prepare(`SELECT b.* FROM books b WHERE ? OR owner=? OR EXISTS
       (SELECT 1 FROM changes c WHERE c.book_id=b.id AND c.author=? AND c.state='accepted' AND c.kind<>'edition-request')`).all(Number(canManageTasks),user.id,user.id);
-    const editions = editionBooks.map(book => ({bookId:book.id,title:book.title,
-      pendingCount:this.db.prepare(`SELECT count(*) AS n FROM changes c WHERE c.book_id=? AND c.state='accepted' AND c.kind<>'edition-request' AND (c.kind NOT IN ('manuscript','book-proposal','fork') OR json_extract(c.payload,'$.metadata.targetBookId') IS NOT NULL) AND NOT EXISTS
-        (SELECT 1 FROM task_changes tc JOIN tasks t ON t.id=tc.task_id WHERE tc.change_id=c.id AND t.state NOT IN ('failed','cancelled'))`).get(book.id).n,
-      activeTask:this.db.prepare(`SELECT t.id,t.state FROM tasks t JOIN changes c ON c.id=t.change_id WHERE c.book_id=?
-        AND t.state IN ('queued','running','stop_requested') ORDER BY t.rowid DESC LIMIT 1`).get(book.id) || null}));
+    const needsRecheck = new Map();
+    const editions = editionBooks.map(book => {
+      const pending = this.pendingEditionChanges(book.id);
+      for (const request of pending) {
+        const ids = request.items.filter(item => !this.currentAnnotation(request,item,book.revision)).map(item => item.id);
+        if (ids.length) needsRecheck.set(request.change.id,ids);
+      }
+      const activeTask = this.db.prepare(`SELECT t.id,t.state FROM tasks t JOIN changes c ON c.id=t.change_id WHERE c.book_id=?
+        AND t.state IN ('queued','running','stop_requested') ORDER BY t.rowid DESC LIMIT 1`).get(book.id) || null;
+      return {bookId:book.id,title:book.title,pendingCount:pending.length,activeTask};
+    });
     return { user: { id: user.id, name: user.displayName || user.email }, books, editions,
       changes: changes.map(({processing_state, processing_updated_at, processing_error, ...change}) => {
         const cycle = this.cycles.present(this.cycles.read(change.id));
         const processing = processing_state && !(cycle?.phase === 'review' && ['manuscript','book-proposal'].includes(change.kind))
           ? {state:processing_state,updatedAt:processing_updated_at, ...(processing_error && {error:processing_error})} : null;
-        return {...change,processing,payload:JSON.parse(change.payload),cycle};
+        return {...change,processing,payload:JSON.parse(change.payload),cycle,
+          ...(needsRecheck.has(change.id) && {annotationsToRecheck:needsRecheck.get(change.id)})};
       }), tasks, canManageTasks, canManageUsers: canManageTasks,
       editionCycles: this.db.prepare("SELECT * FROM approval_cycles WHERE owner=? AND kind='edition' AND phase NOT IN ('completed','rejected')").all(user.id).map(row=>this.cycles.present(row)),
       collaborators: this.db.prepare(`SELECT c.book_id,p.id,p.email,p.name FROM collaborators c JOIN people p ON p.id=c.user_id

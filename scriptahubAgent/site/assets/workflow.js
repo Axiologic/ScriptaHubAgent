@@ -340,8 +340,8 @@
     const upload = coverUploadCopy[lang];
     return `<div class="cover-upload">
         <span class="form-file-label" id="${panelId}-cover-image-label">${escape(upload[0])}</span>
-        <div class="cover-upload-body">
-          <label class="form-file-field cover-upload-picker"><input class="form-file-input" type="file" name="coverImage" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" aria-labelledby="${panelId}-cover-image-label" aria-describedby="${panelId}-cover-image-hint ${panelId}-cover-image-status"><span class="form-file-picker"><span id="${panelId}-cover-image-hint" class="form-file-hint">${escape(upload[9])}</span><span class="form-file-button"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8.5 12.8 14 7.3a3.2 3.2 0 0 1 4.5 4.5l-7.1 7.1a5 5 0 0 1-7.1-7.1l7.5-7.5"/></svg>${escape(upload[2])}</span></span></label>
+        <label class="form-file-field cover-upload-picker"><input class="form-file-input" type="file" name="coverImage" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" aria-labelledby="${panelId}-cover-image-label" aria-describedby="${panelId}-cover-image-hint ${panelId}-cover-image-status"><span class="form-file-picker"><span id="${panelId}-cover-image-hint" class="form-file-hint">${escape(upload[9])}</span><span class="form-file-button"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8.5 12.8 14 7.3a3.2 3.2 0 0 1 4.5 4.5l-7.1 7.1a5 5 0 0 1-7.1-7.1l7.5-7.5"/></svg>${escape(upload[2])}</span></span></label>
+        <div class="cover-upload-feedback">
           <div class="cover-upload-preview" hidden><img alt="${escape(upload[4])}"><span data-cover-filename></span></div>
           <p id="${panelId}-cover-image-status" class="cover-upload-status" role="status"></p>
           <button type="button" class="cover-upload-remove" hidden>${escape(upload[3])}</button>
@@ -944,7 +944,7 @@
         editor.hidden = !opening;
         trigger.setAttribute('aria-expanded', String(opening));
       });
-      import('./suggest.js?v=annotation-action-2').then(({renderSuggest}) => {
+      import('./suggest.js?v=exact-annotation-1').then(({renderSuggest}) => {
         if (editor.isConnected) return renderSuggest({root:editor,form,book,lang,siteRoot,words});
       }).catch(() => { editor.textContent = 'Could not open the annotation editor. Reload to try again.'; });
     }
@@ -963,9 +963,54 @@
     };
   }
 
+  async function renderAnnotationRecheck(book,lang) {
+    const [{dashboardText}, {renderSuggest}] = await Promise.all([
+      import('./dashboard-copy.js?v=edition-recheck-1'), import('./suggest.js?v=edition-recheck-1'),
+    ]);
+    const t = key => dashboardText(lang,key);
+    const title = t('Confirm correction');
+    root.innerHTML = bookWorkflowHeader(title,book,lang);
+    const status = document.createElement('p');
+    status.className = 'workflow-status';
+    status.setAttribute('role','status');
+    root.append(status);
+    const endpoint = new URL('api/dashboard/recheck-annotation',siteRoot);
+    const changeId = params().get('recheck'), annotationId = params().get('annotation');
+    const request = async (url,options) => {
+      const response = await fetch(url,{credentials:'same-origin',cache:'no-store',...options});
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw Error(t(result.error || 'Request failed'));
+      return result;
+    };
+    try {
+      const lookup = new URL(endpoint);
+      lookup.search = new URLSearchParams({changeId,annotationId});
+      const {bookId,item} = await request(lookup);
+      if (!book || book.id !== bookId) throw Error(text[lang].missingBook);
+      const form = document.createElement('form');
+      form.className = 'workflow-form create-workflow-form';
+      const editor = document.createElement('section');
+      form.append(editor);
+      root.append(form);
+      await renderSuggest({root:editor,form,book,lang,siteRoot,words:text[lang],recheck:{
+        item,
+        async confirm(selection,revision) {
+          await request(endpoint,{method:'POST',headers:{'content-type':'application/json'},
+            body:JSON.stringify({changeId,annotationId,selection,revision})});
+          const destination = new URL('account/dashboard.html',siteRoot);
+          destination.search = new URLSearchParams({lang,tab:'books',book:bookId,dialog:'requests'});
+          location.assign(destination.href);
+        }
+      }});
+    } catch (error) {
+      status.textContent = error.message;
+    }
+  }
+
   function renderFeedback(lang, animation = false) {
     if (!animation) {
-      renderRevisionProposal(activeBook(), lang);
+      if (params().has('recheck')) void renderAnnotationRecheck(activeBook(),lang);
+      else renderRevisionProposal(activeBook(), lang);
       return;
     }
     const labels = proposalLabels[lang];
@@ -1127,15 +1172,18 @@
     const releases = creditedEditions(book).sort((a,b) => Number(b.number) - Number(a.number));
     const credits = releases.map(release => contributionCard(release, lang)).join("");
     root.innerHTML = `${header}
-      <div class="collaborators-title">
-        <div class="collaborators-book">
-          ${workflowCover(presentation, "collaborators-cover")}
+      <div class="collaborators-book">
+        ${workflowCover(presentation, "collaborators-cover")}
+        <div class="collaborators-book-copy">
           <h1 class="book-workflow-title">${escape(bookTitle)}</h1>
+          ${presentation.description ? `<p class="collaborators-description">${escape(presentation.description)}</p>` : ""}
         </div>
-        <a class="button button-quiet" data-manage-book-collaborators hidden>${escape(dashboardText(lang, "Manage collaborator access"))}</a>
       </div>
       <section class="contributors-list" aria-labelledby="published-contributions">
-        <h2 id="published-contributions">${escape(dashboardText(lang, "Published contributions"))}</h2>
+        <div class="contributors-heading">
+          <h2 id="published-contributions">${escape(dashboardText(lang, "Published contributions"))}</h2>
+          <a class="button button-quiet" data-manage-book-collaborators hidden>${escape(dashboardText(lang, "Manage collaborator access"))}</a>
+        </div>
         ${credits
           ? `<p class="contributors-scope">${escape(dashboardText(lang, "People and organizations credited in each published edition."))}</p>${credits}`
           : `<p class="contributors-scope">${escape(dashboardText(lang, "No published contributions listed."))}</p>`}

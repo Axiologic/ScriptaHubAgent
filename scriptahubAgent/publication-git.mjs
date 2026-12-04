@@ -2,8 +2,11 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { createHash } from 'node:crypto';
 import { publicationError as fail } from './publication-transfer.mjs';
 const execute = promisify(execFile);
+export const gitObjectId = (type, content) => createHash('sha1')
+  .update(Buffer.from(type + ' ' + content.length + '\0')).update(content).digest('hex');
 
 export async function publicationGit(directory) {
   // The service reads the public repository and constructs the approved commit.

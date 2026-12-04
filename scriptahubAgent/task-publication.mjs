@@ -5,15 +5,14 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { PublicationTransfer, packagePath, publicationError as fail } from './publication-transfer.mjs';
-import { publicationTarget, checkPublicationPackage, verifyCatalogueBranch } from './publication-policy.mjs';
-import { publicationGit, writePackageFile } from './publication-git.mjs';
+import { publicationTarget, checkPublicationPackage, previousEditionPaths, verifyCatalogueBranch } from './publication-policy.mjs';
+import { publicationGit, writePackageFile, gitObjectId as objectId } from './publication-git.mjs';
 import { requireNoActiveProcessing } from './processing-store.mjs';
 import { combineCollections } from './sync.mjs';
 
 const leaseMs = 600000;
 const retryMs = 3000;
 const refName = branch => 'refs/heads/' + branch;
-const objectId = (type, content) => crypto.createHash('sha1').update(Buffer.from(type + ' ' + content.length + '\0')).update(content).digest('hex');
 
 function verifyCommitObject(encoded, tree, parent) {
   if (typeof encoded !== 'string' || encoded.length > 16384 || !/^[a-zA-Z0-9+/]+={0,2}$/.test(encoded)) fail('Invalid publication commit object');
@@ -282,7 +281,21 @@ export class TaskPublication extends PublicationTransfer {
         previousDocument = await read(base,metadata);
       }
     }
-    const candidate = checkPublicationPackage(manifest,target,packageBytes,original,previousDocument);
+    const previousBlobs = new Map();
+    if (previousDocument) {
+      for (const [language, evidence] of Object.entries(manifest.validation?.pdfExports || {})) {
+        if (evidence?.reused !== true) continue;
+        const originalPaths = previousEditionPaths(original,originalBook,previousDocument,target,language);
+        for (const name of Object.values(originalPaths).filter(Boolean)) {
+          if (previousBlobs.has(name)) continue;
+          const item = await git('--literal-pathspecs','ls-tree',base,'--',name);
+          const blob = /^100(?:644|755) blob ([a-f0-9]{40})\t/.exec(item)?.[1];
+          if (!blob) throw new PublicationConflict('The original edition resource is missing: ' + name);
+          previousBlobs.set(name,blob);
+        }
+      }
+    }
+    const candidate = checkPublicationPackage(manifest,target,packageBytes,original,previousDocument,previousBlobs);
     const paths = [...packageBytes.keys()];
     let bytes = packageBytes;
     if (head !== base) {
@@ -312,7 +325,7 @@ export class TaskPublication extends PublicationTransfer {
       try {
         if (collection.schemaVersion === 1 && (latest.keywords || candidate.keywords)) collection.keywords = combineCollections(books).keywords;
         bytes.set(target.collection,Buffer.from(JSON.stringify(collection,null,2) + '\n'));
-        checkPublicationPackage(manifest,target,bytes,latest,previousDocument);
+        checkPublicationPackage(manifest,target,bytes,latest,previousDocument,previousBlobs);
       } catch (error) {
         throw new PublicationConflict('The updated catalogue is incompatible with the validated publication: ' + error.message);
       }

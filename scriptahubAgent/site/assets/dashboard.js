@@ -1,7 +1,7 @@
 import { showToast } from './notifications.js';
 import './reading.js';
 import { hasRevisionInstructions, newSubmissionId } from './submission-policy.js';
-import { dashboardText } from './dashboard-copy.js?v=collaborator-access-copy-1';
+import { dashboardText } from './dashboard-copy.js?v=edition-recheck-1';
 import { currentChangeStatus } from './change-status.js';
 const root = new URL('../', import.meta.url);
 const t = (key, values) => dashboardText(document.documentElement.lang, key, values);
@@ -70,16 +70,16 @@ function annotationState(decision) {
   badge.prepend(lineIcon(icon));
   return badge;
 }
-function disclosure(key, className) {
+function disclosure(key, className, defaultOpen = false) {
   const node = element('details', undefined, className);
   node.dataset.disclosureKey = key;
-  node.open = disclosureStates.get(key) === true;
+  node.open = disclosureStates.get(key) ?? defaultOpen;
   node.addEventListener('toggle', () => {
     if (node.isConnected) disclosureStates.set(key, node.open);
   });
   return node;
 }
-function detail(label, key) { const node = disclosure(key); node.append(element('summary', t(label))); return node; }
+function detail(label, key, defaultOpen) { const node = disclosure(key, undefined, defaultOpen); node.append(element('summary', t(label))); return node; }
 function date(value) { return new Date(value).toLocaleString(document.documentElement.lang); }
 async function api(endpoint = '', body) {
   const response = await fetch(new URL(`api/dashboard${endpoint}`, root), { credentials: 'same-origin', cache: 'no-store',
@@ -104,8 +104,8 @@ async function load({ background = false } = {}) {
     const nestedTab = adminTabs.find(tab => tab.dataset.adminView === requested);
     const tab = nestedTab ? administrationTab : tabs.find(tab => tab.dataset.view === requested);
     if (requested) selectView(tab && !tab.hidden ? tab : tabs[0], nestedTab ? requested : query.get('section') || 'settings');
-    if (view === 'books' && query.get('dialog') === 'collaborators') {
-      [...bookList.querySelectorAll('[data-book-dialog="collaborators"]')]
+    if (view === 'books' && ['collaborators','requests'].includes(query.get('dialog'))) {
+      [...bookList.querySelectorAll(`[data-book-dialog="${query.get('dialog')}"]`)]
         .find(action => action.dataset.bookId === query.get('book'))?.click();
       const url = new URL(location.href);
       url.searchParams.delete('dialog');
@@ -118,8 +118,12 @@ async function refresh({ background = false } = {}) {
   refreshing = true;
   const control = document.querySelector('#refresh'); control.disabled = true;
   const panel = view === 'admin' ? adminContent : content;
+  const points = !background && view === 'points' ? dashboardSections.get('points') : null;
   if (!background) panel.setAttribute('aria-busy', 'true');
-  try { await load({background});if(!background && view==='points')await dashboardSections.get('points')?.controller?.refresh(); } catch (error) { if (!background) showToast(error.message, 'error'); }
+  try {
+    await load({background});
+    if (points && view === 'points') await refreshPoints(points);
+  } catch (error) { if (!background) showToast(error.message, 'error'); }
   finally { refreshing = false; control.disabled = false; if (!background) panel.setAttribute('aria-busy', 'false'); }
 }
 async function mutate(endpoint, body) {
@@ -270,10 +274,11 @@ function syncBookDialog() {
     disclosureStates.set(node.dataset.disclosureKey, node.open);
   }
   const focused = document.activeElement;
+  bookDialog.dataset.kind = kind;
   bookDialogTitle.textContent = t(label);
   bookDialogBook.textContent = title;
   if (requests) {
-    const list = requestList(requests, {showBookLink:false, showStatus:true, list:bookDialogBody.firstElementChild});
+    const list = requestList(requests, {showBookLink:false, showStatus:true, openDetails:true, list:bookDialogBody.firstElementChild});
     if (list.parentElement !== bookDialogBody) bookDialogBody.replaceChildren(list);
   } else {
     bookDialogBody.replaceChildren(collaboratorSection(bookId, collaborators));
@@ -356,7 +361,7 @@ function viewBookLink(bookId) {
   link.href = url.href;
   return link;
 }
-function changeCard(change, showBookLink, showStatus) {
+function changeCard(change, {showBookLink, showStatus, openDetails}) {
   const revision = t('{date} · Based on revision {revision}', {date:date(change.created_at), revision:change.base_revision});
   const subtitle = showStatus ? `${t(requestTypes[change.kind] || 'Other request')} · ${revision}` : revision;
   const node = card(change.author_name || t('Account unavailable'), null, subtitle, 'h3');
@@ -368,7 +373,7 @@ function changeCard(change, showBookLink, showStatus) {
   const link = showBookLink && viewBookLink(change.book_id);
   if (link) statuses.append(link);
   if (statuses.childElementCount) node.querySelector('.dashboard-card-header').append(statuses);
-  const information = detail('View proposed changes and documents', `change:${change.id}:information`);
+  const information = detail('View proposed changes and documents', `change:${change.id}:information`, openDetails);
   let annotations=[];
   try { annotations=JSON.parse(change.payload.metadata.values.annotations || '[]'); } catch { /* Older text contributions have no annotations. */ }
   const editorial = ['manuscript','book-proposal'].includes(change.kind) && change.cycle;
@@ -397,13 +402,26 @@ function changeCard(change, showBookLink, showStatus) {
           const catalogue=await response.json(), book=catalogue.books.find(book=>book.id===change.book_id);
           if(!book)throw Error('This book is not available in the catalogue.');
           const url=globalThis.ScriptaReading.readingUrl(book,item.language,'read',document.documentElement.lang,root);
-          if(!url||url.searchParams.get('id')!==item.edition)throw Error('The annotated edition has changed. Review the original quotation shown here.');
-          url.hash=new URLSearchParams({quote:item.quote,prefix:item.prefix||'',suffix:item.suffix||'',start:String(item.start)}).toString();
+          const confirm = change.payload.annotationAnchors?.[item.id];
+          const anchor = confirm?.revision === change.book_revision ? confirm.anchor : item;
+          if(!url||url.searchParams.get('id')!==anchor.edition)throw Error('The annotated edition has changed. Review the original quotation shown here.');
+          url.hash=new URLSearchParams({quote:anchor.quote,prefix:anchor.prefix||'',suffix:anchor.suffix||'',start:String(anchor.start)}).toString();
           window.open(url.href,'_blank','noopener');
         }catch(error){showToast(error.message, 'error');}
       });
       passage.classList.add('button-quiet');
-      header.append(annotationState(decisions[item.id]), passage);
+      if (change.annotationsToRecheck?.includes(item.id)) {
+        header.append(element('strong',t('Needs recheck'),'dashboard-meta'));
+        const book = publishedBooks.find(book => book.id === change.book_id);
+        if (book && (data.canManageTasks || change.owner === data.user.id)) {
+          const url = new URL('feedback/index.html',root);
+          url.search = new URLSearchParams({book:book.directory,lang:document.documentElement.lang,mode:'revision',
+            recheck:change.id,annotation:item.id});
+          const reopen = element('a',t('Select passage in current edition'),'button button-quiet');
+          reopen.href = url.href;
+          header.append(reopen);
+        }
+      } else header.append(annotationState(decisions[item.id]), passage);
 
       const comparison = element('div', undefined, 'dashboard-annotation-comparison');
       const original = element('div', undefined, 'dashboard-annotation-original');
@@ -570,7 +588,7 @@ function groupRequests(changes) {
   return groups;
 }
 
-function requestList(requests, {showBookLink = true, showStatus = false, list} = {}) {
+function requestList(requests, {showBookLink = true, showStatus = false, openDetails = false, list} = {}) {
   list ||= element('div', undefined, 'dashboard-change-group-list');
   const existing = new Map([...list.children].map(node => [node.dataset.changeId, node]));
   const rows = requests.map(change => {
@@ -580,7 +598,7 @@ function requestList(requests, {showBookLink = true, showStatus = false, list} =
       existing.delete(change.id);
       return previous;
     }
-    const row = changeCard(change, showBookLink, showStatus);
+    const row = changeCard(change, {showBookLink, showStatus, openDetails});
     row.dataset.changeId = change.id;
     requestRowSnapshots.set(row, snapshot);
     return row;
@@ -650,6 +668,11 @@ function requestGroup(requests, label, key) {
 }
 
 const dashboardSections = new Map();
+async function refreshPoints(entry) {
+  const controller = await entry.ready;
+  if (view === 'points') await controller?.refresh();
+}
+
 function renderPointsSection(name, target) {
   let entry = dashboardSections.get(name);
   if (!entry) {
@@ -659,14 +682,12 @@ function renderPointsSection(name, target) {
     const modules = {
       settings: () => import('./account-admin.js?v=book-collaborators-1'),
       users: () => import('./account-users.js?v=user-layout-1'),
-      points: () => import('./account-points.js?v=credit-release-1'),
+      points: () => import('./account-points.js?v=credits-tab-refresh-1'),
     };
     const loadModule = modules[name]();
     const creditPurchasesEnabled = data.isBetaVersion === false;
-    void loadModule.then(async module => {
-      entry.controller = await (name === 'settings' ? module.mountAdministration(node, undefined, {creditPurchasesEnabled})
-        : name === 'users' ? module.mountUsers(node) : module.mountPoints(node, {accountId:data.user.id, creditPurchasesEnabled}));
-    }).catch(error => {
+    entry.ready = loadModule.then(module => name === 'settings' ? module.mountAdministration(node, undefined, {creditPurchasesEnabled})
+      : name === 'users' ? module.mountUsers(node) : module.mountPoints(node, {accountId:data.user.id, creditPurchasesEnabled})).catch(error => {
       node.replaceChildren(element('p', error.message, 'dashboard-meta'));
       dashboardSections.delete(name);
     });
@@ -784,6 +805,7 @@ function markSelectedTab(tabList, selected) {
 }
 function selectView(node, section = adminView) {
   if (node.hidden) return;
+  const returningToPoints = view !== 'points' && node.dataset.view === 'points' ? dashboardSections.get('points') : null;
   view = node.dataset.view;
   const url = new URL(location.href);
   url.searchParams.set('tab', view);
@@ -800,6 +822,7 @@ function selectView(node, section = adminView) {
   content.hidden = view === 'admin';
   adminPanel.hidden = view !== 'admin';
   if (data) render();
+  if (returningToPoints) void refreshPoints(returningToPoints).catch(error => showToast(error.message, 'error'));
 }
 function bindTabs(tabList, select) {
   for (const node of tabList) {

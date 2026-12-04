@@ -5,24 +5,65 @@ import {withParent,at,openDir} from './anchored-files.mjs';
 
 const beneath=(name,root)=>name===root||name.startsWith(root+'/');
 const asset=/\.(?:css|woff2?|ttf|otf|eot|png|jpe?g|gif|webp|avif|svg|ico|bmp|mp3|mp4|ogg|wav|webm)$/i;
-export function responsiveImageReferences(text) {
+function srcsetReferences(value) {
   const references=[];
-  for(const [,value] of text.matchAll(/\bsrcset\s*=\s*["']([^"']+)["']/gi)) {
-    let remaining=value;
-    while(remaining) {
-      remaining=remaining.replace(/^[\s,]+/,'');
-      const url=remaining.match(/^\S+/)?.[0];
-      if(!url)break;
-      references.push(url.replace(/,+$/,''));
-      remaining=remaining.slice(url.length);
-      if(!url.endsWith(',')) {
-        const separator=remaining.indexOf(',');
-        remaining=separator===-1?'':remaining.slice(separator+1);
-      }
+  let remaining=value;
+  while(remaining) {
+    remaining=remaining.replace(/^[\s,]+/,'');
+    const url=remaining.match(/^\S+/)?.[0];
+    if(!url)break;
+    references.push(url.replace(/,+$/,''));
+    remaining=remaining.slice(url.length);
+    if(!url.endsWith(',')) {
+      const separator=remaining.indexOf(',');
+      remaining=separator===-1?'':remaining.slice(separator+1);
     }
   }
   return references;
 }
+const resourceAttributes = new Set(['src', 'poster', 'data', 'href', 'xlink:href']);
+const resourceLinks = new Set(['link', 'image', 'use', 'script']);
+const svgStyles = new Set(['clip-path', 'color-profile', 'cursor', 'fill', 'filter', 'marker', 'marker-start', 'marker-mid', 'marker-end', 'mask', 'stroke']);
+const rawTextTags = new Set(['style', 'script', 'textarea', 'title']);
+
+export function* renderingReferences(text, cssFile) {
+  const markup = text.replace(/<!--[\s\S]*?-->/g, '');
+  const styles = cssFile ? [markup] : [];
+  if (!cssFile) {
+    const tags = /<([a-z][\w:-]*)((?:"[^"]*"|'[^']*'|[^"'>])*)>/gi;
+    for (let match; (match = tags.exec(markup));) {
+      const tag = match[1].toLowerCase(), attributeText = match[2];
+      let selfClosing = attributeText.endsWith('/');
+      // Consume each complete attribute, including values such as alt and title.
+      const attributes = /\s+([^\s"'<>\/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>\x60]+)))?/g;
+      const seen = new Set();
+      for (const attributeMatch of attributeText.matchAll(attributes)) {
+        const [token, name, double, single, unquoted] = attributeMatch;
+        // A trailing slash can be part of an unquoted attribute value.
+        if (unquoted !== undefined && attributeMatch.index + token.length === attributeText.length) selfClosing = false;
+        const attribute = name.toLowerCase(), value = double ?? single ?? unquoted;
+        if (seen.has(attribute)) continue;
+        seen.add(attribute);
+        if (value === undefined) continue;
+        if (attribute === 'style' || svgStyles.has(attribute)) styles.push(value);
+        else if (attribute === 'srcset') yield* srcsetReferences(value);
+        else if (resourceAttributes.has(attribute) && (!attribute.endsWith('href') || resourceLinks.has(tag))) yield value;
+      }
+      if (rawTextTags.has(tag) && !selfClosing) {
+        const closing = new RegExp(`</${tag}\\s*>`, 'gi');
+        closing.lastIndex = tags.lastIndex;
+        const end = closing.exec(markup);
+        if (tag === 'style') styles.push(markup.slice(tags.lastIndex, end?.index));
+        tags.lastIndex = end ? closing.lastIndex : markup.length;
+      }
+    }
+  }
+  const css = styles.join('\n').replace(/\/\*[\s\S]*?\*\//g, '');
+  for (const match of css.matchAll(/url\(\s*(?:"([^"]+)"|'([^']+)'|([^'"\s)]+))\s*\)|@import\s+["']([^"']+)["']/gi)) {
+    yield match[1] ?? match[2] ?? match[3] ?? match[4];
+  }
+}
+
 async function read(root,name) {
   return withParent(root,name,async file=>{
     const handle=await fs.open(file,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
@@ -82,10 +123,7 @@ export async function bookInputScope(root,{args,taskDirectory,virtualCwd,bookId,
   async function inspect(name) {
     if(visited.has(name))return;visited.add(name);
     const text=await read(root,name);
-    for(const match of text.matchAll(/\b(?:src|poster|data)\s*=\s*["']([^"']+)["']/gi))await resource(match[1],name);
-    for(const match of text.matchAll(/<(?:link|image|use)\b[^>]*\bhref\s*=\s*["']([^"']+)["']/gi))await resource(match[1],name);
-    for(const ref of responsiveImageReferences(text))await resource(ref,name);
-    for(const match of text.matchAll(/url\(\s*(?:"([^"]+)"|'([^']+)'|([^'"\s)]+))\s*\)|@import\s+["']([^"']+)["']/gi))await resource(match[1]||match[2]||match[3]||match[4],name);
+    for(const ref of renderingReferences(text,/\.css$/i.test(name)))await resource(ref,name);
   }
   async function walk(directory,relative) {
     for(const item of await fs.readdir(at(directory,'.'),{withFileTypes:true})) {

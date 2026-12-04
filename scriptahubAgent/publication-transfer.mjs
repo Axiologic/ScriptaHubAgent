@@ -50,7 +50,7 @@ export class PublicationTransfer {
     if(task.type==='scriptahub.edit'&&validation.audit.scope!=='edition_layout_regression')
       publicationError('Edited editions require a layout regression check against the original edition');
     if (task.type === 'scriptahub.edit' && (validation.requirePdf !== true || !Object.keys(validation.pdfExports || {}).length))
-      publicationError('Edited editions require PDF export evidence for every language');
+      publicationError('Edited editions require evidence for every language PDF');
     if(task.type==='scriptahub.manuscript'&&validation.audit.scope!=='layout_and_structure')
       publicationError('Uploaded manuscripts require source-based layout and structure validation');
     if (validation.destination && (validation.destination.catalogue !== catalogue || validation.destination.branch !== branch

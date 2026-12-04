@@ -3,7 +3,7 @@ import path from 'node:path';
 import {constants} from 'node:fs';
 import {parseArgs} from 'node:util';
 import {withParent} from './anchored-files.mjs';
-import {responsiveImageReferences} from './book-input-scope.mjs';
+import {localRenderingFiles} from './publication-files.mjs';
 
 const parallelSkills = new Set(['comprehensive-summary','relevant-keywords','marketing-summary','short-description','translate-html','book-pdf']);
 const within = (name, directory) => name === directory || name.startsWith(directory + '/');
@@ -18,7 +18,8 @@ function withAccessors(scope) {
 }
 
 export async function jobInputScope(root, {skill,args,taskDirectory,virtualCwd,savedScope}) {
-  if (!parallelSkills.has(skill) || ['doctor','--help','repair'].includes(args[0])) return null;
+  const applyingAnnotations = skill === 'validate-book' && args[0] === 'apply-annotations';
+  if ((!parallelSkills.has(skill) && !applyingAnnotations) || ['doctor','--help','repair'].includes(args[0])) return null;
   if (savedScope) {
     if (!Array.isArray(savedScope.files) || !Array.isArray(savedScope.trees)
       || [...savedScope.files,...savedScope.trees].some(name=>typeof name!=='string'||!name||name.startsWith('/')||name.includes('\\')||name.split('/').some(part=>!part||part==='.'||part==='..'))) throw Error('Invalid saved editorial input scope');
@@ -34,15 +35,21 @@ export async function jobInputScope(root, {skill,args,taskDirectory,virtualCwd,s
     return name;
   };
   const {values,positionals:[input]} = parseArgs({args:args.slice(1),allowPositionals:true,
-    options:{...Object.fromEntries(['batch','batch-sha256','replace-sha256','language','minutes','wpm','count','synonyms','job-dir','output','cover','html','to','from'].map(name=>[name,{type:'string'}])),'shared-editorial':{type:'boolean'},'max-duration':{type:'boolean'},overwrite:{type:'boolean'},help:{type:'boolean',short:'h'}}});
+    options:{...Object.fromEntries(['batch','batch-sha256','replace-sha256','language','minutes','wpm','count','synonyms','job-dir','output','cover','receipt','html','to','from','claim','baseline-sha256','changes'].map(name=>[name,{type:'string'}])),'shared-editorial':{type:'boolean'},'max-duration':{type:'boolean'},overwrite:{type:'boolean'},help:{type:'boolean',short:'h'}}});
   const option = flag => values[flag.slice(2)];
   const addFile = value => { const name=relative(value); files.add(name); return name; };
+  if (applyingAnnotations) {
+    if (addFile(values.claim) !== 'run-state/claimed.json') throw Error('Annotations must use the reserved claim');
+    for (const file of [input,values.output,values.changes]) addFile(file);
+    return withAccessors({files:[...files].sort(),trees:[]});
+  }
   const prepare = ['prepare','analyze'].includes(args[0]);
   const jobCommand = prepare || ['status','build','batch-contract','submit-batch'].includes(args[0]);
   if (skill === 'book-pdf') {
     addFile(input);
     addFile(option('--output'));
     if (values.cover) addFile(values.cover);
+    if (values.receipt) addFile(values.receipt);
   } else if (jobCommand) {
     const jobPath = prepare ? option('--job-dir') : input;
     if (!jobPath) throw Error('Remote editorial preparation requires --job-dir to isolate parallel jobs');
@@ -84,9 +91,15 @@ export async function jobInputScope(root, {skill,args,taskDirectory,virtualCwd,s
       finally {await handle.close();}
     });}
     catch(error){if(error.code==='ENOENT')return;throw error;}
+    if (skill === 'book-pdf') {
+      for (const dependency of localRenderingFiles(name,text,{strict:true})) {
+        files.add(dependency);
+        await inspect(dependency);
+      }
+      return;
+    }
     const refs=[...text.matchAll(/\b(?:src|poster|href)\s*=\s*["']([^"']+)["']|url\(\s*["']?([^\s"')]+)["']?\s*\)|@import\s+["']([^"']+)["']/gi)]
       .map(match=>match[1]||match[2]||match[3]);
-    if(skill==='book-pdf')refs.push(...responsiveImageReferences(text));
     for(const value of refs) {
       const ref=value.replaceAll('&amp;','&');
       if(/^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(ref))continue;

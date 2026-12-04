@@ -10,7 +10,7 @@ import { DashboardStore } from '../dashboard-store.mjs';
 import { TaskExecution } from '../task-execution.mjs';
 import { TaskPublication } from '../task-publication.mjs';
 import { ProcessingStore } from '../processing-store.mjs';
-import { publicationGit } from '../publication-git.mjs';
+import { gitObjectId, publicationGit } from '../publication-git.mjs';
 import { publishFromRobot } from '../../skills/scriptahub-tasks/scripts/robot-publication.mjs';
 import { publicationTarget, checkPublicationPackage, verifyCatalogueBranch } from '../publication-policy.mjs';
 import { sha256 } from '../publication-transfer.mjs';
@@ -181,7 +181,7 @@ test('an edit package requires edition regression evidence, while existing findi
   const input={...f.input,executionId:task.executionId,validation:{...f.input.validation,executionId:task.executionId,runId:task.runId,bookId:task.bookId}};
   assert.throws(()=>f.publisher.prepare(agent,input,f.config),/layout regression/);
   input.validation.audit={...input.validation.audit,scope:'edition_layout_regression',existingFindings:12};
-  assert.throws(()=>f.publisher.prepare(agent,input,f.config),/PDF export evidence/);
+  assert.throws(()=>f.publisher.prepare(agent,input,f.config),/evidence for every language PDF/);
   Object.assign(input.validation,{requirePdf:true,pdfExports:{en:{sourceSha256:'a'.repeat(64),sha256:'b'.repeat(64)}}});
   assert.equal(f.publisher.prepare(agent,input,f.config).executionId,task.executionId);
 });
@@ -534,6 +534,35 @@ test('a schema 2 edition binds its versioned download and cover to its reader an
   assert.throws(()=>checkPublicationPackage(wrongCover,target,bytes,previous,before),/match the approved cover/);
   bytes.set(folder+'/'+pdf,Buffer.from('%PDF-1.7\nOld content'));
   assert.throws(()=>checkPublicationPackage(manifest,target,bytes,previous,before),/new PDF exported from its current HTML/);
+
+  const oldPdf = 'ro/book.pdf', oldCover = 'ro/cover.png';
+  Object.assign(before.metadata.editions.ro,{pdf:oldPdf});
+  before.metadata.coverUrl = {ro:oldCover};
+  before.resources[oldPdf] = folder+'/'+oldPdf;
+  before.resources[oldCover] = folder+'/'+oldCover;
+  Object.assign(document.resources,before.resources);
+  bytes.set(folder+'/'+reader,bytes.get(folder+'/ro/full.html'));
+  bytes.set(folder+'/'+oldPdf,bytes.get(folder+'/'+pdf));
+  bytes.set(folder+'/'+oldCover,bytes.get(folder+'/'+cover));
+  const reusedMetadata = Buffer.from(JSON.stringify(document));
+  bytes.set(book.path,reusedMetadata);
+  bytes.set('collection.json',Buffer.from(JSON.stringify({...previous,books:[{...book,sha256:sha256(reusedMetadata)}]})));
+  const unchanged = new Map(Object.values(before.resources).map(name=>[name,gitObjectId('blob',bytes.get(name))]));
+  const reuse = {...manifest,coverSourceHash:undefined,validation:{requirePdf:true,pdfExports:{ro:{
+    reused:true,sourceSha256:sha256(bytes.get(folder+'/'+reader)),sha256:sha256(bytes.get(folder+'/'+pdf)),
+  }}}};
+  assert.throws(()=>checkPublicationPackage(reuse,target,bytes,previous,before,unchanged),/PDF reuse requires the original PDF, reader and cover/);
+  document.metadata.editions.ro.pdf = oldPdf;
+  document.history.editions.at(-1).pdf.ro = oldPdf;
+  delete document.resources[pdf];
+  bytes.delete(folder+'/'+pdf);
+  const linkedMetadata = Buffer.from(JSON.stringify(document));
+  bytes.set(book.path,linkedMetadata);
+  bytes.set('collection.json',Buffer.from(JSON.stringify({...previous,books:[{...book,sha256:sha256(linkedMetadata)}]})));
+  assert.doesNotThrow(()=>checkPublicationPackage(reuse,target,bytes,previous,before,unchanged));
+  assert.throws(()=>checkPublicationPackage(reuse,target,bytes,previous,before),/PDF reuse requires the original PDF, reader and cover/);
+  unchanged.set(folder+'/'+oldCover,'0'.repeat(40));
+  assert.throws(()=>checkPublicationPackage(reuse,target,bytes,previous,before,unchanged),/PDF reuse requires the original PDF, reader and cover/);
 });
 
 for (const discardHistory of [true,false]) test(`real Git edition publication ${discardHistory?'rejects lost history before push':'preserves previous editions and resources'}`,async t=>{
@@ -568,6 +597,49 @@ for (const discardHistory of [true,false]) test(`real Git edition publication ${
   }
 });
 
+
+test('real Git publication keeps the original download path when an edition PDF is reused',async t=>{
+  const f = await fixture(t);
+  const collection = JSON.parse(f.files.get('collection.json'));
+  const book = collection.books[0], {directory} = book;
+  const cover = 'en/cover.svg', pdf = 'en/book.pdf', reader = 'en/full.html';
+  book.coverUrl = book.thumbnailUrl = {en:directory+'/'+cover};
+  f.files.set(directory+'/'+cover,Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'));
+  f.files.set('collection.json',Buffer.from(JSON.stringify(collection)));
+  const inventory = files => [...files].map(([path,bytes])=>({path,size:bytes.length,sha256:sha256(bytes)}));
+  f.input.files = inventory(f.files);
+  f.upload();
+  await f.publisher.publish(agent,{executionId:f.task.executionId},f.config);
+  const baseline = await f.git(f.remote,'rev-parse','main');
+
+  f.store.submit(sealRecord({id:crypto.randomUUID(),owner:'user:owner',contact:{email:'owner@example.test'},
+    createdAt:new Date().toISOString(),files:[],metadata:{kind:'edit',bookId:book.id,language:'en',values:{instructions:'Update edition metadata'}}}));
+  f.store.submitEdition({id:'user:owner'},book.id,crypto.randomUUID());
+  const task = f.service.claim(agent,{runId:'reuse-pdf-edition',taskType:'edit'}).task;
+  const files = new Map(f.files);
+  const currentEdition = 'edition-2';
+  book.currentEdition = currentEdition;
+  files.set('collection.json',Buffer.from(JSON.stringify(collection)));
+  files.set(directory+'/manifest.json',Buffer.from(JSON.stringify({id:book.id,currentEdition,
+    editions:{en:{fullContent:reader,pdf}},coverUrl:{en:cover},thumbnailUrl:{en:cover}})));
+  const history = JSON.parse(files.get(directory+'/editions.json'));
+  history.currentEdition = currentEdition;
+  history.editions.push({id:currentEdition,readers:{en:{fullContent:reader}},pdf:{en:pdf},covers:{en:cover}});
+  files.set(directory+'/editions.json',Buffer.from(JSON.stringify(history)));
+  const input = {...f.input,executionId:task.executionId,baseCommit:baseline,files:inventory(files),
+    validation:{...f.input.validation,executionId:task.executionId,runId:task.runId,requirePdf:true,
+      audit:{...f.input.validation.audit,scope:'edition_layout_regression'},pdfExports:{en:{
+        reused:true,sourceSha256:sha256(files.get(directory+'/'+reader)),sha256:sha256(files.get(directory+'/'+pdf)),
+      }}}};
+  f.publisher.prepare(agent,input,f.config);
+  for (const [file,bytes] of files) f.publisher.upload(agent,{executionId:task.executionId,file,offset:0,data:bytes.toString('base64')});
+  const result = await f.publisher.publish(agent,{executionId:task.executionId},f.config);
+  assert.equal(result.state,'completed');
+  const stored = JSON.parse(await f.git(f.remote,'show','main:'+directory+'/editions.json'));
+  assert.equal(stored.editions.at(-1).pdf.en,pdf);
+  const changed = await f.git(f.remote,'diff','--name-only',baseline,'main');
+  assert.ok(!changed.split('\n').some(name=>name.endsWith('.pdf')),changed);
+});
 
 test('processing gates publication and finish, and registered packages permanently gate new jobs',async t=>{
   const f=await fixture(t), jobs=new ProcessingStore(f.service);

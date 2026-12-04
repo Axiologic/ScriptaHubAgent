@@ -15,6 +15,21 @@ test('approved replacements preserve every character outside uniquely anchored p
   assert.equal(expectedEditionText('A\n\tB'), 'A B');
   assert.notEqual(expectedEditionText('Exact — wording'),expectedEditionText('Exact - wording'));
 });
+test('the audit accepts a combined set of more than 50 approved changes',()=>{
+  const changes = Array.from({length:80}, (_,index) => ({
+    before:`Original item [${index}].`, after:`Revised item [${index}].`,
+  }));
+  assert.equal(expectedEditionText(changes.map(item=>item.before).join(' '),changes),changes.map(item=>item.after).join(' '));
+});
+test('general changes protect only the approved occurrence after whitespace and Unicode normalization', () => {
+  const raw = '  First\nCafe\u0301. Second Café. ';
+  const start = raw.indexOf('Cafe');
+  const ranges = [{start, end: start + 'Cafe\u0301'.length}];
+  assert.throws(() => expectedEditionText(raw,[{before:'Café', after:'tea', prefix:'First'}],ranges),
+    /General edit overlaps an approved annotation/);
+  assert.equal(expectedEditionText(raw,[{before:'Café', after:'tea', prefix:'Second'}],ranges),
+    'First Café. Second tea.');
+});
 test('existing defects are warnings, while worsening and additional occurrences block',()=>{
   const finding={category:'clipped_content',subjects:['passage'],extent:.1};
   assert.equal(newLayoutFindings([finding],[finding]).regressions.length,0);

@@ -147,6 +147,7 @@
   width: min(42rem, calc(100% - 24px));
   max-height: calc(100dvh - 24px); overscroll-behavior: contain;
 }
+.dashboard-book-dialog[data-kind="requests"] { width: min(64rem, calc(100% - 24px)); }
 .dashboard-book-dialog-header {
   position: sticky; top: 0; z-index: 1;
   display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;

@@ -9,9 +9,12 @@ async function fixture(t){
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'book-input-scope-'));
  const write=async(name,bytes)=>{await fs.mkdir(path.dirname(path.join(dir,name)),{recursive:true});await fs.writeFile(path.join(dir,name),bytes);};
  await write('package/books/current/book.json',JSON.stringify({id:'book-one'}));
- await write('package/books/current/ro/full.html','<link rel="stylesheet" href="../../../assets/shared/book.css"><p>Current book</p>');
+ await write('package/books/current/ro/full.html',`<link rel="stylesheet" href="../../../assets/shared/book.css"><p>Current book</p>
+   <img alt='Example: src="graphic-50%.png" srcset="../../other/ghost.png 2x"' src="cover.png">
+   <svg><title id="diagram-title" /><path fill="url(../../../assets/shared/palette.svg#ink)"></path></svg>`);
  await write('package/assets/shared/book.css','@font-face{font-family:Book;src:url(book.woff2)}');
  await write('package/assets/shared/book.woff2','font bytes');
+ await write('package/assets/shared/palette.svg','<svg></svg>');
  await write('package/assets/shared/unrelated.png','not referenced');
  await write('package/books/other/book.json',JSON.stringify({id:'book-other'}));
  await write('package/books/other/en/full.html','UNRELATED BOOK CONTENT');
@@ -25,6 +28,7 @@ test('a package skill receives only the claimed book and transitive referenced s
  assert.equal(scope.allows('package/books/current/ro/full.html'),true);
  assert.equal(scope.allows('package/assets/shared/book.css'),true);
  assert.equal(scope.allows('package/assets/shared/book.woff2'),true);
+ assert.equal(scope.allows('package/assets/shared/palette.svg'),true);
  for(const name of ['package/collection.json','package/books/other/en/full.html','package/assets/shared/unrelated.png'])assert.equal(scope.allows(name),false,name);
  assert.equal(scope.traverse('package/books/other'),false);
  assert.equal(scope.traverse('package/books'),true);

@@ -23,3 +23,6 @@ export function approvedAnnotations(payload) {
   const items = annotations(payload.metadata);
   return items?.filter(item => payload.annotationDecisions?.[item.id] === 'accept') || [];
 }
+export function editionAnnotations(payload) {
+  return payload.editionSelection?.annotations ?? approvedAnnotations(payload);
+}

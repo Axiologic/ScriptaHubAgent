@@ -280,6 +280,10 @@ function validateRemoteCommand(input) {
   if(!id(executionId)||!/^tasks\/[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(taskDirectory||'')||!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(skill||'')||!Array.isArray(args)||args.length>256||args.some(a=>typeof a!=='string'||a.includes('\0'))||Buffer.byteLength(JSON.stringify(args))>60000||typeof stdin!=='string'||Buffer.byteLength(stdin)>65536) throw new Error('Invalid remote skill command');
 }
 
+export function nativeCommandHash(root, {executionId,taskDirectory,skill,args=[],input=''}) {
+  return digest(JSON.stringify({executionId,taskDirectory,virtualCwd:root,skill,args,input}));
+}
+
 async function runLockedCommand(input,call,{root,base,sourceRoot,stdout,stderr,pollMs,hook}) {
   const {executionId,taskDirectory,skill,args=[],input:stdin=''}=input;
   let taskRoot,control,jobDir;
@@ -288,7 +292,8 @@ async function runLockedCommand(input,call,{root,base,sourceRoot,stdout,stderr,p
   control=await openDir(taskRoot,'run-state/remote-processing',{create:true});
   const journalPath=at(control,'pending.json');let journal;
   try {journal=await readJson(control,'pending.json');}catch(e){if(e.code!=='ENOENT')throw e;}
-  const command={executionId,taskDirectory,virtualCwd:root,skill,args,input:stdin};const commandHash=digest(JSON.stringify(command));
+  const command={executionId,taskDirectory,virtualCwd:root,skill,args,input:stdin};
+  const commandHash=nativeCommandHash(root,input);
   if(journal&&journal.commandHash!==commandHash)throw new Error('Reconcile the pending remote job before another command');
   if(journal?.phase==='release_pending')return await releaseJournal(call,executionId,journal,journalPath);
   const claimed=JSON.parse(await withParent(taskRoot,'run-state/claimed.json',async p=>{const h=await fs.open(p,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);try{const st=await h.stat();if(!st.isFile()||st.nlink!==1||st.size>1024*1024)throw new Error('Invalid claimed task');return await h.readFile('utf8');}finally{await h.close();}}));

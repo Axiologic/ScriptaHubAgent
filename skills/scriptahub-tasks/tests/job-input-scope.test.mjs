@@ -58,9 +58,12 @@ test('preparation scopes include only explicit job/output, and validation needs 
 });
 test('PDF export includes the selected cover and responsive images while excluding other assets',async t=>{
   const f=await fixture(t);
-  await f.write('sources/book.html','<main><picture><source srcset="wide.webp 2x, detail.svg 3x"><img srcset="data:image/png;base64,AAAA 1x, even.png 2x" src="figure.svg"></picture></main>');
+  await f.write('sources/book.html',`<main><picture><source srcset="wide.webp 2x, detail.svg 3x">
+    <img alt='Temperatures > 20°C. Example: src="graphic-50%.png" srcset="ghost.webp 2x" style="background:url(ghost.png)"'
+      title='Example: src="fake.png"' srcset="data:image/png;base64,AAAA 1x, even.png 2x" src="figure.svg"
+      style="background:url(actual.png)"></picture></main>`);
   const scope=await f.scope({skill:'book-pdf',args:['export','tasks/a/sources/book.html','--output','tasks/a/ro/book.pdf','--language','ro','--cover','tasks/a/approved-cover.png']});
-  assert.deepEqual(scope.files,['approved-cover.png','ro/book.pdf','sources/book.html','sources/detail.svg','sources/even.png','sources/figure.svg','sources/wide.webp']);
+  assert.deepEqual(scope.files,['approved-cover.png','ro/book.pdf','sources/actual.png','sources/book.html','sources/detail.svg','sources/even.png','sources/figure.svg','sources/wide.webp']);
 });
 for(const skill of ['comprehensive-summary','marketing-summary','short-description','relevant-keywords','translate-html']) {
   test(`${skill} batch contracts and admission keep the same isolated job boundary`,async t=>{

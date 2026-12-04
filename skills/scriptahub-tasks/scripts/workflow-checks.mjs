@@ -1,5 +1,5 @@
 import {contentPath, validateContentBook} from './content-book-schema.mjs';
-import {publicationFiles} from './publication-files.mjs';
+import {editionPdfInputs, publicationFiles} from './publication-files.mjs';
 import { validateCatalogueKeywords } from './catalogue-keywords.mjs';
 import {withExecutionLock} from './anchored-files.mjs';
 import {guardRemoteBackups} from './remote-skill.mjs';
@@ -19,7 +19,7 @@ const readGit = async (cwd, args) => (await execute('git',
   {cwd,timeout:30000,maxBuffer:8*1024*1024,env:{PATH:process.env.PATH,HOME:os.homedir(),
     GIT_TERMINAL_PROMPT:'0',GIT_ALLOW_PROTOCOL:'https',GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'/dev/null'}})).stdout.trim();
 
-function catalogueLocation(value) {
+export function catalogueLocation(value) {
   const url = new URL(value);
   if (url.protocol !== 'https:' || url.username || url.password || url.port || url.search || url.hash) {
     throw Error('Invalid catalogue destination');
@@ -227,7 +227,7 @@ export async function readManuscriptEditorial(context, directory, language, read
 }
 
 export async function writeHandoff(input, {fetchCatalogue = fetch} = {}) {
-  const steps = ['claim-edit','apply-edit','prepare-edit-package','validate-edit','submit-edit','resume-book','prepare-manuscript','comprehensive-summary','relevant-keywords','shared-editorial-analysis','marketing-summary','short-description','process-content','translate-resources','review-correct','export-book-pdf','validate-final','publish-result','book-result'];
+  const steps = ['claim-edit','apply-edit','prepare-edit-package','export-edition-pdf','validate-edit','submit-edit','resume-book','prepare-manuscript','comprehensive-summary','relevant-keywords','shared-editorial-analysis','marketing-summary','short-description','process-content','translate-resources','review-correct','export-book-pdf','validate-final','publish-result','book-result'];
   if (!steps.includes(input.step) || !input.context || typeof input.context !== 'object' || Array.isArray(input.context)) throw new Error('Provide the step and a context object');
   for (const key of ['executionId','runId','taskId','bookId']) if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(input.context[key] || '')) throw new Error('Invalid handoff identity: '+key);
   const handoffPath = itemArtifact(input.directory,'handoff.json');
@@ -371,7 +371,7 @@ export async function verifyPackage(input,{hook=async()=>{}}={}) {
   }
   const checksAudit = input.audit || input.audits || input.finalize;
   let task;
-  if (checksAudit || input.checkReadingRoutes) {
+  if (checksAudit || input.checkReadingRoutes || input.requirePdf === true) {
     task = (await jsonArtifact(itemArtifact(input.directory, 'claimed.json'))).task;
     if (task?.executionId !== input.executionId || task?.bookId !== input.bookId) throw Error('Package verification belongs to another task');
   }
@@ -379,9 +379,9 @@ export async function verifyPackage(input,{hook=async()=>{}}={}) {
   const requirePdf = editing || input.requirePdf === true;
   const editionPdfs = new Map();
   const artwork = task && artworkRequirement(task);
-  const readers = input.finalize || input.checkReadingRoutes
+  const readers = input.finalize || input.checkReadingRoutes || requirePdf
     ? await editionReaders(root, collectionPath, collection, input.bookId, names,
-      true, !editing, artwork, requirePdf, editionPdfs)
+      true, !editing && (input.finalize || input.checkReadingRoutes), artwork, requirePdf, editionPdfs, editing)
     : null;
   if (input.finalize) {
     const prepared = await preparedPackage(input.directory,input.executionId,input.bookId);
@@ -421,21 +421,35 @@ export async function verifyPackage(input,{hook=async()=>{}}={}) {
     if (plan && editing && (task.requests ?? []).some(request => request.language && !expected.includes(request.language))) {
       throw Error('Edition plan omits a language from the approved requests');
     }
+    if (plan && editing) {
+      for (const edition of plan) {
+        const changes = await jsonArtifact(edition.changesPath);
+        checkApprovedReplacements(task.requests ?? [],edition.language,changes);
+      }
+    }
     if (expected?.length && (entries.length !== expected.length || new Set(entries.map(item => item.language)).size !== entries.length
       || entries.some(item => !expected.includes(item.language)))) throw Error('Independent audits must cover every required edition');
     const pdfExports = {};
     if (editing && input.finalize) {
       for (const edition of plan) {
         const {language, pdfExport} = edition;
-        if (!pdfExport) throw Error('Missing PDF export evidence for ' + language);
+        if (!pdfExport) throw Error('Missing PDF evidence for ' + language);
         const receipt = await jsonArtifact(pdfExport);
         const source = readers.get(language), pdf = editionPdfs.get(language);
         const sourceSha256 = hash(await fs.readFile(path.join(root, source)));
-        if (receipt.status !== 'exported' || receipt.sourceSha256 !== sourceSha256 || receipt.sha256 !== pdf.sha256
-          || receipt.size !== pdf.size || (artwork.exportCover && (!pdf.coverSha256 || receipt.coverSha256 !== pdf.coverSha256))) {
-          throw Error('PDF export evidence does not match the final HTML, PDF or approved cover for ' + language);
+        const inputs = await editionPdfInputs(source,pdf.coverPath,
+          name => names.has(name) ? fs.readFile(path.join(root,name)) : null);
+        const reused = receipt.status === 'reused';
+        if ((!reused && receipt.status !== 'exported') || receipt.sourceSha256 !== sourceSha256 || receipt.sha256 !== pdf.sha256
+          || receipt.size !== pdf.size || receipt.inputsSha256 !== inputs.sha256
+          || ((artwork.exportCover || reused) && (!pdf.coverSha256 || receipt.coverSha256 !== pdf.coverSha256))
+          || (reused && (task.editionCover || edition.baselineSha256 !== sourceSha256
+            || !inputs.reader.complete || !inputs.cover.complete
+            || await insideRun(receipt.path) !== path.join(root,pdf.path)))) {
+          throw Error('PDF evidence does not match the final HTML, PDF, rendering assets or approved cover for ' + language);
         }
-        pdfExports[language] = {sourceSha256, sha256:pdf.sha256, ...(artwork.exportCover && {coverSha256:pdf.coverSha256})};
+        pdfExports[language] = {sourceSha256, sha256:pdf.sha256,
+          ...((artwork.exportCover || reused) && {coverSha256:pdf.coverSha256}), ...(reused && {reused:true})};
       }
     }
     const candidates = new Set(), reports = [];
@@ -560,7 +574,33 @@ async function auditedFile(root, names, entry) {
   return name;
 }
 
-export async function editionReaders(root, collectionPath, collection, bookId, names, requireAll, checkReadingRoutes = false, artwork, requirePdf = false, editionPdfs = new Map()) {
+export function checkApprovedReplacements(requests, language, changes) {
+  if (!Array.isArray(changes)) throw Error('Invalid edition change plan for ' + language);
+  const approvals = new Map(requests.map(request => [request.id, request]));
+  for (const change of changes) {
+    const request = approvals.get(change.requestId);
+    if (!request || !change.annotationId || request.language !== language) {
+      throw Error('Edition text change has no approved request for ' + language);
+    }
+    if (!request.annotations?.some(item => item.id === change.annotationId && item.language === language)
+        && !(request.revisionInstructions ?? ['feedback','instructions','prompt','description'].map(key=>request.values?.[key]).find(value=>value?.trim()))) {
+      throw Error('Unexpected text edit outside the approved passages for ' + language);
+    }
+  }
+  for (const request of requests) {
+    for (const item of request.annotations ?? []) {
+      if (item.language !== language) continue;
+      const entries = changes.filter(change => change.requestId === request.id && change.annotationId === item.id);
+      if (entries.length !== 1 || entries[0].before !== item.quote || entries[0].after !== (item.replacement ?? item.feedback)
+          || entries[0].start !== item.start || entries[0].end !== item.end
+          || (entries[0].prefix ?? '') !== (item.prefix ?? '') || (entries[0].suffix ?? '') !== (item.suffix ?? '')) {
+        throw Error('Edition change plan differs from approved annotation ' + request.id + '/' + item.id);
+      }
+    }
+  }
+}
+
+export async function editionReaders(root, collectionPath, collection, bookId, names, requireAll, checkReadingRoutes = false, artwork, requirePdf = false, editionPdfs = new Map(), editing = false) {
   const book = collection.books.find(entry => entry.id === bookId);
   const prefix = path.posix.dirname(collectionPath);
   const resource = value => typeof value === 'string' ? path.posix.join(prefix, value) : null;
@@ -583,13 +623,14 @@ export async function editionReaders(root, collectionPath, collection, bookId, n
     if (requirePdf) {
       const filename = resources ? resources[edition.pdf] : edition.pdf;
       const pdf = resolve(edition.pdf);
-      if (!filename?.endsWith('/' + language + '/book.pdf') || !names.has(pdf)) throw Error('Missing download PDF for ' + language);
+      if (!(editing ? /\.pdf$/i.test(filename || '') : filename?.endsWith('/' + language + '/book.pdf'))
+          || !names.has(pdf)) throw Error('Missing download PDF for ' + language);
       const bytes = await fs.readFile(path.join(root,pdf));
       const sha256 = hash(bytes);
       if (bytes.subarray(0,5).toString() !== '%PDF-' || (resources && checksums?.[filename] !== sha256)) {
         throw Error('Invalid download PDF for ' + language);
       }
-      editionPdfs.set(language, {sha256, size:bytes.length});
+      editionPdfs.set(language, {path:pdf,sha256,size:bytes.length});
     }
     if (checkReadingRoutes) {
       const short = resolve(edition?.shortContent);
@@ -619,7 +660,7 @@ export async function editionReaders(root, collectionPath, collection, bookId, n
         }
         const image = await fs.readFile(path.join(root, file));
         const digest = hash(image);
-        if (role === 'cover' && requirePdf) editionPdfs.get(language).coverSha256 = digest;
+        if (role === 'cover' && requirePdf) Object.assign(editionPdfs.get(language), {coverPath:file, coverSha256:digest});
         if (!image.length || (resources && checksums?.[filename] !== digest)
             || (artwork.sourceHash && artwork.sourceHash !== digest)) {
           throw Error('Invalid ' + role + ' bytes or checksum for ' + language);

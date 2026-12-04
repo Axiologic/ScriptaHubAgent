@@ -1,15 +1,15 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { atomicJson, insideRun, preparedPackage, readManuscriptEditorial, verifySourceAudit, writeHandoff } from './workflow-checks.mjs';
+import { atomicJson, checkApprovedReplacements, insideRun, preparedPackage, readManuscriptEditorial, verifySourceAudit, writeHandoff } from './workflow-checks.mjs';
 import { sharedEditorial } from './shared-editorial.mjs';
 import { artworkRequirement } from './publication-artwork.mjs';
 
 const roles = ['comprehensive-summary', 'relevant-keywords', 'marketing-summary', 'short-description'];
 const steps = new Set(['resume-book','moderate-submission','prepare-manuscript', ...roles, 'shared-editorial-analysis',
-  'process-content','translate-resources','review-correct','export-book-pdf','validate-final','validate-edit','publish-result','book-result']);
+  'process-content','translate-resources','review-correct','export-book-pdf','validate-final','apply-edit','export-edition-pdf','validate-edit','publish-result','book-result']);
 const terminal = ['completed', 'failed', 'cancelled'];
-const artifactPhases = new Set(['prepare-manuscript', ...roles, 'translate-resources', 'review-correct', 'export-book-pdf']);
+const artifactPhases = new Set(['prepare-manuscript', ...roles, 'translate-resources', 'review-correct', 'export-book-pdf','apply-edit','export-edition-pdf']);
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 function requireEvidence(condition, message) {
   if (!condition) throw new Error(message);
@@ -115,6 +115,45 @@ export async function completeCreateBookPhase({directory, step, completionId}, c
   }
 
   async function checkArtifacts() {
+    if (step === 'apply-edit' || step === 'export-edition-pdf') {
+      requireEvidence(task.type === 'scriptahub.edit' && ctx.destination, 'Missing the pinned edition destination');
+      const {editions} = await json(directory + '/run-state/edit.json', 'edition plan');
+      requireEvidence(Array.isArray(editions) && editions.length, 'Missing the edition plan');
+      const languages = new Set(editions.map(edition => edition.language));
+      requireEvidence(Array.isArray(editions) && editions.length && languages.size === editions.length
+        && task.requests.every(request => !request.language || languages.has(request.language)), 'Edition plan must cover each approved request language');
+      for (const edition of editions) {
+        const {language,baselineHtml,baselineSha256,candidateHtml,candidateSha256,changesPath,changesSha256} = edition;
+        requireEvidence([baselineSha256,candidateSha256,changesSha256].every(digest => /^[a-f0-9]{64}$/.test(digest || '')), 'Missing edition asset hashes for ' + language);
+        await artifact(baselineHtml, language + ' baseline HTML', baselineSha256);
+        await artifact(candidateHtml, language + ' candidate HTML', candidateSha256);
+        const changes = await json(changesPath, language + ' change plan', changesSha256);
+        checkApprovedReplacements(task.requests,language,changes);
+        if (step === 'apply-edit' && candidateSha256 !== baselineSha256) await requireArtifactReview(candidateHtml,candidateSha256);
+        if (step === 'export-edition-pdf') {
+          const receipt = await json(edition.pdfExport, language + ' PDF receipt');
+          const reused = receipt.status === 'reused';
+          const pdfPath = reused ? receipt.path : edition.pdfPath;
+          requireEvidence(pdfPath?.startsWith(directory+'/package/'), 'PDF must be staged inside the package for ' + language);
+          const pdf = await artifact(pdfPath, language + ' PDF', receipt.sha256);
+          const validSource = reused
+            ? !task.editionCover && baselineSha256 === candidateSha256 && /^[a-f0-9]{64}$/.test(receipt.coverSha256 || '')
+            : receipt.status === 'exported' && Number.isSafeInteger(receipt.pageCount) && receipt.pageCount > 0;
+          requireEvidence(validSource && receipt.sourceSha256 === candidateSha256 && receipt.size === pdf.length
+            && /^[a-f0-9]{64}$/.test(receipt.sha256 || '')
+            && pdf.subarray(0,5).toString() === '%PDF-', 'PDF receipt differs from the edited edition for ' + language);
+          if (reused) await artifact(edition.coverPath, language + ' unchanged cover', receipt.coverSha256);
+          else await requireArtifactReview(edition.pdfPath,receipt.sha256);
+        }
+      }
+      if (step === 'export-edition-pdf') {
+        const prepared = await preparedPackage(directory,executionId,task.bookId);
+        requireEvidence(prepared.pdfRequired === true, 'Verify the draft package with PDF required');
+        await artifact(prepared.inventory.path,'draft inventory',prepared.inventory.sha256);
+        await artifact(directory+'/run-state/package-check.json','draft package verification');
+      }
+      return;
+    }
     if (step === 'validate-edit') {
       await checkFinalApproval();
       return;

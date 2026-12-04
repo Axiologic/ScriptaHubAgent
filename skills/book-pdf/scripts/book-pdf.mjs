@@ -63,6 +63,7 @@ async function verifyPdfPages(file, browser) {
       throw Error('The exported PDF has text outside the page on page ' + page);
     }
   }
+  return pages.length;
 }
 
 // Keep the original hyphen glyph and prevent short compounds from breaking at it.
@@ -167,11 +168,11 @@ async function exportPdf(input, output, language, coverFile) {
     } finally { await file.close(); }
     await browser.send('IO.close', {handle:stream});
     await verifyPdfText(temporary,expected,footerText);
-    await verifyPdfPages(temporary,browser);
+    const pageCount = await verifyPdfPages(temporary,browser);
     if (digest(await fs.readFile(source)) !== sourceHash) throw Error('HTML changed during PDF export');
     if (cover && digest(await fs.readFile(cover)) !== coverSha256) throw Error('Cover changed during PDF export');
     await fs.rename(temporary,target);
-    return {status:'exported',sourceSha256:sourceHash,sha256:hash.digest('hex'),size:total,...(cover && {coverSha256})};
+    return {status:'exported',sourceSha256:sourceHash,sha256:hash.digest('hex'),size:total,pageCount,...(cover && {coverSha256})};
   } finally {
     await browser.close();
     await fs.rm(temporary,{force:true});
@@ -180,7 +181,7 @@ async function exportPdf(input, output, language, coverFile) {
 
 try {
   const {positionals:[command,input,...extra],values} = parseArgs({allowPositionals:true,options:{
-    output:{type:'string'},language:{type:'string'},cover:{type:'string'}
+    output:{type:'string'},language:{type:'string'},cover:{type:'string'},receipt:{type:'string'}
   }});
   if (command === 'moderation-render' && input && !extra.length && values.output) {
     try {
@@ -193,7 +194,21 @@ try {
     if (command !== 'export' || !input || extra.length || !values.output || !values.language) {
       throw Error('Usage: book-pdf export INPUT.html --output FILE.pdf --language TAG [--cover IMAGE]');
     }
-    console.log(JSON.stringify(await exportPdf(input,values.output,values.language,values.cover)));
+    let receiptFile;
+    if (values.receipt) {
+      const root = await fs.realpath(process.cwd());
+      receiptFile = path.resolve(root,values.receipt);
+      if (!receiptFile.startsWith(root + path.sep) || path.extname(receiptFile) !== '.json') throw Error('Use a JSON receipt path inside the run');
+      await makeOutputDirectory(root,receiptFile);
+    }
+    const result = await exportPdf(input,values.output,values.language,values.cover);
+    if (receiptFile) {
+      const temporary = receiptFile + '.' + randomUUID() + '.tmp';
+      await fs.writeFile(temporary,JSON.stringify(result) + '\n',{flag:'wx'});
+      try { await fs.rename(temporary,receiptFile); }
+      finally { await fs.rm(temporary,{force:true}); }
+    }
+    console.log(JSON.stringify(result));
   }
 } catch (error) {
   console.error('book-pdf: ' + error.message);

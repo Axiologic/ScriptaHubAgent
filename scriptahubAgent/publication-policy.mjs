@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { packagePath, publicationError as fail, sha256 } from './publication-transfer.mjs';
 import { validateContentBook } from './content-v2.mjs';
 import { validateCatalogueKeywords } from './catalogue-keywords.mjs';
+import { gitObjectId } from './publication-git.mjs';
 
 // The catalogue URL, not an executor-supplied remote, selects the Git destination.
 export function publicationTarget(catalogue, branch) {
@@ -48,7 +49,18 @@ function preserveEditionFormats(previous, candidate) {
     }
   }
 }
-export function checkPublicationPackage(manifest, target, bytes, oldCollection, previousDocument) {
+export function previousEditionPaths(collection, book, document, target, language) {
+  const legacy = collection.schemaVersion === 1;
+  const metadata = legacy ? book : document.metadata;
+  const resolve = value => {
+    const file = legacy ? value : document.resources?.[value];
+    return file ? target.root + packagePath(file) : undefined;
+  };
+  const edition = metadata.editions?.[language];
+  return {html:resolve(edition?.fullContent), pdf:resolve(edition?.pdf), cover:resolve(metadata.coverUrl?.[language])};
+}
+
+export function checkPublicationPackage(manifest, target, bytes, oldCollection, previousDocument, previousBlobs = new Map()) {
   const parse = name => {
     const value = bytes.get(name);
     if (!value) fail(`Missing package file: ${name}`);
@@ -106,14 +118,14 @@ export function checkPublicationPackage(manifest, target, bytes, oldCollection, 
     if (!current || previousDocument.history.editions.some(entry => entry.id === current.id)) fail('Publish a distinct new edition');
     const languages = Object.keys(metadata.editions || {});
     const exports = manifest.validation?.pdfExports || {};
-    if (!languages.length || Object.keys(exports).length !== languages.length) fail('Edited editions require PDF export evidence for every language');
+    if (!languages.length || Object.keys(exports).length !== languages.length) fail('Edited editions require evidence for every language PDF');
     for (const language of languages) {
       const {pdf, fullContent} = metadata.editions[language];
       const pdfPath = resolve(pdf), htmlPath = resolve(fullContent);
       const pdfBytes = pdfPath && bytes.get(pdfPath), htmlBytes = htmlPath && bytes.get(htmlPath);
       const evidence = exports[language];
       if (!pdfBytes || pdfBytes.subarray(0,5).toString() !== '%PDF-' || !htmlBytes?.length
-        || !pdfPath.endsWith('/' + current.id + '/' + language + '/book.pdf')
+        || (evidence?.reused !== true && !pdfPath.endsWith('/' + current.id + '/' + language + '/book.pdf'))
         || evidence?.sha256 !== sha256(pdfBytes) || evidence?.sourceSha256 !== sha256(htmlBytes)
         || resolveHistory(current.pdf?.[language]) !== pdfPath
         || resolveHistory(current.readers?.[language]?.fullContent) !== htmlPath) {
@@ -121,6 +133,13 @@ export function checkPublicationPackage(manifest, target, bytes, oldCollection, 
       }
       const cover = metadata.coverUrl?.[language];
       const coverPath = cover && resolve(cover);
+      if (evidence.reused === true) {
+        const previous = previousEditionPaths(oldCollection,previousBook,previousDocument,target,language);
+        const sameBlob = (original, candidate) => original && candidate
+          && previousBlobs.get(original) === gitObjectId('blob',candidate);
+        if (manifest.editionCoverMode || pdfPath !== previous.pdf || !sameBlob(previous.html,htmlBytes) || !sameBlob(previous.pdf,pdfBytes)
+          || !sameBlob(previous.cover,bytes.get(coverPath))) fail('PDF reuse requires the original PDF, reader and cover for ' + language);
+      }
       if ((cover && resolveHistory(current.covers?.[language]) !== coverPath)
         || (manifest.coverSourceHash && evidence.coverSha256 !== manifest.coverSourceHash)
         || (manifest.editionCoverMode === 'generate' && (!coverPath?.includes('/' + current.id + '/')

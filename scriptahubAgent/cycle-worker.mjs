@@ -73,8 +73,13 @@ export async function advanceCycles(store, { apply = points, send = sendEmail, r
         }
         if (row.reward) await apply(row,'reward',row.reward);
         store.transaction(() => {
-          db.prepare(`UPDATE approval_cycles SET phase='completed',updated_at=? WHERE id IN
-            (SELECT change_id FROM edition_reward_members WHERE reward_id=?)`).run(timestamp(),row.id);
+          db.prepare(`UPDATE approval_cycles SET phase='completed',updated_at=? WHERE phase='published' AND id IN
+            (SELECT member.change_id FROM edition_reward_members member
+              JOIN approval_cycles reward ON reward.id=member.reward_id
+              WHERE member.reward_id=? AND NOT EXISTS (
+                SELECT 1 FROM edition_reward_members newer
+                  JOIN approval_cycles next_reward ON next_reward.id=newer.reward_id
+                  WHERE newer.change_id=member.change_id AND next_reward.rowid>reward.rowid))`).run(timestamp(),row.id);
           const edition = db.prepare('SELECT 1 FROM edition_reward_members WHERE reward_id=? LIMIT 1').get(row.id);
           cycles.notify(row,'Points awarded',edition
             ? `Your corrections in the published edition earned ${row.reward} points. This is one reward for all your corrections included in that edition.`
