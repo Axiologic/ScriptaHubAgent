@@ -7,7 +7,7 @@ import { artworkRequirement } from './publication-artwork.mjs';
 
 const roles = ['comprehensive-summary', 'relevant-keywords', 'marketing-summary', 'short-description'];
 const steps = new Set(['resume-book','moderate-submission','prepare-manuscript', ...roles, 'shared-editorial-analysis',
-  'process-content','translate-resources','review-correct','export-book-pdf','validate-final','apply-edit','export-edition-pdf','validate-edit','publish-result','book-result']);
+  'process-content','translate-resources','review-correct','export-book-pdf','validate-final','claim-edit','apply-edit','prepare-edit-package','export-edition-pdf','validate-edit','submit-edit','publish-result','book-result']);
 const terminal = ['completed', 'failed', 'cancelled'];
 const artifactPhases = new Set(['prepare-manuscript', ...roles, 'translate-resources', 'review-correct', 'export-book-pdf','apply-edit','export-edition-pdf']);
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -15,10 +15,9 @@ function requireEvidence(condition, message) {
   if (!condition) throw new Error(message);
 }
 
-export async function completeCreateBookPhase({directory, step, completionId}, call) {
-  requireEvidence(steps.has(step), 'Unknown Create book phase');
-  requireEvidence(/^tasks\/[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(directory || '')
-    && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(completionId || ''), 'Invalid task directory or phase attempt');
+export async function completeCreateBookPhase({directory, step}, call) {
+  requireEvidence(steps.has(step), 'Unknown book phase');
+  requireEvidence(/^tasks\/[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(directory || ''), 'Invalid task directory');
   const outputs = new Map();
   const artifact = async (file, label, digest) => {
     requireEvidence(typeof file === 'string' && file.startsWith(directory + '/') && !/[\\\0]/.test(file)
@@ -50,38 +49,37 @@ export async function completeCreateBookPhase({directory, step, completionId}, c
     : processingMode === 'terminal' ? isTerminal
     : processingMode === 'publication-recovery' ? status.publicationPending === true
     : processingMode === 'cancel' && state === 'stop_requested' && !status.publicationPending;
-  const finishing = step === 'publish-result' || step === 'book-result';
+  const publishing = step === 'publish-result' || step === 'submit-edit';
+  const finishing = publishing || step === 'book-result';
   const finalValidation = step === 'validate-final' || step === 'validate-edit';
   let packageModeration;
 
   const savePackageHandoff = step === 'review-correct' && processingMode === 'process' && task.type === 'scriptahub.manuscript'
     && ['process-content', 'translate-resources'].includes(savedStep);
   if (finishing) {
-    if (step === 'publish-result' && processingMode === 'process' && state === 'running' && !status.publicationPending) {
-      await saveModerationProgress(await call('scriptahub_task_moderate', {executionId, stage:'package', action:'status'}));
-    }
     requireEvidence(isTerminal && (state !== 'completed' || (status.publication?.executionId === executionId
       && status.publication.bookId === task.bookId && /^[a-f0-9]{40}$/.test(status.publication.commit))), 'Publication or cancellation is still unresolved');
     if (processingMode === 'process') requireEvidence(state === 'completed', status.taskError || 'Publication did not complete');
     if (step === 'book-result') requireEvidence(savedStep === 'book-result', 'Save the single-book result in the handoff');
-    if (step === 'publish-result' && processingMode !== 'terminal') requireEvidence(savedStep === step, 'Save the confirmed publication or cancellation result');
+    if (publishing && processingMode !== 'terminal') requireEvidence(savedStep === step, 'Save the confirmed publication or cancellation result');
   } else {
     requireEvidence(modeMatches, 'The saved processing mode does not match the current service state: ' + state);
-    if (step === 'resume-book') requireEvidence(savedStep === step, 'Save the service state and processing mode in the handoff');
+    if (step === 'resume-book' || step === 'claim-edit') {
+      requireEvidence(savedStep === step, 'Save the service state and processing mode in the handoff');
+      if (step === 'claim-edit' && processingMode === 'process') await json(directory + '/run-state/edit.json', 'approved edit snapshot');
+    }
     else if (processingMode === 'process') {
       if (finalValidation) {
         packageModeration = await call('scriptahub_task_moderate',{executionId,stage:'package',action:'status'});
-        await saveModerationProgress(packageModeration);
       }
       if (artifactPhases.has(step)) {
         const moderation = await call('scriptahub_task_moderate',{executionId,stage:'artifact',action:'status'});
-        await saveModerationProgress(moderation);
         requireEvidence(moderation.status === 'idle', 'Finish the active artifact review');
       }
       if (step === 'moderate-submission') {
         const result = await call('scriptahub_task_moderate', {executionId, stage: 'submission', action: 'status'});
-        await saveModerationProgress(result);
         requireEvidence(result.status === 'passed', 'Submission moderation has not passed');
+        requireEvidence(savedStep === step, 'Save the completed moderation handoff');
       } else {
         requireEvidence(savedStep === step || savePackageHandoff, 'Save the completed ' + step + ' handoff');
         await checkArtifacts();
@@ -98,16 +96,11 @@ export async function completeCreateBookPhase({directory, step, completionId}, c
   }
   const nextEdgeId = step === 'process-content' ? (processingMode === 'process' && ctx.translationRequest?.explicit
     && ctx.translationRequest.targets.length ? 'editorial-to-translations' : 'editorial-to-package') : undefined;
-  return atomicJson(`.workflow-completion/${completionId}.json`, {
-    step, completionId, artifact: {path: handoffPath, sha256: sha256(handoffBytes)}, nextEdgeId, outputs:[...outputs.values()],
+  return atomicJson(`${directory}/run-state/completed/${step}.json`, {
+    step, status:'completed', taskId:task.taskId, executionId, runId:task.runId, bookId:task.bookId,
+    processingMode, serviceState:state, completedAt:new Date().toISOString(),
+    artifact: {path: handoffPath, sha256: sha256(handoffBytes)}, nextEdgeId, outputs:[...outputs.values()],
   });
-
-  async function saveModerationProgress(result) {
-    if (!Number.isSafeInteger(result.completedUnits) || result.completedUnits < 1) return;
-    await atomicJson(`.workflow-completion/${completionId}.progress.json`, {
-      step, completionId, completedUnits:result.completedUnits
-    });
-  }
 
   async function requireArtifactReview(file, digest) {
     const result = await call('scriptahub_task_moderate',{executionId,stage:'artifact',action:'status',file,digest});
@@ -115,6 +108,10 @@ export async function completeCreateBookPhase({directory, step, completionId}, c
   }
 
   async function checkArtifacts() {
+    if (step === 'prepare-edit-package') {
+      await json(directory + '/run-state/edit.json', 'staged edition plan');
+      return;
+    }
     if (step === 'apply-edit' || step === 'export-edition-pdf') {
       requireEvidence(task.type === 'scriptahub.edit' && ctx.destination, 'Missing the pinned edition destination');
       const {editions} = await json(directory + '/run-state/edit.json', 'edition plan');
