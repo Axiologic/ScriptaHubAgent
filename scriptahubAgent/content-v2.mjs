@@ -1,7 +1,7 @@
 // Shared by the agent and the ScriptaHub static publisher. No book-specific UI lives in content repositories.
 import { posix as path } from 'node:path';
 
-import {LANGUAGES, contentPath, validateContentBook} from './content-book-schema.mjs';
+import {LANGUAGES, contentKeywords, contentPath, validateContentBook} from './content-book-schema.mjs';
 import {creditedEditions} from './site/assets/book-collaborators.js';
 import {dashboardText} from './site/assets/dashboard-copy.js';
 export {LANGUAGES, contentPath, validateContentBook};
@@ -26,7 +26,7 @@ export function normalizeContentBook(document) {
   const prefix = value => `${directory}/${contentPath(value)}`;
   return {
     ...m, directory, contentFormat: 2, currentEdition: m.currentEdition || document.history.currentEdition,
-    keywords: Object.fromEntries(Object.keys(LANGUAGES).map(language => [language, localized(m.keywords, language) || []])),
+    ...contentKeywords(m),
     editionCount: document.history.editions.length,
     editions: Object.fromEntries(Object.entries(m.editions).map(([language, files]) => [language, Object.fromEntries(Object.entries(files).map(([key, value]) => [key, prefix(value)]))])),
     coverUrl: Object.fromEntries(Object.entries(m.coverUrl || {}).map(([language, value]) => [language, prefix(value)])),

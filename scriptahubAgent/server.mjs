@@ -6,7 +6,7 @@ import { Readable } from 'node:stream';
 import { spawn } from 'node:child_process';
 import { loadSourceConfig, loadPublicationConfig, settingsFile } from './settings.mjs';
 import { pipeline } from 'node:stream/promises';
-import { activeSite, buildSnapshot, resolveSources, safeRelative, snapshotFingerprint, sourceState } from './sync.mjs';
+import { activeSite, buildSnapshot, resolveCatalogueForSync, safeRelative, snapshotFingerprint, sourceState } from './sync.mjs';
 import { publishedFileUrl, responseText } from './published-content.mjs';
 import { renderAnimationPage, renderBookPage, validateContentBook } from './content-v2.mjs';
 import { readBody, readSubmission, saveSubmission, verifyRouterUser } from './submissions.mjs';
@@ -334,11 +334,11 @@ export async function main({ onShutdown = async () => {} } = {}) {
   const synchronizeCatalogue = async () => {
     try {
       const config = await loadSourceConfig({ configPath, dataDir });
-      const resolved = await resolveSources(config, { signal: refresh.signal });
+      const {resolved, skipped} = await resolveCatalogueForSync(config, { signal: refresh.signal });
       const fingerprint = await snapshotFingerprint(config);
       const sources = sourceState(resolved);
       const active = JSON.parse(await fsp.readFile(path.join(dataDir, 'active.json'), 'utf8'));
-      if (active.fingerprint === fingerprint && active.sources === sources) return {changed:false};
+      if (active.fingerprint === fingerprint && active.sources === sources) return {changed:false,skipped};
       const updated = await buildSnapshot({ dataDir, config, resolved, signal: refresh.signal });
       if (!stopping) {
         server.setSiteRoot(updated.site);
@@ -346,7 +346,7 @@ export async function main({ onShutdown = async () => {} } = {}) {
         await pruneSnapshots(dataDir, new Set([active.generation, updated.generation])).catch(error =>
           console.error(`ScriptaHub snapshot cleanup failed: ${error.message}`));
       }
-      return {changed:true};
+      return {changed:true,skipped};
     } catch (error) {
       if (!stopping) console.error(`Keeping prior ScriptaHub snapshot: ${error.message}`);
       throw Object.assign(new Error('Could not refresh the catalogue from the saved repositories.'),{status:502});

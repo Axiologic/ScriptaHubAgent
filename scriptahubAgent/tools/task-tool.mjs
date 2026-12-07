@@ -23,12 +23,14 @@ try {
   const executor = requireExecutor(auth, tool);
   const dataDir = process.env.SCRIPTA_DATA_DIR || path.resolve(import.meta.dirname, '../data');
   const configuredTools = new Set(['scriptahub_task_claim','scriptahub_task_package_prepare','scriptahub_task_publish']);
-  const config = configuredTools.has(tool) ? await loadPublicationConfig({ dataDir }) : null;
   store = new DashboardStore(dataDir,{manageApprovals:true});
   const service = new TaskExecution(store, dataDir);
   const methods = { scriptahub_task_batch_snapshot:'snapshot', scriptahub_task_batch_settle:'settle', scriptahub_task_batch_close:'closeBatch', scriptahub_task_claim: 'claim', scriptahub_task_status: 'status', scriptahub_task_moderate:'moderateTask', scriptahub_task_document_read: 'document', scriptahub_task_finish: 'finish' };
   const args = envelope.input ?? envelope.arguments ?? {};
   const publisher = new TaskPublication(service);
+  const confirmed = tool === 'scriptahub_task_publish' && args.action !== 'read'
+    && typeof args.executionId === 'string' && publisher.row(args.executionId)?.receipt;
+  const config = configuredTools.has(tool) && !confirmed ? await loadPublicationConfig({ dataDir }) : null;
   let result;
   if (tool === 'scriptahub_task_claim') {
     let receipt;

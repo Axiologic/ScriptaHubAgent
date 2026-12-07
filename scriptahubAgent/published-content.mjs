@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { validateContentBook } from './content-v2.mjs';
+import { normalizeContentBook } from './content-v2.mjs';
 
 const catalogueCache = new Map();
 const bookCache = new Map();
@@ -23,8 +23,8 @@ async function expandContentIndex(entry, { allowLocal, signal, fetchImpl }) {
       const baseUrl = reference.baseUrl ? publicBase(reference.baseUrl, allowLocal) : entry.baseUrl;
       const url = publishedFileUrl(baseUrl, reference.path);
       const cacheKey = url.href + '\0' + reference.sha256;
-      let document = bookCache.get(cacheKey);
-      if (!document) {
+      let cached = bookCache.get(cacheKey);
+      if (!cached) {
         const timeout = AbortSignal.timeout(60000);
         const requestUrl = new URL(url);
         if (requestUrl.hostname === 'raw.githubusercontent.com') requestUrl.searchParams.set('version', reference.sha256);
@@ -32,13 +32,15 @@ async function expandContentIndex(entry, { allowLocal, signal, fetchImpl }) {
         if (!response.ok) { await response.body?.cancel(); throw new Error(`Book metadata request failed: ${reference.id} HTTP ${response.status}`); }
         const text = await responseText(response, 16 * 1024 * 1024);
         if (crypto.createHash('sha256').update(text).digest('hex') !== reference.sha256) throw new Error(`Book metadata checksum mismatch: ${reference.id}`);
-        document = validateContentBook(JSON.parse(text));
+        const document = JSON.parse(text);
+        const book = normalizeContentBook(document);
         if (document.id !== reference.id) throw new Error('Book metadata identity mismatch');
         if (document.contentDirectory && document.contentDirectory !== reference.path.slice(0, -'/book.json'.length)) throw new Error('Book content directory differs from its metadata path');
-        bookCache.set(cacheKey, document);
+        cached = { document, book };
+        bookCache.set(cacheKey, cached);
         if (bookCache.size > 512) bookCache.delete(bookCache.keys().next().value);
       }
-      documents[position] = { document, baseUrl };
+      documents[position] = { ...cached, baseUrl };
     }
   }));
   return { ...entry, documents };
@@ -100,58 +102,75 @@ export function parseSourceUrl(value, { allowLocal = false } = {}) {
   return { url };
 }
 
-export async function resolveSources(config, { allowLocal = false, signal, fetchImpl = fetch } = {}) {
+async function resolveSource(configured, { allowLocal, signal, fetchImpl }, seen) {
+  if (typeof configured !== 'string' && !allowLocal) throw new Error('Sources must be HTTPS URL strings');
+  const source = typeof configured === 'string' ? { url: configured } : { ...configured };
+  const configuredUrl = source.url || new URL('collection.json', source.baseUrl).href;
+  let { url, repository } = parseSourceUrl(configuredUrl, { allowLocal });
+  if (repository) {
+    const timeout = AbortSignal.timeout(60000);
+    const response = await fetchImpl(new URL(`https://api.github.com/repos/${repository}`), {
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout, cache: 'no-store',
+    });
+    if (!response.ok) {
+      await response.body?.cancel();
+      throw new Error(`Could not find the default branch for ${repository} (HTTP ${response.status})`);
+    }
+    const { default_branch: branch } = JSON.parse(await responseText(response));
+    if (typeof branch !== 'string' || !/^[\w.-]+(?:\/[\w.-]+)*$/.test(branch)
+      || branch.includes('..') || branch.split('/').includes('.')) {
+      throw new Error(`Invalid default branch for ${repository}`);
+    }
+    url = new URL(`https://raw.githubusercontent.com/${repository}/${branch}/collection.json`);
+  }
+  source.url = url.href;
+  source.id = url.href;
+  if (seen.has(url.href)) throw new Error('Duplicate source URL');
+  const baseUrl = new URL('.', url).href;
+  const cached = catalogueCache.get(url.href);
+  const headers = { 'cache-control': 'no-cache', ...(cached ? { 'if-none-match': cached.etag } : {}) };
+  const requestUrl = new URL(url);
+  // Required for GitHub edge caches that ignore Cache-Control: no-cache.
+  if (requestUrl.hostname === 'raw.githubusercontent.com') requestUrl.searchParams.set('check', String(Date.now()));
+  const timeout = AbortSignal.timeout(60000);
+  const response = await fetchImpl(requestUrl, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout, cache: 'no-store', headers });
+  let revision, collection;
+  if (response.status === 304 && cached) {
+    ({ revision, collection } = cached);
+  } else {
+    if (!response.ok) { await response.body?.cancel(); throw new Error(`Catalogue request failed: ${url.href} HTTP ${response.status}`); }
+    const text = await responseText(response);
+    revision = crypto.createHash('sha256').update(text).digest('hex');
+    collection = JSON.parse(text);
+    catalogueCache.delete(url.href);
+    if (response.headers.has('etag')) {
+      catalogueCache.set(url.href, { etag: response.headers.get('etag'), revision, collection });
+      if (catalogueCache.size > 8) catalogueCache.delete(catalogueCache.keys().next().value);
+    }
+  }
+  return expandContentIndex({ source, baseUrl, revision, collection, configuredUrl }, { allowLocal, signal, fetchImpl });
+}
+
+export async function resolveSources(config, { allowLocal = false, signal, fetchImpl = fetch, onSkip } = {}) {
   if (config.schemaVersion !== 1 || !Array.isArray(config.repositories)) throw new Error('Invalid sources.json');
   const seen = new Set();
+  const ids = new Set();
   const resolved = [];
   for (const configured of config.repositories) {
-    if (typeof configured !== 'string' && !allowLocal) throw new Error('Sources must be HTTPS URL strings');
-    const source = typeof configured === 'string' ? { url: configured } : { ...configured };
-    const configuredUrl = source.url || new URL('collection.json', source.baseUrl).href;
-    let { url, repository } = parseSourceUrl(configuredUrl, { allowLocal });
-    if (repository) {
-      const timeout = AbortSignal.timeout(60000);
-      const response = await fetchImpl(new URL(`https://api.github.com/repos/${repository}`), {
-        signal: signal ? AbortSignal.any([signal, timeout]) : timeout, cache: 'no-store',
-      });
-      if (!response.ok) {
-        await response.body?.cancel();
-        throw new Error(`Could not find the default branch for ${repository} (HTTP ${response.status})`);
+    signal?.throwIfAborted();
+    try {
+      const entry = await resolveSource(configured, { allowLocal, signal, fetchImpl }, seen);
+      for (const { document } of entry.documents) {
+        if (ids.has(document.id)) throw new Error(`Duplicate book ID: ${document.id}`);
       }
-      const { default_branch: branch } = JSON.parse(await responseText(response));
-      if (typeof branch !== 'string' || !/^[\w.-]+(?:\/[\w.-]+)*$/.test(branch)
-        || branch.includes('..') || branch.split('/').includes('.')) {
-        throw new Error(`Invalid default branch for ${repository}`);
-      }
-      url = new URL(`https://raw.githubusercontent.com/${repository}/${branch}/collection.json`);
+      seen.add(entry.source.url);
+      for (const { document } of entry.documents) ids.add(document.id);
+      resolved.push(entry);
+    } catch (error) {
+      signal?.throwIfAborted();
+      if (!onSkip) throw error;
+      onSkip(configured, error);
     }
-    source.url = url.href;
-    source.id = url.href;
-    if (seen.has(url.href)) throw new Error('Duplicate source URL');
-    seen.add(url.href);
-    const baseUrl = new URL('.', url).href;
-    const cached = catalogueCache.get(url.href);
-    const headers = { 'cache-control': 'no-cache', ...(cached ? { 'if-none-match': cached.etag } : {}) };
-    const requestUrl = new URL(url);
-    // Required for GitHub edge caches that ignore Cache-Control: no-cache.
-    if (requestUrl.hostname === 'raw.githubusercontent.com') requestUrl.searchParams.set('check', String(Date.now()));
-    const timeout = AbortSignal.timeout(60000);
-    const response = await fetchImpl(requestUrl, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout, cache: 'no-store', headers });
-    let revision, collection;
-    if (response.status === 304 && cached) {
-      ({ revision, collection } = cached);
-    } else {
-      if (!response.ok) { await response.body?.cancel(); throw new Error(`Catalogue request failed: ${url.href} HTTP ${response.status}`); }
-      const text = await responseText(response);
-      revision = crypto.createHash('sha256').update(text).digest('hex');
-      collection = JSON.parse(text);
-      catalogueCache.delete(url.href);
-      if (response.headers.has('etag')) {
-        catalogueCache.set(url.href, { etag: response.headers.get('etag'), revision, collection });
-        if (catalogueCache.size > 8) catalogueCache.delete(catalogueCache.keys().next().value);
-      }
-    }
-    resolved.push(await expandContentIndex({ source, baseUrl, revision, collection, ...(repository && { repositoryUrl: configuredUrl }) }, { allowLocal, signal, fetchImpl }));
   }
   return resolved;
 }

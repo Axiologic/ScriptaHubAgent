@@ -353,8 +353,7 @@ export class TaskPublication extends PublicationTransfer {
     if (status.state === 'completed') return { ...status, publication: receipt };
     const warning=translationOutcomeMessage(JSON.parse(this.row(executionId).manifest).validation?.translationOutcome);
     const result = `Published ${receipt.bookId} to ${receipt.repository} (${receipt.branch}), commit ${receipt.commit}.` + (warning ? ` ${warning}` : '');
-    const completed = this.service.finish(executor,{executionId,state:'completed',result}, { publication: true });
-    // The MCP tool may finalize a publication in a different process from the site.
+    // The durable Git receipt remains eligible for reconciliation until the site is notified.
     const signal = path.join(this.service.dataDir,catalogueRefreshFile);
     const temporary = signal + '.' + crypto.randomUUID() + '.tmp';
     try {
@@ -362,20 +361,21 @@ export class TaskPublication extends PublicationTransfer {
       await fs.rename(temporary,signal);
     } catch (error) {
       console.error(`ScriptaHub could not signal catalogue refresh: ${error.message}`);
+      return this.service.status(executor,{executionId});
     } finally {
       await fs.rm(temporary,{force:true}).catch(error =>
         console.error(`ScriptaHub could not clean up the catalogue refresh signal: ${error.message}`));
     }
-    return { ...completed, publication: receipt };
+    return { ...this.service.finish(executor,{executionId,state:'completed',result}, { publication: true }), publication: receipt };
   }
 
   async resume(loadConfig, report = console.error) {
-    const rows = this.store.db.prepare(`SELECT p.execution_id,e.executor_agent_id,p.target_key FROM task_publications p
+    const rows = this.store.db.prepare(`SELECT p.execution_id,e.executor_agent_id,p.target_key,p.receipt FROM task_publications p
       JOIN task_executions e ON e.id=p.execution_id WHERE e.finished_at IS NULL
-      AND (p.retry_at<=? OR (p.retry_at IS NULL AND p.commit_id IS NOT NULL)) AND p.lease_until<=?
+      AND (p.receipt IS NOT NULL OR p.retry_at<=? OR (p.retry_at IS NULL AND p.commit_id IS NOT NULL)) AND p.lease_until<=?
       ORDER BY p.retry_at,p.execution_id`).all(Date.now(),Date.now());
     if (!rows.length) return;
-    const config = await loadConfig();
+    let config;
     const targets = new Set();
     const eligible = rows.filter(row => {
       if (row.target_key === null) return true;
@@ -384,8 +384,10 @@ export class TaskPublication extends PublicationTransfer {
       return true;
     });
     await Promise.all(eligible.map(async row => {
-      try { await this.publish(row.executor_agent_id,{executionId:row.execution_id,action:'confirm'},config); }
-      catch (error) { report(`ScriptaHub publication ${row.execution_id}: ${error.message}`); }
+      try {
+        const settings = row.receipt ? null : await (config ??= Promise.resolve().then(loadConfig));
+        await this.publish(row.executor_agent_id,{executionId:row.execution_id,action:'confirm'},settings);
+      } catch (error) { report(`ScriptaHub publication ${row.execution_id}: ${error.message}`); }
     }));
   }
 }

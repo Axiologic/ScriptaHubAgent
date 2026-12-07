@@ -426,6 +426,26 @@ test('a lost push response is reconciled against the real remote without a dupli
   assert.equal((await fs.stat(signal)).ino,ino);
 });
 
+test('a durable Git receipt retries the catalogue signal after a write failure without pushing again', async t => {
+  const f = await fixture(t); f.upload();
+  const signal = path.join(f.service.dataDir,catalogueRefreshFile);
+  await fs.mkdir(signal);
+
+  // The robot has already pushed, but the refresh signal cannot replace a directory.
+  const interrupted = await f.publisher.publish(agent,{executionId:f.task.executionId},f.config);
+  assert.equal(interrupted.state,'running');
+  assert.equal(interrupted.publicationPending,true);
+  assert.equal(f.pushes(),1);
+  const receipt = JSON.parse(f.publisher.row(f.task.executionId).receipt);
+  assert.equal(await f.git(f.remote,'rev-parse','main'),receipt.commit);
+
+  await fs.rmdir(signal);
+  await f.publisher.resume(() => assert.fail('A confirmed receipt needs no repository configuration'), assert.fail);
+  assert.equal(f.service.status(agent,{executionId:f.task.executionId}).state,'completed');
+  assert.deepEqual(JSON.parse(await fs.readFile(signal,'utf8')),{commit:receipt.commit});
+  assert.equal(f.pushes(),1);
+});
+
 test('a successful push remains completed when a stop request arrives before receipt finalization', async t => {
   const f = await fixture(t); f.upload();
   const complete = f.publisher.complete.bind(f.publisher);
@@ -452,6 +472,20 @@ test('schema 2 submits content metadata and its exact mapped resources without s
   f.input.files = [...f.files].map(([path,bytes]) => ({path,size:bytes.length,sha256:sha256(bytes)}));
   f.upload();
   assert.equal((await f.publisher.publish(agent,{executionId:f.task.executionId},f.config)).state,'completed');
+});
+
+test('publication rejects keyword metadata that would prevent a catalogue refresh', async t => {
+  const f = await fixture(t);
+  const {collection, document} = readBook(f.files);
+  const target = publicationTarget(f.input.catalogue, 'main');
+  const manifest = {taskType:f.task.type,bookId:f.task.bookId,sourceHashes:f.task.files.map(file=>file.sha256)};
+  document.metadata.keywordIds = ['term:garden','term:plants'];
+  document.metadata.keywords = {en:['Garden']};
+  writeBook(f.files,collection,document);
+  assert.throws(() => checkPublicationPackage(manifest,target,f.files,f.previous), /Invalid keyword catalogue/);
+  document.metadata.keywords = {ro:['Grădină','Plante']};
+  writeBook(f.files,collection,document);
+  assert.doesNotThrow(() => checkPublicationPackage(manifest,target,f.files,f.previous));
 });
 
 test('publication refuses a schema 1 destination before Git publication', async t => {

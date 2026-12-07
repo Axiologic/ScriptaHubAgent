@@ -81,7 +81,7 @@ python3 tools/content_repository.py check --root /cale/repo-nou
 
 Directorul care conține catalogul devine baza căilor relative către metadate și resurse. De exemplu, pentru `https://books.example.org/published/collection.json`, baza este `https://books.example.org/published/`. Catalogul folosește schema 2.
 
-Agentul găsește `collection.json` la rădăcina ramurii implicite a repo-ului. Poți configura și o adresă HTTPS directă către catalog. Este acceptat și linkul GitHub copiat din browser, de exemplu `https://github.com/Axiologic/scriptaBooks-1/blob/master/collection.json`; agentul îl convertește în URL raw. Pentru un link explicit către catalog, agentul folosește ramura din adresă. Căile relative se rezolvă față de acest URL. O eroare HTTP sau un catalog invalid păstrează catalogul activ.
+Agentul găsește `collection.json` la rădăcina ramurii implicite a repo-ului. Poți configura și o adresă HTTPS directă către catalog. Este acceptat și linkul GitHub copiat din browser, de exemplu `https://github.com/Axiologic/scriptaBooks-1/blob/master/collection.json`; agentul îl convertește în URL raw. Pentru un link explicit către catalog, agentul folosește ramura din adresă. Căile relative se rezolvă față de acest URL. La sincronizare, agentul omite sursele indisponibile sau invalide și actualizează catalogul cu sursele pe care le-a putut citi. Dacă nicio sursă configurată nu răspunde cu un catalog valid, păstrează catalogul activ.
 
 ## Publicare și actualizări
 

@@ -120,10 +120,15 @@ export async function mountSources(host, api) {
     for (const control of controls) control.disabled = true;
     section.setAttribute('aria-busy','true');
     try {
-      const {changed} = await api('/settings/sources/sync',{});
-      showToast(changed
-        ? t('The catalogue has been refreshed.','Catalogul a fost actualizat.')
-        : t('The catalogue is already up to date.','Catalogul este deja la zi.'),'success');
+      const {changed, skipped} = await api('/settings/sources/sync',{});
+      if (skipped) {
+        showToast(t('Some repositories could not be loaded. The catalogue shows the sources that responded.',
+          'Unele repo-uri nu au putut fi încărcate. Catalogul afișează sursele care au putut fi citite.'),'info');
+      } else {
+        showToast(changed
+          ? t('The catalogue has been refreshed.','Catalogul a fost actualizat.')
+          : t('The catalogue is already up to date.','Catalogul este deja la zi.'),'success');
+      }
     } catch (error) {
       showToast(t('Could not refresh the catalogue from the saved repositories.',
         'Catalogul nu a putut fi actualizat din repo-urile salvate.'),'error');

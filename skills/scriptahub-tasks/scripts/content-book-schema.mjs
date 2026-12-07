@@ -5,6 +5,24 @@ export function contentPath(value) {
   return value;
 }
 
+export function contentKeywords(metadata) {
+  const {id, keywordIds = [], keywords = {}} = metadata;
+  if (!Array.isArray(keywordIds) || new Set(keywordIds).size !== keywordIds.length
+    || keywordIds.some(value => typeof value !== 'string' || !value.trim())
+    || !keywords || typeof keywords !== 'object' || Array.isArray(keywords)) {
+    throw new Error(`Invalid keyword catalogue for ${id}`);
+  }
+  for (const [language, labels] of Object.entries(keywords)) {
+    if (!Array.isArray(labels) || labels.length !== keywordIds.length
+      || labels.some(label => typeof label !== 'string' || !label.trim())) {
+      throw new Error(`Invalid keyword catalogue for ${id} (${language})`);
+    }
+  }
+  const fallback = keywords.en ?? Object.values(keywords)[0] ?? [];
+  if (fallback.length !== keywordIds.length) throw new Error(`Missing keyword labels for ${id}`);
+  return {keywordIds, keywords:Object.fromEntries(Object.keys(LANGUAGES).map(language => [language, keywords[language] ?? fallback]))};
+}
+
 export function validateContentBook(document) {
   if (!document || document.schemaVersion !== 2 || !/^bk-[a-z0-9]+$/.test(document.id || '') || document.metadata?.id !== document.id) throw new Error('Invalid content book identity');
   if (!document.history || document.history.bookId !== document.id || !Array.isArray(document.history.editions)) throw new Error('Invalid edition history');
@@ -17,6 +35,7 @@ export function validateContentBook(document) {
       throw new Error(`Invalid book resource: ${resource}`);
     }
   }
+  contentKeywords(document.metadata);
   const editions = document.metadata.editions;
   if (!editions || !Object.keys(editions).length) throw new Error('At least one book edition is required');
   for (const [language, edition] of Object.entries(editions)) {

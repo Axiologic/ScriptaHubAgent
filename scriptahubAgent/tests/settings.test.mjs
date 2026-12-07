@@ -85,6 +85,12 @@ test('publication uses the catalogue already resolved for a configured repositor
   await buildSnapshot({ dataDir, config, resolved });
   assert.deepEqual((await loadPublicationConfig({ dataDir })).repositories,
     ['https://raw.githubusercontent.com/example/books/main/collection.json']);
+  // The effective configuration includes only sources resolved in the active snapshot.
+  const broken = 'https://github.com/example/obsolete';
+  const unavailable = 'https://unavailable.example.org/collection.json';
+  await fs.writeFile(settingsFile(dataDir),JSON.stringify({...config,repositories:[broken,repository,unavailable]}));
+  assert.deepEqual((await loadPublicationConfig({ dataDir })).repositories,
+    ['https://raw.githubusercontent.com/example/books/main/collection.json']);
   await saveSourceConfig({ ...config, repositories: [] }, { dataDir, resolve });
   assert.deepEqual((await loadPublicationConfig({ dataDir })).repositories, []);
 });

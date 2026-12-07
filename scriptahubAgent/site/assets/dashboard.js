@@ -730,7 +730,7 @@ function renderDashboardSection(name, target) {
     entry = {node};dashboardSections.set(name,entry);
     const modules = {
       settings: () => import('./account-admin.js?v=book-collaborators-1'),
-      sources: () => import('./account-sources.js?v=shared-dialog-1'),
+      sources: () => import('./account-sources.js?v=partial-catalogue-sync-1'),
       users: () => import('./account-users.js?v=user-layout-1'),
       points: () => import('./account-points.js?v=shared-dialog-1'),
     };

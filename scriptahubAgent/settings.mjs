@@ -33,20 +33,21 @@ export function validateSourceConfig(config) {
 }
 export async function loadPublicationConfig({ configPath, dataDir = path.dirname(settingsFile()) } = {}) {
   const config = validateSourceConfig(await loadSourceConfig({ configPath, dataDir }));
-  if (!config.repositories.some(value => parseSourceUrl(value).repository)) return config;
+  if (!config.repositories.length) return config;
   const active = await fs.readFile(path.join(dataDir, 'active.json'), 'utf8').then(JSON.parse).catch(error => {
     if (error.code !== 'ENOENT') throw error;
     return {};
   });
   const catalogues = new Map(active.repositoryCatalogues);
-  return { ...config, repositories: config.repositories.map(value => {
-    if (!parseSourceUrl(value).repository) return value;
+  const repositories = config.repositories.flatMap(value => {
     const catalogue = catalogues.get(value);
-    if (!catalogue) {
-      throw Object.assign(new Error('Refresh the catalogue to resolve the configured repositories.'), { status: 503 });
-    }
-    return catalogue;
-  }) };
+    if (!catalogue) return [];
+    return [parseSourceUrl(value).repository ? catalogue : value];
+  });
+  if (!repositories.length) {
+    throw Object.assign(new Error('Refresh the catalogue to resolve the configured repositories.'), { status: 503 });
+  }
+  return { ...config, repositories };
 }
 
 export async function saveSourceConfig(config, { dataDir, resolve = resolveSources } = {}) {

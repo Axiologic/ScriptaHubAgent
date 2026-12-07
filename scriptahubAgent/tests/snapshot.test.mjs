@@ -88,7 +88,7 @@ test('catalogue URLs detect changes and normalize GitHub blob links without bran
   };
   const [discovered] = await resolveSources({ ...config, repositories: [repository] }, { fetchImpl: fetchRepository });
   assert.equal(urls.at(-2), 'https://api.github.com/repos/example/books');
-  assert.equal(discovered.repositoryUrl, repository);
+  assert.equal(discovered.configuredUrl, repository);
   assert.equal(discovered.source.url, raw);
   await assert.rejects(resolveSources({ ...config, repositories: [repository, blob] }, { fetchImpl: fetchRepository }), /Duplicate source/);
   const missingCatalogue = async value => new URL(value).hostname === 'api.github.com'
@@ -97,6 +97,39 @@ test('catalogue URLs detect changes and normalize GitHub blob links without bran
   await assert.rejects(resolveSources({ ...config, repositories: [repository] }, { fetchImpl: missingCatalogue }), /main\/collection.json HTTP 404/);
   await assert.rejects(resolveSources({ ...config, repositories: [{ url }] }, { fetchImpl }), /URL strings/);
   await assert.rejects(resolveSources(config, { fetchImpl: async () => new Response('Missing', { status: 404 }) }), /HTTP 404/);
+});
+
+test('a schema 1 source, a failed request and bad book metadata do not block healthy repositories', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(),'scripta-partial-snapshot-'));
+  t.after(() => fs.rm(root,{recursive:true,force:true}));
+  const good = await fixture(root,'bk-good');
+  const document = JSON.parse(await fs.readFile(path.join(good.docs,good.contentDirectory,'book.json')));
+  document.metadata.keywordIds.push('term:missing');
+  const broken = JSON.stringify(document);
+  const sources = ['legacy','healthy','unavailable','badbook','second','duplicate'];
+  const config = {schemaVersion:1,repositories:sources.map(name=>`https://${name}.example.test/collection.json`)};
+  const fetchImpl = async raw => {
+    const {hostname, pathname} = new URL(raw);
+    if (hostname.startsWith('legacy')) return Response.json({schemaVersion:1,bookCount:0,books:[]});
+    if (hostname.startsWith('unavailable')) return new Response(null,{status:503});
+    if (hostname.startsWith('second')) return Response.json({schemaVersion:2,bookCount:0,books:[]});
+    if (hostname.startsWith('badbook')) {
+      return pathname.endsWith('book.json') ? new Response(broken) : Response.json({schemaVersion:2,bookCount:1,
+        books:[{id:document.id,path:good.contentDirectory+'/book.json',sha256:crypto.createHash('sha256').update(broken).digest('hex')}]});
+    }
+    return new Response(await fs.readFile(path.join(good.docs,pathname)));
+  };
+  const skipped = [];
+  const resolved = await resolveSources(config,{fetchImpl,onSkip:(source,error)=>skipped.push([source,error.message])});
+  assert.deepEqual(resolved.map(entry=>entry.configuredUrl),[config.repositories[1],config.repositories[4]]);
+  assert.deepEqual(skipped.map(([source])=>source),[0,2,3,5].map(index=>config.repositories[index]));
+  assert.match(skipped[0][1],/schema 2/);
+  assert.match(skipped[1][1],/HTTP 503/);
+  assert.match(skipped[2][1],/Invalid keyword catalogue/);
+  assert.match(skipped[3][1],/Duplicate book ID/);
+  const {site} = await buildSnapshot({config,resolved,dataDir:root});
+  assert.deepEqual(JSON.parse(await fs.readFile(path.join(site,'collection.json'))).books.map(book=>book.id),['bk-good']);
+  await assert.rejects(resolveSources(config,{fetchImpl}),/schema 2/);
 });
 
 test('content-only HTTP repository is read on demand and the running site switches catalogues', async t => {
