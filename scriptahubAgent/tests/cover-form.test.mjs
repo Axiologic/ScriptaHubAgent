@@ -7,14 +7,15 @@ async function formApi() {
   const source = await fs.readFile(new URL('../site/assets/workflow.js', import.meta.url), 'utf8');
   const context = vm.createContext({
     URL, URLSearchParams,
-    SCRIPTA_COLLECTION: {},
-    document: {currentScript:{src:'http://localhost/assets/workflow.js'},querySelector:()=>({})},
+    ScriptaSiteLanguages: [],
+    location: {search: ""},
+    document: {currentScript:{src:'http://localhost/assets/workflow.js'},querySelector:()=>({}),getElementById:()=>null},
     FormData: class extends FormData {
       constructor(entries) { super(); for (const [name,value] of entries) this.append(name,value); }
     },
   });
-  vm.runInContext(source.replace('  document.addEventListener("scriptahub:language",',
-    '  globalThis.formApi = {bookCover, creationData, bookInstructions, instructionLabels, coverCopy}; return;\n  document.addEventListener("scriptahub:language",'), context);
+  vm.runInContext(source.replace('  const initialize = () => {',
+    '  globalThis.formApi = {bookCover, creationData, bookInstructions, instructionLabels, coverCopy}; return;\n  const initialize = () => {'), context);
   return context.formApi;
 }
 

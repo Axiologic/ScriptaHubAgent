@@ -59,6 +59,11 @@
         "cache": "page"
       },
       {
+        "path": "/base-agent-additional-server/scriptahubAgent/3002/catalogue",
+        "access": "public",
+        "cache": "never"
+      },
+      {
         "path": "/base-agent-additional-server/scriptahubAgent/3002/assets/*",
         "access": "public",
         "cache": "page"

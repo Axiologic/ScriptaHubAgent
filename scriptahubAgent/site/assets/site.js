@@ -4,8 +4,12 @@
   import(new URL("notifications.js", document.currentScript.src));
   import(new URL("book-covers.js", document.currentScript.src));
 
-  const collection = globalThis.SCRIPTA_COLLECTION;
-  if (!collection) return;
+  const scriptUrl = document.currentScript.src;
+  const loadCatalogue = (view, params, signal) => import(new URL("catalogue-client.js", scriptUrl)).then(client => client.catalogue(view, params, signal));
+  const staticCollection = globalThis.SCRIPTA_COLLECTION;
+  const bookContext = document.getElementById("book-context");
+  const currentBook = bookContext ? JSON.parse(bookContext.textContent) :
+    staticCollection?.books?.find(book => book.id === document.body.dataset.bookId);
 
   const discoveryTitles = { en: "Discover", fr: "Explorer", de: "Entdecken", es: "Descubre", pt: "Descubra", it: "Scopri", ro: "Descoperă", pl: "Odkrywaj" };
   const featuredBookLabels = { en: "From the shelf", fr: "Dans les rayons", de: "Aus dem Regal", es: "De la biblioteca", pt: "Da estante", it: "Dallo scaffale", ro: "Din bibliotecă", pl: "Z biblioteki" };
@@ -126,9 +130,13 @@
     },
   };
 
-  const supported = collection.supportedLanguages.map((item) => item.code);
-  const scriptUrl = document.currentScript?.src;
-  const siteRootUrl = scriptUrl ? new URL("../", scriptUrl) : new URL("./", location.href);
+  const supported = ["en", "fr", "de", "es", "pt", "it", "ro", "pl"];
+  const supportedLanguages = supported.map(code => {
+    const name = new Intl.DisplayNames([code], { type: "language" }).of(code);
+    return { code, name: name.charAt(0).toLocaleUpperCase(code) + name.slice(1) };
+  });
+  const siteRootUrl = new URL("../", scriptUrl);
+  globalThis.ScriptaSiteLanguages = supportedLanguages;
   let headerSignedIn = null;
   const siteScaleKey = "scripta-site-scale-v2";
   const siteThemeKey = "scripta-site-theme";
@@ -150,6 +158,10 @@
     en: "Loading the library…", fr: "Chargement de la bibliothèque…", de: "Bibliothek wird geladen…", es: "Cargando la biblioteca…",
     pt: "A carregar a biblioteca…", it: "Caricamento della biblioteca…", ro: "Se încarcă biblioteca…", pl: "Ładowanie biblioteki…",
   };
+  const homeErrorLabels = { en: "The library could not be loaded.", ro: "Biblioteca nu s-a putut încărca.",
+    fr: "La bibliothèque n’a pas pu être chargée.", de: "Die Bibliothek konnte nicht geladen werden.",
+    es: "No se pudo cargar la biblioteca.", pt: "Não foi possível carregar a biblioteca.",
+    it: "Non è stato possibile caricare la biblioteca.", pl: "Nie udało się wczytać biblioteki." };
   const emptyShelfLabels = {
     en: "There are no books in the catalogue yet.",
     fr: "Le catalogue ne contient encore aucun livre.",
@@ -160,22 +172,14 @@
     ro: "Catalogul nu conține încă nicio carte.",
     pl: "W katalogu nie ma jeszcze książek.",
   };
-  const featuredBooks = (() => {
-    const pool = [...collection.books];
-    for (let index = pool.length - 1; index > 0; index -= 1) {
-      const swap = Math.floor(Math.random() * (index + 1));
-      [pool[index], pool[swap]] = [pool[swap], pool[index]];
-    }
-    return pool;
-  })();
-  const missionStripBooks = featuredBooks;
   const queryLanguage = () => new URLSearchParams(location.search).get("lang")?.toLowerCase().split("-")[0];
   const browserLanguage = () => (navigator.languages || [navigator.language || "en"])
     .map((item) => String(item).toLowerCase().split("-")[0]).find((item) => supported.includes(item));
   const selectedLanguage = () => {
     const requested = queryLanguage();
     const pageLanguage = document.body.dataset.bookLanguage;
-    const stored = localStorage.getItem("scripta-language");
+    let stored;
+    try { stored = localStorage.getItem("scripta-language"); } catch { /* Storage is optional. */ }
     return [requested, pageLanguage, stored, browserLanguage(), "en"].find((item) => supported.includes(item));
   };
   const headerIcon = name => {
@@ -214,14 +218,21 @@
       const toggle = document.createElement('button'); toggle.type = 'button'; toggle.className = 'header-text-toggle';
       toggle.textContent = 'Aa'; toggle.setAttribute('aria-label', 'Text size'); toggle.title = 'Text size';
       toggle.setAttribute('aria-expanded', 'false');
-      const panel = tools.querySelector('.site-scale');
-      panel.id ||= `header-text-size-${document.querySelectorAll('.header-text-size').length}`;
-      toggle.setAttribute('aria-controls', panel.id);
-      toggle.onclick = () => { const open = toggle.getAttribute('aria-expanded') !== 'true'; toggle.setAttribute('aria-expanded', String(open)); textSize.classList.toggle('is-open', open); };
-      const close = () => { toggle.setAttribute('aria-expanded', 'false'); textSize.classList.remove('is-open'); };
-      document.addEventListener('click', event => { if (!textSize.contains(event.target)) close(); });
-      textSize.addEventListener('keydown', event => { if (event.key === 'Escape') { close(); toggle.focus(); } });
       textSize.append(toggle, tools.querySelector('.site-scale')); preferences.append(textSize);
+    }
+    const sizeToggle = textSize.querySelector('.header-text-toggle');
+    if (!sizeToggle.onclick) {
+      const panel = textSize.querySelector('.site-scale');
+      panel.id ||= `header-text-size-${document.querySelectorAll('.header-text-size').length}`;
+      sizeToggle.setAttribute('aria-controls', panel.id);
+      sizeToggle.onclick = () => {
+        const open = sizeToggle.getAttribute('aria-expanded') !== 'true';
+        sizeToggle.setAttribute('aria-expanded', String(open));
+        textSize.classList.toggle('is-open', open);
+      };
+      const close = () => { sizeToggle.setAttribute('aria-expanded', 'false'); textSize.classList.remove('is-open'); };
+      document.addEventListener('click', event => { if (!textSize.contains(event.target)) close(); });
+      textSize.addEventListener('keydown', event => { if (event.key === 'Escape') { close(); sizeToggle.focus(); } });
     }
     preferences.append(tools.querySelector('.theme-switcher'), tools.querySelector('.language-picker'));
     let actions = tools.querySelector('.header-actions');
@@ -310,7 +321,6 @@
       button.addEventListener("click", () => applyTheme({light:"orange",orange:"nord",nord:"dark",dark:"dark-orange","dark-orange":"light"}[document.documentElement.dataset.theme]||"light", true));
     });
   };
-  const normalise = (value) => String(value).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   const displayKeyword = (value) => String(value).split(" ").map((word) => word ? word[0].toLocaleUpperCase() + word.slice(1) : word).join(" ");
   const escape = (value) => String(value).replace(/[&<>'"]/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;" })[character]);
   const isBookPage = () => document.body.dataset.bookPage === "true";
@@ -320,7 +330,7 @@
     const params = new URLSearchParams({ lang: language, keyword: keyword.id });
     return `index.html?${params.toString()}`;
   };
-  const languageName = (language) => collection.supportedLanguages.find((item) => item.code === language)?.name || language;
+  const languageName = (language) => supportedLanguages.find((item) => item.code === language)?.name || language;
 
   function replaceText(selector, value, htmlValue = false) {
     const node = document.querySelector(selector);
@@ -344,6 +354,7 @@
     login.textContent = loginLabel;
     logout.textContent = logoutLabel;
     menu.dataset.accountLanguage = language;
+    menu.classList.toggle("is-pending", headerSignedIn === null);
     login.hidden = headerSignedIn !== false;
     toggle.hidden = headerSignedIn !== true;
     if (!headerSignedIn) {
@@ -386,8 +397,8 @@
       link.title = accountLabel;
       link.href = new URL(`account/index.html?lang=${language}`, siteRootUrl).href;
       let menu = tools.querySelector('.header-account-menu');
-      if (!menu) {
-        menu = document.createElement('div');
+      if (!menu?.querySelector('nav')) {
+        menu ||= document.createElement('div');
         menu.className = 'header-account-menu';
         const toggle = document.createElement('button');
         toggle.type = 'button';
@@ -406,7 +417,7 @@
         const logout = document.createElement('a');
         logout.dataset.headerLogout = '';
         logout.className = 'account-menu-link';
-        menu.append(toggle, panel, login);
+        menu.replaceChildren(toggle, panel, login);
         panel.append(link, logout);
         import(new URL('assets/account-context.js', siteRootUrl)).then(({ accountLoginPath, accountLogoutPath }) => {
           function updateReturnPaths() {
@@ -582,9 +593,10 @@
     return `<a class="mission-book-icon" href="${escape(data.href)}" aria-label="${escape(`${data.details}: ${data.title}`)}" data-mission-book data-book-id="${escape(data.id)}" data-book-title="${escape(data.title)}" data-book-description="${escape(data.description)}" data-book-action="${escape(data.details)}" style="--book-tilt:${((index % 7) - 3) * .42}deg"><img data-book-cover ${data.thumbnail ? `src="${escape(data.thumbnail)}"` : ""} alt="" loading="lazy" decoding="async"></a>`;
   }
 
-  function setupMissionBookStrip(container, language, details) {
+  function setupMissionBookStrip(container, language, details, books, nextCursor) {
     container._disposeMissionStrip?.();
-    const pool = [...missionStripBooks];
+    const pool = [...books];
+    let loadingBatch;
     const strip = container.closest(".home-feature-strip");
     if (!pool.length) {
       container._disposeMissionStrip = null;
@@ -597,7 +609,7 @@
     container.hidden = false;
     strip?.classList.remove("is-empty");
     const pending = new Set();
-    let poolIndex = 0;
+    let poolIndex = Math.floor(Math.random() * pool.length);
     let slotCount = 0;
     let replacementSlot = 0;
     let visibleBooks = [];
@@ -670,9 +682,27 @@
       if (details && visibleBooks[0]) renderDetails(visibleBooks[0]);
       syncFeaturedCardHeight();
     };
-    const replaceIcon = (icon, direction = 1) => {
+    const replaceIcon = async (icon, direction = 1) => {
       const slotIndex = [...container.querySelectorAll("[data-mission-book]")].indexOf(icon);
       if (slotIndex < 0 || pool.length < 2) return;
+      if (direction > 0 && pool.indexOf(visibleBooks[slotIndex]) === pool.length - 1 && nextCursor !== null) {
+        if (loadingBatch) return;
+        loadingBatch = loadCatalogue("home", { lang: language, cursor: nextCursor });
+        try {
+          const batch = await loadingBatch;
+          if (disposed || !icon.isConnected || icon.classList.contains("is-leaving")) return;
+          const ids = new Set(pool.map(book => book.id));
+          pool.push(...batch.books.filter(book => !ids.has(book.id)));
+          nextCursor = batch.next;
+        } catch (error) {
+          if (error.status === 409) {
+            nextCursor = null;
+            if (!disposed && selectedLanguage() === language) void renderHome(language);
+            return;
+          }
+        }
+        finally { loadingBatch = undefined; }
+      }
       const replacement = details
         ? pool[(pool.indexOf(visibleBooks[slotIndex]) + direction + pool.length) % pool.length]
         : nextBook(new Set(visibleBooks.map(book => book.id)));
@@ -770,13 +800,13 @@
 
   function setLanguagePicker(language) {
     for (const select of document.querySelectorAll("[data-language-select]")) {
-      select.innerHTML = collection.supportedLanguages.map(({ code, name }) => `<option value="${code}"${code === language ? " selected" : ""}>${escape(name)}</option>`).join("");
+      select.innerHTML = supportedLanguages.map(({ code, name }) => `<option value="${code}"${code === language ? " selected" : ""}>${escape(name)}</option>`).join("");
       select.onchange = () => setLanguage(select.value);
     }
   }
 
   function setLanguage(language) {
-    localStorage.setItem("scripta-language", language);
+    try { localStorage.setItem("scripta-language", language); } catch { /* Storage is optional. */ }
     const url = new URL(location.href);
     url.searchParams.set("lang", language);
     history.replaceState({}, "", url);
@@ -784,7 +814,6 @@
       document.documentElement.lang = language;
       localizeGlobalHeader(language);
       setLanguagePicker(language);
-      setupSearch(language);
       document.dispatchEvent(new CustomEvent("scriptahub:language", { detail: { language } }));
       return;
     }
@@ -795,47 +824,85 @@
     return ScriptaBookView.markup(book, { language });
   }
 
-  function renderKeywordSelection(keywordId, language, { updateHistory = false, scroll = false } = {}) {
+  const clearFilterLabels = { en: "Clear filter", ro: "Șterge filtrul", fr: "Effacer le filtre", de: "Filter zurücksetzen",
+    es: "Quitar filtro", pt: "Limpar filtro", it: "Azzera filtro", pl: "Wyczyść filtr" };
+  const moreLabels = { en: "Show more", ro: "Arată mai multe", fr: "Afficher plus", de: "Mehr anzeigen",
+    es: "Mostrar más", pt: "Mostrar mais", it: "Mostra altro", pl: "Pokaż więcej" };
+  function moreResults(container, language, next, load) {
+    if (next === null) return;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "button button-quiet keyword-more";
+    button.textContent = moreLabels[language];
+    button.onclick = async () => {
+      button.disabled = true;
+      try { await load(next); button.remove(); }
+      catch { button.disabled = false; }
+    };
+    container.append(button);
+  }
+
+  let keywordRequest;
+  async function renderKeywordSelection(keywordId, language, { updateHistory = false, scroll = false } = {}) {
     const browser = document.querySelector("[data-keyword-browser]");
     if (!browser) return;
-    const keyword = keywordId ? collection.keywords[language].find((item) => item.id === keywordId) : null;
-    const words = copy[language];
-    const results = browser.querySelector("[data-keyword-results]");
-    const clear = browser.querySelector("[data-keyword-clear]");
-
-    if (globalThis.textShow) ScriptaBookView.unmount(results);
-    if (!keyword) {
-      browser.hidden = true;
-      results.innerHTML = "";
-      document.title = `ScriptaHub · ${words.libraryTitle}`;
-      return;
-    }
-
-    const matches = collection.books.filter((book) => book.keywordIds.includes(keyword.id));
-    const heading = displayKeyword(keyword.label);
-    replaceText("[data-keyword-kicker]", words.keyword);
-    replaceText("[data-keyword-title]", heading);
-    replaceText("[data-keyword-count]", words.booksTagged(matches.length));
-    clear.textContent = keywordResultLabels[language].clear;
-    results.innerHTML = matches.map((book) => bookCard(book, language)).join("");
-    browser.hidden = false;
-    ScriptaBookView.mount(results);
-    document.title = `${heading} · ScriptaHub`;
-
-    clear.onclick = () => {
-      const url = new URL(location.href);
-      url.searchParams.delete("keyword");
-      history.pushState({}, "", url);
-      renderKeywordSelection(null, language);
-    };
     if (updateHistory) {
       const url = new URL(location.href);
       url.searchParams.set("lang", language);
-      url.searchParams.set("keyword", keyword.id);
+      url.searchParams.set("keyword", keywordId);
       url.searchParams.delete("q");
       history.pushState({}, "", url);
     }
-    if (scroll) requestAnimationFrame(() => requestAnimationFrame(() => browser.scrollIntoView({ behavior: "smooth", block: "start" })));
+    const query = keywordId ? "" : new URL(location.href).searchParams.get("q") || "";
+    const view = keywordId ? "keyword" : "search";
+    keywordRequest?.abort();
+    const request = keywordRequest = new AbortController();
+    const words = copy[language];
+    const results = browser.querySelector("[data-keyword-results]");
+    const clear = browser.querySelector("[data-keyword-clear]");
+    if (globalThis.textShow) ScriptaBookView.unmount(results);
+    browser.hidden = true;
+    results.replaceChildren();
+    document.title = `ScriptaHub · ${words.libraryTitle}`;
+    if (!keywordId && !query) return;
+
+    const getPage = cursor => loadCatalogue(view, { lang: language, keyword: keywordId, q: query, cursor }, request.signal);
+    try {
+      const first = await getPage();
+      if (request.signal.aborted || (keywordId && !first.keyword)) return;
+      const heading = first.keyword ? displayKeyword(first.keyword.label) : query;
+      replaceText("[data-keyword-kicker]", first.keyword ? words.keyword : words.search);
+      replaceText("[data-keyword-title]", heading);
+      replaceText("[data-keyword-count]", words.booksTagged(first.total));
+      clear.textContent = clearFilterLabels[language];
+      const appendPage = data => {
+        if (request.signal.aborted) return;
+        results.insertAdjacentHTML("beforeend", data.books.map(book => bookCard(book, language)).join(""));
+        ScriptaBookView.mount(results);
+        moreResults(results, language, data.next, async cursor => {
+          try { appendPage(await getPage(cursor)); }
+          catch (error) {
+            if (request.signal.aborted) return;
+            if (error.status === 409) await renderKeywordSelection(keywordId, language);
+            else throw error;
+          }
+        });
+      };
+      appendPage(first);
+      if (!first.total) results.textContent = words.searchEmpty;
+      browser.hidden = false;
+      document.title = `${heading} · ScriptaHub`;
+      clear.onclick = () => {
+        const url = new URL(location.href);
+        url.searchParams.delete("keyword");
+        url.searchParams.delete("q");
+        history.pushState({}, "", url);
+        void renderKeywordSelection(null, language);
+      };
+      if (scroll) requestAnimationFrame(() => browser.scrollIntoView({ behavior: "smooth", block: "start" }));
+    } catch (error) {
+      if (!request.signal.aborted) console.error(error);
+    }
   }
 
   function setupCardNavigation() {
@@ -848,8 +915,8 @@
           !animation.hasAttribute("download") && (!animation.target || animation.target === "_self") &&
           document.visibilityState === "visible") {
         const destination = new URL(animation.href);
-        const film = collection.books.find(book => book.animation &&
-          new URL(book.animation.page, siteRootUrl).pathname === destination.pathname);
+        const film = currentBook?.animation &&
+          new URL(currentBook.animation.page, siteRootUrl).pathname === destination.pathname;
         if (film && destination.origin === location.origin) {
           try {
             const token = crypto.randomUUID();
@@ -917,18 +984,17 @@
     });
   }
 
-  function renderCloud(language) {
+  function renderCloud(language, keywords) {
     const cloud = document.querySelector("[data-keyword-cloud]");
     if (!cloud) return;
-    if (!collection.books.length) { cloud.hidden = true; return; }
+    if (!keywords.length) { cloud.hidden = true; return; }
     cloud.hidden = false;
     // The landing-page cloud intentionally uses the exact interactive component
     // embedded in every book page.  Keep this small fallback below only for a
     // locally opened page where the component script failed to load.
     const sharedCloud = globalThis.ScriptaKeywordCloud;
     if (sharedCloud?.mount) {
-      const visibleTerms = Math.min(320, collection.keywords[language].length);
-      const words = collection.keywords[language].slice(0, visibleTerms).map((keyword) => ({
+      const words = keywords.map((keyword) => ({
         ...keyword,
         href: keywordSearchHref(keyword, language),
       }));
@@ -943,8 +1009,7 @@
       return;
     }
     if (cloud._dispose) cloud._dispose();
-    const visibleTerms = Math.min(320, collection.keywords[language].length);
-    const words = collection.keywords[language].slice(0, visibleTerms).map((keyword) => ({ ...keyword, label: displayKeyword(keyword.label), href: keywordSearchHref(keyword, language) }));
+    const words = keywords.map((keyword) => ({ ...keyword, label: displayKeyword(keyword.label), href: keywordSearchHref(keyword, language) }));
     const maximum = Math.max(...words.map((item) => item.count));
     const priorInstruction = cloud.nextElementSibling;
     if (priorInstruction?.classList.contains("cloud-instruction")) priorInstruction.remove();
@@ -1073,99 +1138,11 @@
     cloud._dispose = () => { cancelAnimationFrame(frame); observer.disconnect(); };
   }
 
-  function searchBooks(query, language) {
-    const searchable = (value) => normalise(value || "").replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
-    const needle = searchable(query);
-    if (!needle) return [];
-    return collection.books.filter((book) => [...Object.values(book.title), book.sourceId, ...(book.sourceAliases || []), book.subtitle[language], book.shortDescription[language], ...book.keywords[language]].some((value) => searchable(value).includes(needle)));
-  }
+  let homeRequest;
 
-  function setupSearch(language) {
-    const input = document.querySelector("[data-book-search]");
-    const suggestions = document.querySelector("[data-search-suggestions]");
-    const grid = document.querySelector("[data-book-grid]");
-    const results = document.querySelector("[data-search-results]");
-    if (!input || !suggestions) return;
-    const root = input.dataset.searchRoot ? `${input.dataset.searchRoot.replace(/\/?$/, "/")}` : "";
-    const initialQuery = new URL(location.href).searchParams.get("q") || "";
-    input.placeholder = copy[language].search;
-    const showResults = () => {
-      if (!grid || !results) return;
-      const matches = searchBooks(input.value, language);
-      const active = Boolean(input.value.trim());
-      grid.hidden = active;
-      globalThis.ScriptaBookView?.unmount(results);
-      results.innerHTML = active ? (matches.length ? `<div class="book-grid">${matches.map((book) => bookCard(book, language)).join("")}</div>` : `<p class="search-empty">${escape(copy[language].searchEmpty)}</p>`) : "";
-      globalThis.ScriptaBookView?.mount(results);
-    };
-    const showSuggestions = () => {
-      const needle = normalise(input.value.trim());
-      if (!needle) { suggestions.innerHTML = ""; suggestions.dataset.open = "false"; return; }
-      const words = collection.keywords[language].filter((item) => normalise(item.label).includes(needle)).slice(0, 8);
-      suggestions.innerHTML = words.map((item) => `<li><button type="button" data-keyword-id="${escape(item.id)}">${escape(item.label)} <small>(${item.count})</small></button></li>`).join("");
-      suggestions.dataset.open = words.length ? "true" : "false";
-      suggestions.querySelectorAll("button").forEach((button) => button.addEventListener("click", () => {
-        const keyword = collection.keywords[language].find((item) => item.id === button.dataset.keywordId);
-        if (!keyword) return;
-        if (document.querySelector("[data-keyword-browser]")) renderKeywordSelection(keyword.id, language, { updateHistory: true, scroll: true });
-        else location.href = `${root}${keywordSearchHref(keyword, language)}`;
-      }));
-    };
-    const goToSearch = () => {
-      const query = input.value.trim();
-      if (!query) return;
-      const words = [...suggestions.querySelectorAll("button")];
-      if (words.length) {
-        words[0].click();
-        return;
-      }
-      const params = new URLSearchParams({ lang: language, q: query });
-      location.href = `${root}index.html?${params.toString()}`;
-    };
-    input.oninput = () => { showSuggestions(); showResults(); };
-    input.onfocus = () => { if (input.value.trim()) showSuggestions(); };
-    input.onkeydown = (event) => {
-      if (event.key === "Escape") suggestions.dataset.open = "false";
-      if (event.key === "Enter") { event.preventDefault(); goToSearch(); }
-    };
-    input.onsearch = () => { showSuggestions(); showResults(); };
-    if (initialQuery && !input.value) {
-      input.value = initialQuery;
-      showSuggestions(); showResults();
-    }
-    if (!input.dataset.searchBound) {
-      input.dataset.searchBound = "true";
-      document.addEventListener("click", (event) => { if (!event.target.closest(".search-wrap")) suggestions.dataset.open = "false"; });
-    }
-  }
-
-  function revealHomeWhenReady() {
-    const loader = document.querySelector("[data-home-loading]");
-    if (!loader || loader.dataset.revealStarted) return;
-    loader.dataset.revealStarted = "true";
-    const floor = loader.closest(".home-feature-strip");
-    const waitForImage = (image) => {
-      if (image.complete) return typeof image.decode === "function" ? image.decode().catch(() => {}) : Promise.resolve();
-      return new Promise((resolve) => {
-        image.addEventListener("load", resolve, { once: true });
-        image.addEventListener("error", resolve, { once: true });
-      });
-    };
-    const assets = [...floor.querySelectorAll("img")].map(waitForImage);
-    if (document.fonts?.ready) assets.push(document.fonts.ready.catch(() => {}));
-    if (document.readyState !== "complete") assets.push(new Promise((resolve) => addEventListener("load", resolve, { once: true })));
-    const minimumDisplay = new Promise((resolve) => setTimeout(resolve, 450));
-    Promise.all([Promise.allSettled(assets), minimumDisplay])
-      .then(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
-      .then(() => {
-        floor.setAttribute("aria-busy", "false");
-        ScriptaBookView.mount(floor);
-        loader.classList.add("is-complete");
-        setTimeout(() => loader.remove(), 420);
-      });
-  }
-
-  function renderHome(language) {
+  async function renderHome(language) {
+    homeRequest?.abort();
+    const request = homeRequest = new AbortController();
     const words = copy[language];
     document.documentElement.lang = language;
     localizeGlobalHeader(language);
@@ -1174,20 +1151,36 @@
     replaceText("[data-hero-kicker]", words.heroKicker);
     replaceText("[data-hero-title]", words.heroTitle, true);
     globalThis.ScriptaHomeLibrarian?.localize(language);
-    renderCloud(language);
     const missionBooks = document.querySelector("[data-mission-books]");
     const featuredBook = document.querySelector("[data-featured-book]");
-    if (missionBooks) setupMissionBookStrip(missionBooks, language, featuredBook);
     replaceText("[data-discover-kicker]", words.discoverKicker); replaceText("[data-discover-title]", discoveryTitles[language]); replaceText("[data-search-label]", words.search);
     replaceText("[data-library-kicker]", librarianSectionLabels[language].kicker); replaceText("[data-library-title]", librarianSectionLabels[language].title);
     replaceText("[data-library-lead]", librarianMissionPrompt[language]);
-    setLanguagePicker(language); setupSearch(language);
-    renderKeywordSelection(new URL(location.href).searchParams.get("keyword"), language, { scroll: Boolean(new URL(location.href).searchParams.get("keyword")) });
-    revealHomeWhenReady();
+    setLanguagePicker(language);
+    const keyword = new URL(location.href).searchParams.get("keyword");
+    void renderKeywordSelection(keyword, language, { scroll: Boolean(keyword) });
+    const panel = missionBooks?.closest(".home-feature-strip");
+    const loader = document.querySelector("[data-home-loading]");
+    try {
+      const data = await loadCatalogue("home", { lang: language }, request.signal);
+      if (request.signal.aborted) return;
+      renderCloud(language, data.keywords);
+      if (missionBooks) setupMissionBookStrip(missionBooks, language, featuredBook, data.books, data.next);
+      if (loader) loader.hidden = true;
+      panel?.setAttribute("aria-busy", "false");
+    } catch (error) {
+      if (request.signal.aborted) return;
+      console.error(error);
+      if (loader) {
+        loader.textContent = homeErrorLabels[language];
+        loader.hidden = false;
+      }
+      panel?.setAttribute("aria-busy", "false");
+    }
   }
 
   function setupBookReading(language) {
-    const book = collection.books.find((item) => item.id === document.body.dataset.bookId);
+    const book = currentBook;
     const reading = globalThis.ScriptaReading;
     if (!book || !reading) return;
     for (const link of document.querySelectorAll("[data-reading-format]")) {
@@ -1206,12 +1199,12 @@
   setupTheme();
   setupSiteScale();
   setupCardNavigation();
-  if (isBookPage()) { ScriptaBookView.page(collection.books.find(book => book.id === document.body.dataset.bookId), language); localizeGlobalHeader(language); setupSearch(language); setupBookHeroAlignment(); setupBookReading(language); setupCoverPreview(language); }
-  else if (isAppPage()) { document.documentElement.lang = language; localizeGlobalHeader(language); setLanguagePicker(language); setupSearch(language); }
-  else renderHome(language);
+  if (isBookPage()) { ScriptaBookView.page(currentBook, language); localizeGlobalHeader(language); setupBookHeroAlignment(); setupBookReading(language); setupCoverPreview(language); }
+  else if (isAppPage()) { document.documentElement.lang = language; localizeGlobalHeader(language); setLanguagePicker(language); }
+  else if (document.body.dataset.homePage) void renderHome(language);
   if (document.querySelector('.header-account-menu')) {
     void refreshHeaderSession();
     addEventListener('pageshow', event => { if (event.persisted) void refreshHeaderSession(); });
   }
-  if (!isBookPage() && !isAppPage()) addEventListener("popstate", () => renderKeywordSelection(new URL(location.href).searchParams.get("keyword"), selectedLanguage()));
+  if (document.body.dataset.homePage) addEventListener("popstate", () => renderKeywordSelection(new URL(location.href).searchParams.get("keyword"), selectedLanguage()));
 })();

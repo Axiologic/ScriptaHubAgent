@@ -76,19 +76,16 @@ function saveSharedSiteTheme(theme) {
 const defaultFontSize = 1.16;
 const boundedFontSize = value => Math.max(defaultFontSize * .8, Math.min(defaultFontSize * 1.5, Number(value) || defaultFontSize));
 
-async function configureLanguageSelector() {
-  const directory = query.get('book');
+const directory = query.get('book');
+const bookContext = directory && !isLocalFilePreview
+  ? import('../assets/catalogue-client.js').then(({ catalogue }) => catalogue('reader', { directory })).catch(() => null)
+  : Promise.resolve(null);
+
+function configureLanguageSelector(context) {
   const reading = globalThis.ScriptaReading;
-  if (!directory || !languageWrap || !languageSelect || !reading) return;
+  if (!context?.book || !languageWrap || !languageSelect || !reading) return;
   try {
-    let collection = globalThis.SCRIPTA_COLLECTION;
-    if (!collection) {
-      const response = await fetch(new URL('../collection.json', window.location.href), { cache: 'no-store' });
-      if (!response.ok) return;
-      collection = await response.json();
-    }
-    const book = collection.books.find((item) => item.directory === directory);
-    if (!book) return;
+    const { book, supportedLanguages } = context;
     const preferred = reading.locale(query.get('language'));
     const historicalEdition = query.get('pdf')?.match(/\/edition-files\/edition-(\d+)\//);
     downloadLink.download = reading.pdfDownloadName(reading.localized(book.title, preferred), historicalEdition?.[1]);
@@ -97,7 +94,7 @@ async function configureLanguageSelector() {
     const words = reading.labels[uiLanguage];
     document.documentElement.lang = uiLanguage;
     languageSelect.setAttribute('aria-label', 'Language');
-    languageSelect.innerHTML = collection.supportedLanguages.map(({ code, name }) => `<option value="${escapeHtml(code)}"${code === uiLanguage ? ' selected' : ''}>${escapeHtml(name)}</option>`).join('');
+    languageSelect.innerHTML = supportedLanguages.map(({ code, name }) => `<option value="${escapeHtml(code)}"${code === uiLanguage ? ' selected' : ''}>${escapeHtml(name)}</option>`).join('');
     languageWrap.hidden = false;
     const notice = document.querySelector('[data-reader-translation-notice]');
     if (notice && !reading.available(book, uiLanguage, format)) {
@@ -105,13 +102,14 @@ async function configureLanguageSelector() {
       notice.href = reading.requestUrl(book, uiLanguage, format, uiLanguage, new URL('../', location.href), preferred).href;
       notice.hidden = false;
     }
-    // Preserve archived downloads; current downloads follow the reading language.
-    if (!supplied.pdf.includes('/edition-files/')) supplied.pdf = book.editions[preferred]?.pdf ? new URL(`../${book.editions[preferred].pdf}`, location.href).href : '';
 
     languageSelect.addEventListener('change', () => {
       const url = reading.readingUrl(book, languageSelect.value, format, languageSelect.value, new URL('../', location.href), preferred);
       if (url && query.get('view') === 'suggest') url.searchParams.set('view', 'suggest');
-      if (url) window.location.href = url.href;
+      if (url) {
+        try { localStorage.setItem('scripta-language', languageSelect.value); } catch { /* Storage is optional. */ }
+        window.location.href = url.href;
+      }
       else languageSelect.value = uiLanguage;
     });
   } catch {
@@ -206,8 +204,11 @@ async function exists(url, timeout = 4500) {
   }
 }
 
-function cataloguedContentBook() {
-  return globalThis.SCRIPTA_COLLECTION?.books?.find(book => book.contentFormat === 2 && book.directory === query.get('book'));
+function publishedSource(source) {
+  if (!source || !directory || !/^books\/[^/]+$/.test(directory)) return false;
+  const url = new URL(source);
+  const scope = new URL(`../${directory}/`, location.href);
+  return url.origin === scope.origin && url.pathname.startsWith(scope.pathname);
 }
 
 async function resolveResources() {
@@ -220,11 +221,11 @@ async function resolveResources() {
   }
   const candidates = {
     html: supplied.html || candidateFor(supplied.pdf, '.html'),
-    epub: supplied.epub || (cataloguedContentBook() ? '' : candidateFor(supplied.pdf, '.epub')),
+    epub: supplied.epub || (directory ? '' : candidateFor(supplied.pdf, '.epub')),
     pdf: supplied.pdf
   };
 
-  const tested = await Promise.all(Object.entries(candidates).map(async ([type, url]) => [type, url, await exists(url)]));
+  const tested = await Promise.all(Object.entries(candidates).map(async ([type, url]) => [type, url, publishedSource(url) || await exists(url)]));
   const available = Object.fromEntries(tested.map(([type, url, available]) => [type, available ? url : '']));
 
   // Some static hosts do not implement HEAD. A passed-in PDF is still worth attempting.
@@ -233,14 +234,14 @@ async function resolveResources() {
 }
 
 async function resolveAudio() {
-  const candidates = (cataloguedContentBook() ? [supplied.audio] : [
+  const candidates = (directory ? [supplied.audio] : [
     supplied.audio,
     candidateFor(supplied.pdf, '.m4a'),
     candidateFor(supplied.pdf, '.mp3'),
     candidateFor(supplied.pdf, '.ogg')
   ]).filter(Boolean);
   for (const candidate of candidates) {
-    if (await exists(candidate, 2500)) return candidate;
+    if (publishedSource(candidate) || await exists(candidate, 2500)) return candidate;
   }
   return '';
 }
@@ -653,7 +654,7 @@ async function start() {
   applyTheme();
   applyTextSize();
   bindControls();
-  await configureLanguageSelector();
+  void bookContext.then(configureLanguageSelector);
   const resources = await resolveResources();
   const type = validTypes.find((candidate) => resources[candidate]);
   if (!type) {

@@ -17,12 +17,15 @@ import { DashboardStore } from './dashboard-store.mjs';
 import { handleDashboard } from './dashboard-http.mjs';
 import { callAgent } from './identity.mjs';
 import { TaskExecution, startStopWorker } from './task-execution.mjs';
+import { createAssetVersions, isVersionedAsset } from './site-asset-versions.mjs';
+import { createCatalogueView } from './catalogue-view.mjs';
+import { startCatalogueRecommendations } from './catalogue-recommendations.mjs';
 import { TaskPublication, catalogueRefreshFile } from './task-publication.mjs';
 
 const port = Number(process.env.SCRIPTA_PORT || 3002);
 const dataDir = process.env.SCRIPTA_DATA_DIR || path.join(import.meta.dirname, 'data');
 const base = '/base-agent-additional-server/scriptahubAgent/3002';
-const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.ico': 'image/x-icon', '.pdf': 'application/pdf', '.mp3': 'audio/mpeg', '.woff2': 'font/woff2' };
+const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.ico': 'image/x-icon', '.pdf': 'application/pdf', '.mp3': 'audio/mpeg', '.woff2': 'font/woff2' };
 const generationId = /^[0-9a-f-]{36}$/;
 // Public pages answer no-cache: browsers and the Router revalidate. no-store stays
 // on everything authenticated or private, on audio and video, and on errors.
@@ -68,20 +71,22 @@ async function serveBookResource(req, res, relative, route, target) {
     const headers = { 'cache-control': 'no-cache' };
     if (req.headers.range) headers.range = req.headers.range;
     if (req.headers['if-range']) headers['if-range'] = req.headers['if-range'];
+    if (req.headers['if-none-match']) headers['if-none-match'] = req.headers['if-none-match'];
+    if (req.headers['if-modified-since']) headers['if-modified-since'] = req.headers['if-modified-since'];
     const resourceUrl = publishedFileUrl(route.baseUrl, target);
     const checksum = route.document?.resourceChecksums?.[target];
     if (checksum && resourceUrl.hostname === 'raw.githubusercontent.com') resourceUrl.searchParams.set('version', checksum);
     const upstream = await fetch(resourceUrl, {
       method: req.method, headers, cache: 'no-store', signal: AbortSignal.any([controller.signal, AbortSignal.timeout(60000)]),
     });
-    if (!upstream.ok && upstream.status !== 416) {
+    if (!upstream.ok && upstream.status !== 304 && upstream.status !== 416) {
       await upstream.body?.cancel();
       throw Object.assign(new Error('Published book resource is unavailable'), { status: upstream.status === 404 ? 404 : 502 });
     }
     const contentType = types[path.extname(relative).toLowerCase()] || upstream.headers.get('content-type') || 'application/octet-stream';
     const outgoing = {
       'content-type': contentType,
-      'cache-control': upstream.status === 200 && !isMedia(contentType) ? PUBLIC_CACHE : PRIVATE_CACHE, 'x-content-type-options': 'nosniff',
+      'cache-control': [200, 304].includes(upstream.status) && !isMedia(contentType) ? PUBLIC_CACHE : PRIVATE_CACHE, 'x-content-type-options': 'nosniff',
     };
     for (const name of ['content-range', 'accept-ranges', 'etag', 'last-modified']) {
       if (upstream.headers.has(name)) outgoing[name] = upstream.headers.get(name);
@@ -96,7 +101,7 @@ async function serveBookResource(req, res, relative, route, target) {
   } finally { res.off('close', disconnected); }
 }
 
-async function serveContentBook(req, res, relative, route) {
+async function serveContentBook(req, res, relative, route, assets) {
   const inner = relative.slice(route.directory.length + 1), document = route.document;
   let text, type;
   if (inner === 'book.json') {
@@ -104,10 +109,11 @@ async function serveContentBook(req, res, relative, route) {
     type = types['.json'];
   } else {
     const language = Object.keys(document.metadata.editions).find(code => document.metadata.editions[code].book === inner);
-    if (language) { text = renderBookPage({ ...route.book, keywordWeights: route.keywordWeights }, language, relative); type = types['.html']; }
+    if (language) { text = renderBookPage({ ...route.book, keywordWeights: route.keywordWeights }, language, relative, { agent: true }); type = types['.html']; }
     else if (inner === 'Animation/index.html' && document.metadata.animation) { text = renderAnimationPage(route.book, relative, { agent: true }); type = types['.html']; }
   }
   if (text !== undefined) {
+    if (type === types['.html']) text = assets.linkVersions(text, relative);
     res.writeHead(200, { 'content-type': type, 'cache-control': PUBLIC_CACHE, 'x-content-type-options': 'nosniff', 'content-length': Buffer.byteLength(text) });
     res.end(req.method === 'HEAD' ? undefined : text);
     return;
@@ -145,13 +151,20 @@ export function createSiteServer(siteRoot, { dataDir: submissionDataDir = dataDi
   let canonicalRoot = fs.realpathSync(siteRoot);
   let bookRoutes = remoteRoutes(siteRoot);
   const canonicalLiveRoot = liveSiteRoot ? fs.realpathSync(liveSiteRoot) : null;
+  let assets = createAssetVersions(canonicalRoot, canonicalLiveRoot);
+  let previousAssets;
+  const librarian = startCatalogueRecommendations();
+  let catalogueGeneration = 0;
   let store;
   const getStore = () => store ||= new DashboardStore(submissionDataDir, { manageApprovals });
   const pointsPolicy = async () => manageApprovals ? loadPointsPolicy(submissionDataDir) : defaultPoints;
-  const catalogue = () => {
-    try { return JSON.parse(fs.readFileSync(path.join(currentSiteRoot, 'collection.json'), 'utf8')).books || []; }
-    catch (error) { if (error.code === 'ENOENT') return []; throw error; }
+  const readCatalogue = root => {
+    try { return JSON.parse(fs.readFileSync(path.join(root, 'collection.json'), 'utf8')); }
+    catch (error) { if (error.code === 'ENOENT') return { books: [] }; throw error; }
   };
+  let snapshot = readCatalogue(siteRoot);
+  let catalogueResponse = createCatalogueView(snapshot.books || [], snapshot.keywords);
+  const catalogue = () => snapshot.books || [];
   const pendingGrants = new Map();
   const rememberMember = async (user, policy, {waitForCredits = false} = {}) => {
     const store = getStore();
@@ -221,7 +234,17 @@ export function createSiteServer(siteRoot, { dataDir: submissionDataDir = dataDi
         res.end(payload);
         return;
       }
+      if (pathname === '/catalogue' && req.method === 'POST') {
+        const request = JSON.parse((await readBody(req, 16 * 1024)).toString());
+        if (typeof request?.query !== 'string' || request.query.length > 2000) throw new Error('Invalid library question');
+        const results = await librarian.recommend(path.join(currentSiteRoot, 'collection.json'), catalogueGeneration, request.query.trim(), request.language);
+        const result = JSON.stringify({ results });
+        res.writeHead(200, { 'content-type': types['.json'], 'cache-control': 'no-store' });
+        res.end(result);
+        return;
+      }
       if (!['GET', 'HEAD'].includes(req.method)) { res.writeHead(405); res.end(); return; }
+      if (pathname === '/catalogue') { catalogueResponse.respond(req, res, url); return; }
       if (pathname === '/health') { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"ok":true}'); return; }
       if (pathname === '/api/session') {
         const user = await verifyUser(req, url, Buffer.alloc(0));
@@ -244,11 +267,35 @@ export function createSiteServer(siteRoot, { dataDir: submissionDataDir = dataDi
       const relative = decoded === '/' ? 'index.html' : safeRelative(decoded.slice(1).endsWith('/') ? decoded.slice(1) + 'index.html' : decoded.slice(1));
       const remote = bookRoutes.find(route => relative.startsWith(`${route.directory}/`));
       if (remote) {
-        await serveContentBook(req, res, relative, remote);
+        await serveContentBook(req, res, relative, remote, assets);
         return;
       }
-      let real = await fsp.realpath(path.join(currentSiteRoot, relative)).catch(() => null);
+      const requestedHash = url.searchParams.get('v');
+      const currentAssets = assets;
+      if (isVersionedAsset(relative) && /^[a-f0-9]{64}$/.test(requestedHash || '')) {
+        const current = currentAssets.asset(relative);
+        const version = current?.hash === requestedHash ? current : previousAssets?.asset(relative);
+        if (version?.hash !== requestedHash) {
+          res.writeHead(410, { 'cache-control': 'no-store' });
+          res.end();
+          return;
+        }
+        const headers = {
+          'cache-control': isAuthenticatedPath(`/${relative}`) ? PRIVATE_CACHE : 'public, max-age=31536000, immutable',
+          'content-type': types[path.extname(relative).toLowerCase()],
+          'x-content-type-options': 'nosniff',
+          etag: `"${version.hash}"`,
+        };
+        if (req.headers['if-none-match']?.split(/\s*,\s*/).includes(headers.etag)) {
+          res.writeHead(304, headers); res.end(); return;
+        }
+        res.writeHead(200, { ...headers, 'content-length': version.bytes.length });
+        res.end(req.method === 'HEAD' ? undefined : version.bytes);
+        return;
+      }
+      const snapshotRoot = currentSiteRoot;
       let root = canonicalRoot;
+      let real = await fsp.realpath(path.join(snapshotRoot, relative)).catch(() => null);
       let servedLive = false;
       if (canonicalLiveRoot && !['collection.js', 'collection.json'].includes(relative) && !relative.startsWith('books/')) {
         const live = await fsp.realpath(path.join(canonicalLiveRoot, relative)).catch(() => null);
@@ -259,9 +306,20 @@ export function createSiteServer(siteRoot, { dataDir: submissionDataDir = dataDi
       if (!stat.isFile()) { res.writeHead(404); res.end(); return; }
       const contentType = types[path.extname(real).toLowerCase()] || 'application/octet-stream';
       const revalidated = servedLive || /(?:^|\/)(collection\.js|collection\.json|[^/]+\.html)$/.test(relative);
+      const assetHash = currentAssets.asset(relative)?.hash;
+      const etag = assetHash && `"${assetHash}"`;
       const cacheControl = isMedia(contentType) || isAuthenticatedPath(`/${relative}`) ? PRIVATE_CACHE
-        : revalidated ? PUBLIC_CACHE : 'public, max-age=300';
-      res.writeHead(200, { 'content-type': contentType, 'content-length': stat.size, 'cache-control': cacheControl, 'x-content-type-options': 'nosniff' });
+        : revalidated || url.searchParams.has('v') ? PUBLIC_CACHE : 'public, max-age=300';
+      const headers = { 'content-type': contentType, 'cache-control': cacheControl, 'x-content-type-options': 'nosniff', ...(etag && { etag }) };
+      if (etag && req.headers['if-none-match']?.split(/\s*,\s*/).includes(etag)) { res.writeHead(304, headers); res.end(); return; }
+      if (contentType === types['.html']) {
+        const source = await fsp.readFile(real, 'utf8');
+        const html = currentAssets.linkVersions(source, relative);
+        res.writeHead(200, { ...headers, 'content-length': Buffer.byteLength(html) });
+        res.end(req.method === 'HEAD' ? undefined : html);
+        return;
+      }
+      res.writeHead(200, { ...headers, 'content-length': stat.size });
       if (req.method === 'HEAD') { res.end(); return; }
       fs.createReadStream(real).pipe(res);
     } catch (error) {
@@ -273,12 +331,19 @@ export function createSiteServer(siteRoot, { dataDir: submissionDataDir = dataDi
   server.setSiteRoot = nextRoot => {
     const nextCanonical = fs.realpathSync(nextRoot);
     const nextRoutes = remoteRoutes(nextRoot);
+    const nextSnapshot = readCatalogue(nextRoot);
+    const nextResponse = createCatalogueView(nextSnapshot.books || [], nextSnapshot.keywords);
     canonicalRoot = nextCanonical;
     currentSiteRoot = nextRoot;
     bookRoutes = nextRoutes;
+    snapshot = nextSnapshot;
+    catalogueResponse = nextResponse;
+    catalogueGeneration++;
+    previousAssets = assets;
+    assets = createAssetVersions(nextCanonical, canonicalLiveRoot);
   };
   server.getDashboardStore = getStore;
-  server.once('close', () => store?.close());
+  server.once('close', () => { librarian.close(); store?.close(); });
   return server;
 }
 

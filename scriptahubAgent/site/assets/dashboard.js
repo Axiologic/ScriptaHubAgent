@@ -1,3 +1,4 @@
+import { catalogue } from "./catalogue-client.js";
 import { showToast } from './notifications.js';
 import './reading.js';
 import { hasRevisionInstructions, newSubmissionId } from './submission-policy.js';
@@ -18,7 +19,7 @@ const bookDialogBook = document.querySelector('#dashboard-book-dialog-book');
 const bookDialogClose = bookDialog.querySelector('button');
 let bookDialogSelection, bookDialogContentKey;
 let data, view = 'books', adminView = 'settings', mutation = false, initialViewApplied = false;
-let publishedBooks = globalThis.SCRIPTA_COLLECTION?.books || [];
+let publishedBooks = [];
 const disclosureStates = new Map();
 const requestRowSnapshots = new WeakMap();
 const requestTypes = {
@@ -140,10 +141,15 @@ async function load({ background = false } = {}) {
   const changed = JSON.stringify(overview) !== JSON.stringify(data);
   // Stable polling responses must not replace disclosures or in-progress review controls.
   if (background && !changed) return;
-  const catalogue = await fetch(new URL('collection.json', root), {cache:'no-store'})
-    .then(response => response.ok ? response.json() : null).catch(() => null);
+  const ids = [...new Set([...overview.books.map(book => book.id),
+    ...overview.changes.map(change => change.book_id), ...overview.tasks.map(task => task.book_id)].filter(Boolean))];
+  const pages = [];
+  for (let offset = 0; offset < ids.length; offset += 40) {
+    pages.push(catalogue('summaries', { id: ids.slice(offset, offset + 40) }));
+  }
+  const summaries = await Promise.all(pages).catch(() => null);
   data = overview;
-  if (Array.isArray(catalogue?.books)) publishedBooks = catalogue.books;
+  if (summaries) publishedBooks = summaries.flatMap(page => page.books);
   render();
   if (!initialViewApplied) {
     initialViewApplied = true;
@@ -203,10 +209,7 @@ function card(title, state, subtitle, heading = 'h2') {
 }
 async function suggest(book) {
   try {
-    const response = await fetch(new URL('collection.json', root), { cache: 'no-store' });
-    if (!response.ok) throw Error(t('Could not load the book for editing.'));
-    const catalogue = await response.json();
-    const published = catalogue.books.find(item => item.id === book.id);
+    const { book: published } = await catalogue('book', { id: book.id });
     if (!published) {
       showToast(t('Suggestions are available once the book has a published edition.'), 'info');
       return;
@@ -445,9 +448,7 @@ function changeCard(change, {showBookLink, showStatus, openDetails}) {
       const header = element('header', undefined, 'dashboard-annotation-header');
       const passage = button('View passage', async () => {
         try {
-          const response=await fetch(new URL('collection.json',root),{cache:'no-store'});
-          if(!response.ok)throw Error('Could not open the book context.');
-          const catalogue=await response.json(), book=catalogue.books.find(book=>book.id===change.book_id);
+          const { book } = await catalogue('book', { id: change.book_id });
           if(!book)throw Error('This book is not available in the catalogue.');
           const url=globalThis.ScriptaReading.readingUrl(book,item.language,'read',document.documentElement.lang,root);
           const confirm = change.payload.annotationAnchors?.[item.id];

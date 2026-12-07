@@ -35,6 +35,12 @@ export function normalizeContentBook(document) {
   };
 }
 
+function bookContext(book, root, agent) {
+  if (!agent) return `<script src="${root}collection.js"></script>`;
+  const { keywords, keywordIds, keywordWeights, ...context } = book;
+  return `<script type="application/json" id="book-context">${JSON.stringify(context).replace(/</g, '\\u003c')}</script>`;
+}
+
 function pageRoot(relative) { return '../'.repeat(contentPath(relative).split('/').length - 1); }
 function readingHref(book, language, format, root) {
   const key = format === 'short' ? 'shortContent' : 'fullContent';
@@ -44,7 +50,7 @@ function readingHref(book, language, format, root) {
   return root + 'reader/index.html?' + query({ id: `${book.id}:${book.currentEdition || 'edition-1'}:${target}:${format}`, book: book.directory, language: target, lang: language, format, mode: format === 'short' ? 'ten-minute' : 'full', title: localized(book.title, language), html: '../' + edition[key], back: '../' + (book.editions[editionLanguage(book, language, 'book')].book) + '?lang=' + language, ...(edition.pdf ? { pdf: '../' + edition.pdf } : {}) });
 }
 
-export function renderBookPage(book, language, relative = book.editions[editionLanguage(book, language, 'book')]?.book) {
+export function renderBookPage(book, language, relative = book.editions[editionLanguage(book, language, 'book')]?.book, { agent = false } = {}) {
   if (!LANGUAGES[language]) throw new Error('Unsupported page language');
   const root = pageRoot(relative), words = labels[language];
   const title = localized(book.title, language), description = localized(book.shortDescription, language);
@@ -78,10 +84,10 @@ export function renderBookPage(book, language, relative = book.editions[editionL
 <article class="book-hero"><button class="cover-link" type="button" data-cover-preview aria-label="${escape(title)}"><img data-book-cover data-book-id="${escape(book.id)}" ${localized(book.coverUrl, language) ? `src="${escape(root + localized(book.coverUrl, language))}"` : ""} alt="${escape(title)}"></button><div class="book-details"><div class="book-copy"><p class="eyebrow">${escape(book.category)} · ScriptaHub</p><h1>${escape(title)}</h1><p class="book-subtitle">${escape(localized(book.subtitle, language))}</p><p class="lead" data-text-show>${escape(description)}</p></div><div class="book-actions">${actions.join('')}</div><nav class="book-side-actions" aria-label="Book tools"><a class="button button-quiet" data-animation-link href="${escape(animation)}">Animation</a>${tools}${collaborators}</nav><p class="book-availability-note" data-book-availability-note><span>Full text: ${escape(fullLanguages)}</span><span>Editions: ${book.editionCount || 1}</span></p></div><aside class="book-keyword-widget" aria-label="${escape(words[8])}"><div class="keyword-cloud book-keyword-cloud" data-book-keyword-cloud></div></aside></article>
 <section class="book-introduction" id="about-book" aria-labelledby="about-book-title"><div><p class="eyebrow">ScriptaHub</p><h2 id="about-book-title">${escape(words[3])}</h2>${paragraphs.map(p => `<p>${escape(p)}</p>`).join('')}</div></section>
 <footer class="site-footer"><a class="footer-wordmark" href="${root}index.html">ScriptaHub.com</a><nav aria-label="Legal">${['terms', 'privacy', 'cookies', 'notice', 'ai'].map(key => `<a data-footer-${key} data-legal-link href="${root}legal/${key}.html?lang=${language}">${key}</a>`).join('')}</nav><span class="footer-status">© ${new Date().getUTCFullYear()} ScriptaHub</span></footer></main>
-<script src="${root}assets/keyword-cloud.js?v=shared-dialog-1"></script><script>ScriptaKeywordCloud.mount(document.querySelector('[data-book-keyword-cloud]'),${keywordJSON},{showInstruction:false});</script><script src="${root}collection.js"></script>${scripts}</body></html>\n`;
+<script src="${root}assets/keyword-cloud.js?v=shared-dialog-1"></script><script>ScriptaKeywordCloud.mount(document.querySelector('[data-book-keyword-cloud]'),${keywordJSON},{showInstruction:false});</script>${bookContext(book, root, agent)}${scripts}</body></html>\n`;
 }
 
 export function renderAnimationPage(book, relative = book.directory + '/Animation/index.html', { agent = false } = {}) {
   const root = pageRoot(relative);
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(localized(book.title, Object.keys(book.editions)[0]))} · Animation · ScriptaHub</title><link rel="stylesheet" href="${root}assets/site.css?v=book-workflow-header-1"><link rel="stylesheet" href="${root}assets/animation.css"><link rel="stylesheet" href="${root}assets/controls.css?v=uniform-controls-2"></head><body data-app-page="true" data-animation-book="${book.id}"><script src="${root}collection.js"></script>${['shf/shf-player.js', 'animation.js', 'reading.js', 'text-show.js', 'book-view.js?v=animation-layout-4', ...(agent ? ['workflow-bridge.js?v=animation-cost-1'] : []), 'workflow.js?v=book-workflow-header-1', 'site.js'].map(name => `<script src="${root}assets/${name}"></script>`).join('')}</body></html>\n`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(localized(book.title, Object.keys(book.editions)[0]))} · Animation · ScriptaHub</title><link rel="stylesheet" href="${root}assets/site.css?v=book-workflow-header-1"><link rel="stylesheet" href="${root}assets/animation.css"><link rel="stylesheet" href="${root}assets/controls.css?v=uniform-controls-2"></head><body data-app-page="true" data-animation-book="${book.id}">${bookContext(book, root, agent)}${['shf/shf-player.js', 'animation.js', 'reading.js', 'text-show.js', 'book-view.js?v=animation-layout-4', 'site.js', ...(agent ? ['workflow-bridge.js?v=animation-cost-1'] : []), 'workflow.js?v=book-workflow-header-1'].map(name => `<script src="${root}assets/${name}"></script>`).join('')}</body></html>\n`;
 }

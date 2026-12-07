@@ -195,8 +195,8 @@ test('manifest marks exactly the D29 routes and only public ones', async () => {
   const short = route => route.path.slice(mount.length) || '/';
   assert.ok(routes.every(route => route.path === mount + '/' || route.path.startsWith(mount + '/')));
   assert.deepEqual(routes.filter(route => route.cache === 'page').map(short).sort(), [...pageMarks].sort());
-  assert.deepEqual(routes.filter(route => route.cache === 'never').map(short), ['/health']);
-  assert.equal(routes.filter(route => route.cache === 'immutable').length, 0, 'no content-addressed URL exists');
+  assert.deepEqual(routes.filter(route => route.cache === 'never').map(short), ['/health', '/catalogue']);
+  assert.equal(routes.filter(route => route.cache === 'immutable').length, 0, 'wildcard routes must not mark unversioned assets immutable');
   for (const route of routes.filter(route => route.cache !== undefined)) assert.equal(route.access, 'public', route.path);
   assert.equal(routes.find(route => short(route) === '/').cache, undefined, 'the bare mount stays unmarked');
   assert.ok(routes.filter(route => route.access === 'authenticated').length >= 8);

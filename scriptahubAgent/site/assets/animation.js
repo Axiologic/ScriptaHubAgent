@@ -1,7 +1,6 @@
 (() => {
   'use strict';
-  const collection = globalThis.SCRIPTA_COLLECTION;
-  if (!collection) return;
+  const context = document.getElementById("book-context");
   const root = new URL('../', document.currentScript.src);
   const words = {
     en: { back: 'Back to book', loading: 'Loading the presentation…', error: 'The presentation could not load. Reload this page to try again.', preview: 'Narrated presentation' },
@@ -15,7 +14,7 @@
   };
   const lang = () => words[document.documentElement.lang] ? document.documentElement.lang : 'en';
   const url = (file, language=lang()) => { const u=new URL(file,root);u.searchParams.set('lang',language);return u.href; };
-  const book = collection.books.find(b => b.id === document.body.dataset.animationBook);
+  const book = context ? JSON.parse(context.textContent) : globalThis.SCRIPTA_COLLECTION?.books?.find(b => b.id === document.body.dataset.animationBook);
   if(!book?.animation)return;
   // A page URL alone never requests sound: the matching same-tab click token is
   // consumed once, before loading, and is absent from bookmarks/history/reloads.

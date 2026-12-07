@@ -2,9 +2,13 @@
   "use strict";
 
   const siteRoot = new URL("../", document.currentScript.src);
-  const collection = globalThis.SCRIPTA_COLLECTION;
+  const supportedLanguages = globalThis.ScriptaSiteLanguages || globalThis.SCRIPTA_COLLECTION?.supportedLanguages;
   const root = document.querySelector("[data-workflow-content]");
-  if (!collection || !root) return;
+  if (!supportedLanguages || !root) return;
+  const embeddedContext = document.getElementById("book-context");
+  const directory = new URLSearchParams(location.search).get("book");
+  let book = embeddedContext ? JSON.parse(embeddedContext.textContent) :
+    globalThis.SCRIPTA_COLLECTION?.books?.find(item => item.directory === directory || item.id === document.body.dataset.animationBook);
 
   const text = {
     en: {
@@ -299,8 +303,8 @@
 
   const escape = (value) => String(value ?? "").replace(/[&<>'"]/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;" })[character]);
   const params = () => new URLSearchParams(location.search);
-  const language = () => collection.supportedLanguages.some((item) => item.code === document.documentElement.lang) ? document.documentElement.lang : "en";
-  const activeBook = () => collection.books.find((book) => document.body.dataset.animationBook ? book.id === document.body.dataset.animationBook : book.directory === params().get("book"));
+  const language = () => supportedLanguages.some((item) => item.code === document.documentElement.lang) ? document.documentElement.lang : "en";
+  const activeBook = () => book;
   const field = (label, name, type = "text", wide = false, placeholder = "", required = false, extraClass = "") => `<label class="form-field${wide ? " form-field-wide" : ""}${extraClass ? ` ${extraClass}` : ""}"><span>${escape(label)}</span><input type="${type}" name="${name}" placeholder="${escape(placeholder)}"${required ? " required" : ""}></label>`;
   const textarea = (label, name, placeholder, required = false, extraClass = "", maxLength) => `<label class="form-field form-field-wide${extraClass ? ` ${extraClass}` : ""}"><span>${escape(label)}</span><textarea name="${name}" placeholder="${escape(placeholder)}"${maxLength ? ` maxlength="${maxLength}"` : ""}${required ? " required" : ""}></textarea></label>`;
   const coverFields = ["coverStyle", "coverPalette", "coverComposition"];
@@ -1073,7 +1077,7 @@
       .filter(code => edition.pdf?.[code] || Object.values(edition.readers?.[code] || {}).some(Boolean));
     if (!languages.length) return '';
     const selected = languages.includes(lang) ? lang : languages.includes('en') ? 'en' : languages[0];
-    const languageName = code => collection.supportedLanguages.find(item => item.code === code)?.name || code;
+    const languageName = code => supportedLanguages.find(item => item.code === code)?.name || code;
     const selector = languages.length > 1
       ? `<select data-edition-language aria-label="${escape(editionLanguageLabels[lang])}">${languages.map(code =>
         `<option value="${escape(code)}"${code === selected ? ' selected' : ''}>${escape(languageName(code))}</option>`).join('')}</select>`
@@ -1202,7 +1206,7 @@
     }
     const target = reading.locale(params().get("target") || lang);
     const format = reading.formatName(params().get("format"));
-    root.innerHTML = `${backToBook(book, lang)}${pageHero("ScriptaHub", words.title, words.lead)}<section class="workflow-layout"><form class="workflow-form" data-translation-form><div class="form-grid"><label class="form-field"><span>${escape(words.target)}</span><select name="target">${collection.supportedLanguages.map(({ code, name }) => `<option value="${code}"${code === target ? " selected" : ""}>${escape(name)}</option>`).join("")}</select></label><label class="form-field"><span>${escape(words.format)}</span><select name="format"><option value="read"${format === "read" ? " selected" : ""}>${escape(words.full)}</option><option value="short"${format === "short" ? " selected" : ""}>${escape(words.short)}</option></select></label>${textarea(words.note, "note", "")}</div><div data-translation-available hidden><p>${escape(words.available)}</p><a class="button" data-translation-read>${escape(words.read)}</a></div><button class="workflow-submit" type="submit">${escape(submitLabels[lang])}</button><p class="workflow-note" data-translation-mail-note>${escape(ScriptaContributionBridge.note(lang))}</p><p class="workflow-status" data-workflow-status aria-live="polite"></p></form>${bookContext(book, lang, { ...text[lang], back: words.back })}</section>`;
+    root.innerHTML = `${backToBook(book, lang)}${pageHero("ScriptaHub", words.title, words.lead)}<section class="workflow-layout"><form class="workflow-form" data-translation-form><div class="form-grid"><label class="form-field"><span>${escape(words.target)}</span><select name="target">${supportedLanguages.map(({ code, name }) => `<option value="${code}"${code === target ? " selected" : ""}>${escape(name)}</option>`).join("")}</select></label><label class="form-field"><span>${escape(words.format)}</span><select name="format"><option value="read"${format === "read" ? " selected" : ""}>${escape(words.full)}</option><option value="short"${format === "short" ? " selected" : ""}>${escape(words.short)}</option></select></label>${textarea(words.note, "note", "")}</div><div data-translation-available hidden><p>${escape(words.available)}</p><a class="button" data-translation-read>${escape(words.read)}</a></div><button class="workflow-submit" type="submit">${escape(submitLabels[lang])}</button><p class="workflow-note" data-translation-mail-note>${escape(ScriptaContributionBridge.note(lang))}</p><p class="workflow-status" data-workflow-status aria-live="polite"></p></form>${bookContext(book, lang, { ...text[lang], back: words.back })}</section>`;
     const form = root.querySelector("[data-translation-form]");
     restoreDraft(form);
     prepareContributionForm(form,lang);
@@ -1248,6 +1252,14 @@
     else renderEditions(lang);
   }
 
-  document.addEventListener("scriptahub:language", (event) => render(event.detail.language));
-  render();
+  const initialize = () => {
+    document.addEventListener("scriptahub:language", event => render(event.detail.language));
+    render();
+  };
+  if (!directory || book || document.body.dataset.workflowPage === "create") initialize();
+  else import(new URL("assets/catalogue-client.js", siteRoot))
+    .then(({ catalogue }) => catalogue("book", { directory }))
+    .then(result => { book = result.book; })
+    .catch(error => console.error(error))
+    .finally(initialize);
 })();

@@ -130,6 +130,7 @@ test('fork requests require an explicit reusable source licence before fetching 
   const submit = async license => {
     const sourceBook = {...book,title:{en:'Original book'},license};
     await fs.writeFile(path.join(site,'collection.json'),JSON.stringify({books:[sourceBook]}));
+    server.setSiteRoot(site);
     const form = new FormData();
     form.set('metadata',JSON.stringify({submissionId:crypto.randomUUID(),kind:'fork',bookId:id,language:'en',
       confirmedCost:0,agreementVersion:'2026-09-10',agreementAccepted:true,
