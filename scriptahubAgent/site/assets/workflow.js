@@ -788,12 +788,17 @@
     });
   }
 
+  const bookLanguageLabels = {
+    en: "Book language", fr: "Langue du livre", de: "Buchsprache", es: "Idioma del libro",
+    pt: "Idioma do livro", it: "Lingua del libro", ro: "Limba cărții", pl: "Język książki",
+  };
+
   function renderCreate(lang) {
     const words = text[lang], copy = creationCopy[lang] || creationCopy.en, fields = createFieldLabels[lang];
     const [descriptionLabel, descriptionHint] = descriptionCopy[lang];
     const kinds = ['manuscript','book-proposal'];
     const covers = kind => `<input type="hidden" name="coverMode" value="generate"><section class="create-cover-panel">${bookCover(lang,kind)}</section>`;
-    const select = (name, label, options) => `<label class="form-field"><span>${escape(label)}</span><select name="${name}">${options.map(([value,caption]) => `<option value="${value}">${escape(caption)}</option>`).join('')}</select></label>`;
+    const select = (name, label, options, {selected, fieldClass = ''} = {}) => `<label class="form-field${fieldClass ? ' ' + fieldClass : ''}"><span>${escape(label)}</span><select name="${name}">${options.map(([value,caption]) => `<option value="${escape(value)}"${value === selected ? ' selected' : ''}>${escape(caption)}</option>`).join('')}</select></label>`;
     const manuscript = `<div class="create-book-brief">
       ${field(copy.displayedTitle,"titles","text",false,fields.titleHint,false,"create-title-field")}
       ${sourceDocuments(lang, 'manuscript', true)}
@@ -801,7 +806,11 @@
       ${select('readerTypography',copy.typography,[['source',copy.sourceType],['readable',copy.readable]])}
     </div>
       ${covers('manuscript')}`;
-    const prompt = `<div class="create-book-brief">${field(fields.title,"titles","text",false,fields.titleHint,false,"create-title-field")}${textarea(descriptionLabel,"description",descriptionHint,true,"create-description-field")}</div>
+    const prompt = `<div class="create-book-brief">
+      ${field(fields.title,"titles","text",false,fields.titleHint,false,"create-title-field")}
+      ${select('bookLanguage', bookLanguageLabels[lang], supportedLanguages.map(({code,name}) => [code,name]), {selected:lang,fieldClass:'create-language-field'})}
+      ${textarea(descriptionLabel,"description",descriptionHint,true,"create-description-field")}
+    </div>
       <section class="create-preferences-panel">${bookInstructions(words.prompt,instructionLabels[lang],lang)}</section>${covers('book-proposal')}<p class="workflow-note create-cost" data-creation-cost role="status"></p>`;
     document.title = `${copy.title} · ScriptaHub`;
     const choices = [[copy.manuscript,copy.manuscriptHint,'<path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6m-6 4h6"/>'],

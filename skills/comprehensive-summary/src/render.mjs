@@ -1,14 +1,11 @@
-import path from 'node:path';
 import { readFileSync } from 'node:fs';
 import { escape } from './dom.mjs';
-import { C, wordCount, draftText } from './core.mjs';
+import { wordCount, draftText } from './core.mjs';
 const css = readFileSync(
   new URL('../assets/summary.css', import.meta.url),
   'utf8'
 );
-export function renderSummary(job, chapters, synthesis, draft) {
-  const ui =
-    C.UI_STRINGS[job.language.split('-')[0].toLowerCase()] ?? C.UI_STRINGS.en;
+export function renderSummary(job, draft) {
   const paragraph = p =>
     `<p data-clusters="${escape(
       p.clusterIds.join(' ')
@@ -22,27 +19,6 @@ export function renderSummary(job, chapters, synthesis, draft) {
           s.heading
         )}</h2>${s.paragraphs.map(paragraph).join('')}</section>`
     )
-    .join('');
-  const rows = synthesis.clusters
-    .filter(c => c.selected)
-    .map(c => {
-      const links = c.chapterIds.map(id => {
-        const ch = chapters.find(c => c.id === id),
-          href =
-            path
-              .relative(path.dirname(job.output), job.source)
-              .split(path.sep)
-              .join('/') + (ch.anchor ? '#' + ch.anchor : '');
-        return `<a href="${escape(href)}">${escape(
-          id === 'front-matter' ? ui.front : ch.title
-        )}</a>`;
-      });
-      return `<tr data-cluster="${escape(c.id)}" data-source-units="${escape(
-        c.sourceUnitIds.join(' ')
-      )}"><th scope="row">${escape(c.label)}</th><td>${escape(
-        c.synthesis
-      )}</td><td>${links.join('; ')}</td></tr>`;
-    })
     .join('');
   return `<!doctype html>
 <html lang="${escape(job.language)}">
@@ -66,13 +42,6 @@ export function renderSummary(job, chapters, synthesis, draft) {
 ${sections}
 <section id="conclusion">${draft.conclusion.map(paragraph).join('')}</section>
 </article>
-<details data-source-map><summary>${escape(ui.map)}</summary>
-<table><thead><tr><th>${escape(ui.idea)}</th><th>${escape(
-    ui.summary
-  )}</th><th>${escape(
-    ui.chapters
-  )}</th></tr></thead><tbody>${rows}</tbody></table>
-</details>
 </main></body></html>
 `;
 }

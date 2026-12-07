@@ -163,6 +163,11 @@ test('multilingual summary requires the accepted output and passing receipt for 
     directory, step: 'prepare-manuscript', completionId: 'ee786c9e-8bc6-40a1-b4a4-3f5a38ea58d0',
   }, call);
   await assert.rejects(completeDraft, /Missing source audit for en/);
+  task.values = {bookLanguage:'fr'};
+  await atomicJson(directory + '/run-state/claimed.json', {task});
+  await assert.rejects(completeDraft, /must use the language selected in the form: fr/);
+  task.values.bookLanguage = 'en';
+  await atomicJson(directory + '/run-state/claimed.json', {task});
   const candidate = {file: await fs.realpath(draft.path), sha256:draft.sha256};
   const report = await atomicJson(directory + '/validation/source-layout/en/report.json', {
     scope:'edition_layout_regression', status:'passed', autoCorrect:false, approvedChanges:0,

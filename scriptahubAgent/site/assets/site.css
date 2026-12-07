@@ -2213,12 +2213,20 @@ body[data-animation-book] .workflow-layout {grid-template-columns:minmax(0,1fr)}
 [data-workflow-page="create"] [data-create-mode="book-proposal"] .create-form-grid {
   grid-template-areas: "brief" "instructions" "cover" "cost";
 }
+[data-create-mode="book-proposal"] .create-book-brief {
+  grid-template-areas: "title language" "description description";
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: end;
+}
+.create-language-field { grid-area: language; }
 .create-cost { grid-area: cost; margin: 0; }
 @media (max-width: 700px) {
   .create-methods,
   [data-create-mode="manuscript"] .create-book-brief,
+  [data-create-mode="book-proposal"] .create-book-brief,
   [data-revision-workflow] .create-book-brief { grid-template-columns: minmax(0, 1fr); }
   [data-create-mode="manuscript"] .create-book-brief { grid-template-areas: "title" "files"; }
+  [data-create-mode="book-proposal"] .create-book-brief { grid-template-areas: "title" "language" "description"; }
   [data-revision-workflow] .create-book-brief { grid-template-areas: "description" "sources" "files"; }
 }
 

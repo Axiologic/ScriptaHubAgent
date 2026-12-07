@@ -70,7 +70,10 @@ test('frozen reference preparation, states, exact HTML and validation', async t 
   await fs.writeFile(path.join(job, 'draft.json'), data.files['draft.json']);
   assert.deepEqual(await jobStatus(job), data.states[3]);
   const r = await buildJob(job);
-  assert.equal(await fs.readFile(r.artifact, 'utf8'), data.html);
+  const summaryHtml = await fs.readFile(r.artifact, 'utf8');
+  assert.equal(summaryHtml, data.html);
+  assert.doesNotMatch(summaryHtml, /data-source-map|<details[\s>]/i);
+  assert.match(summaryHtml, /data-clusters="[^"]+" data-source-units="[^"]+"/);
   assert.deepEqual(await validateSummary(source, r.artifact), data.validation);
   assert.equal(await fs.readFile(source, 'utf8'), data.source);
 });

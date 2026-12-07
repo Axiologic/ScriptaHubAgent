@@ -32,57 +32,21 @@
   "DEFAULT_WPM": 200,
   "UI_STRINGS": {
     "ro": {
-      "minutes": "min",
-      "words": "cuvinte",
-      "map": "Harta ideilor și capitolelor",
-      "idea": "Idee",
-      "summary": "Sinteză",
-      "chapters": "Capitole-sursă",
       "front": "Material introductiv"
     },
     "en": {
-      "minutes": "min",
-      "words": "words",
-      "map": "Idea and chapter map",
-      "idea": "Idea",
-      "summary": "Summary",
-      "chapters": "Source chapters",
       "front": "Front matter"
     },
     "it": {
-      "minutes": "min",
-      "words": "parole",
-      "map": "Mappa delle idee e dei capitoli",
-      "idea": "Idea",
-      "summary": "Sintesi",
-      "chapters": "Capitoli fonte",
       "front": "Materiale introduttivo"
     },
     "es": {
-      "minutes": "min",
-      "words": "palabras",
-      "map": "Mapa de ideas y capítulos",
-      "idea": "Idea",
-      "summary": "Síntesis",
-      "chapters": "Capítulos fuente",
       "front": "Material introductorio"
     },
     "de": {
-      "minutes": "Min.",
-      "words": "Wörter",
-      "map": "Ideen- und Kapitelübersicht",
-      "idea": "Idee",
-      "summary": "Zusammenfassung",
-      "chapters": "Quellkapitel",
       "front": "Einführendes Material"
     },
     "fr": {
-      "minutes": "min",
-      "words": "mots",
-      "map": "Carte des idées et des chapitres",
-      "idea": "Idée",
-      "summary": "Synthèse",
-      "chapters": "Chapitres sources",
       "front": "Documents liminaires"
     }
   },

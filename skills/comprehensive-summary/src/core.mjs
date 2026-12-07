@@ -327,7 +327,7 @@ export async function prepareJob(
     sourceTitle: title,
     audience: 'educated general reader',
     format: 'unified thematic essay',
-    traceability: 'collapsible source map excluded from reading time',
+    traceability: 'source-unit and cluster references on each paragraph',
     shortDurationPolicy:
       'prioritize the central message and highest-ranked ideas',
     selectionWeights: { centrality: 0.5, recurrence: 0.25, originality: 0.25 },
@@ -723,20 +723,12 @@ export async function buildJob(input, { overwrite = false } = {}) {
     );
   const { renderSummary } = await import('./render.mjs'),
     candidate = path.join(dir, 'candidate.html');
-  await fs.writeFile(
-    candidate,
-    renderSummary(
-      job,
-      (await readJson(path.join(dir, 'chapters.json'))).chapters,
-      synthesis,
-      draft
-    )
-  );
+  await fs.writeFile(candidate, renderSummary(job, draft));
   const { validateSummary } = await import('./validation.mjs');
   const report = await validateSummary(
     path.join(dir, 'source-original.html'),
     candidate,
-    { intendedSource: job.source, expectedLanguage: job.language }
+    { expectedLanguage: job.language }
   );
   await writeJson(path.join(dir, 'report.json'), report);
   if (report.status === 'failed')

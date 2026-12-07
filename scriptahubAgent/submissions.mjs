@@ -1,4 +1,5 @@
 import { submissionCreditCost } from './points-policy.mjs';
+import { LANGUAGES } from './content-book-schema.mjs';
 import { annotations } from './annotations.mjs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -34,7 +35,10 @@ function validateMeta(meta) {
   annotations(meta);
   if (meta.bookId !== undefined && !/^bk-[a-z0-9]+$/.test(meta.bookId)) throw new Error('Invalid book ID');
   if (meta.targetBookId !== undefined && !/^bk-[a-z0-9]+$/.test(meta.targetBookId)) throw new Error('Invalid target book ID');
-  if (meta.language !== undefined && !/^(en|fr|de|es|pt|it|ro|pl)$/.test(meta.language)) throw new Error('Invalid language');
+  if (meta.language !== undefined && !Object.hasOwn(LANGUAGES, meta.language)) throw new Error('Invalid language');
+  if (meta.kind === 'book-proposal' && meta.values.bookLanguage !== undefined && !Object.hasOwn(LANGUAGES, meta.values.bookLanguage)) {
+    throw new Error('Choose a supported book language.');
+  }
 }
 
 function fileKind(filename, bytes) {

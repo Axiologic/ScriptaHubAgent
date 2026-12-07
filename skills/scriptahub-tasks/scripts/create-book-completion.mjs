@@ -161,6 +161,10 @@ export async function completeCreateBookPhase({directory, step, completionId}, c
     const primary = ctx.editorialSource;
     const direct = ctx.manuscriptEditions;
     requireEvidence(primary?.language && (!direct || Object.hasOwn(direct, primary.language)), 'Missing the pinned editorial source');
+    if (task.type === 'scriptahub.book-proposal' && task.values?.bookLanguage) {
+      requireEvidence(primary.language === task.values.bookLanguage,
+        'The original book must use the language selected in the form: ' + task.values.bookLanguage);
+    }
     const editions = Object.entries(direct ?? {[primary.language]: primary});
     const languageList = editions.map(([language]) => language);
     for (const [language, source] of editions) {

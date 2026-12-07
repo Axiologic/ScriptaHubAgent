@@ -1,6 +1,6 @@
 ---
 name: comprehensive-summary
-description: Create a comprehensive, same-language HTML summary of a large semantic HTML book for a requested reading duration. Analyze every content chapter, identify the central message, semantically recurring themes and distinctive original ideas, then synthesize a source-traceable unified essay with a collapsible chapter map. Use chapter-aligned approximately 32k-character batches, parallel analysis, strict word-budget and evidence validation, and the active LLM. Do not use for direct PDF input or translation.
+description: Create a comprehensive, same-language HTML summary of a large semantic HTML book for a requested reading duration. Analyze every content chapter, identify the central message, semantically recurring themes and distinctive original ideas, then synthesize a source-traceable unified essay. Use chapter-aligned approximately 32k-character batches, parallel analysis, strict word-budget and evidence validation, and the active LLM. Do not use for direct PDF input or translation.
 ---
 
 ## ScriptaHub deployment
@@ -20,7 +20,7 @@ Use this skill when the user wants a book summarized to a requested reading time
 3. Read all of `context.json`, `chapters.json`, and each ready batch. Analyze up to `recommendedParallelAnalyses` batches concurrently and submit each candidate with batch-contract/submit-batch using the exact analysis schema from [references/job-format.md](references/job-format.md). Do not ask for per-batch confirmation.
 4. Repeat `status` until it returns `synthesis_required`. Read every analysis, merge split chapters, identify the book's central message, cluster semantic recurrence, preserve distinctive ideas, and write `synthesis.json` with the exact schema.
 5. Run `status` again. When it returns `draft_required`, read the synthesis and relevant analyses, then write `draft.json`. Produce a thematic, unified essay for an educated general reader, not a list of chapter summaries.
-6. Respect the word range in `job.json`. Count the title, dek, thematic headings, paragraphs, and conclusion; exclude the generated source map. If short, add only supported nuance or evidence. If long, remove redundancy before removing central or original ideas.
+6. Respect the word range in `job.json`. Count the title, dek, thematic headings, paragraphs, and conclusion. If short, add only supported nuance or evidence. If long, remove redundancy before removing central or original ideas.
 7. Run `scripts/comprehensivesummary build JOB`, then independently run `scripts/comprehensivesummary validate SOURCE --html OUTPUT`. Repair only rejected artifacts and retry without asking the user.
 
 ## Selection rules
@@ -44,7 +44,7 @@ Use this skill when the user wants a book summarized to a requested reading time
 
 ## Completion standard
 
-Deliver only after every content chapter has a valid analysis, the evidence graph is complete, all source-bound factual tokens are supported, the main essay fits the job's word range, and the generated HTML passes structural validation. Keep the actual word count and estimated reading time in the technical report and hidden document metadata; do not render them in the user-facing page or handoff. LLM review and deterministic checks improve traceability but cannot guarantee perfect factual or interpretive accuracy.
+Deliver only after every content chapter has a valid analysis, the evidence graph is complete, all source-bound factual tokens are supported, the main essay fits the job's word range, and the generated HTML passes structural validation. Keep source tracing on paragraph attributes. Keep the actual word count and estimated reading time in the technical report and hidden document metadata; do not render them in the user-facing page or handoff. LLM review and deterministic checks improve traceability but cannot guarantee perfect factual or interpretive accuracy.
 
 ## Runtime
 

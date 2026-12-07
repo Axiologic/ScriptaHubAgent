@@ -3,7 +3,7 @@
 Captured on 2026-09-09 from the original implementation before replacement.
 Document fixtures record source HTML, prepared job files, workflow states,
 rendered HTML bytes and validation reports. Temporary absolute paths are replaced
-with a fixture-root token. Recorded source bytes remain unchanged.
+with a fixture-root token. Recorded source bytes remain unchanged. The summary fixture reflects the essay-only layout and retains paragraph-level source evidence.
 
 Original source SHA256 values:
 

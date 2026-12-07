@@ -1,7 +1,7 @@
 {
   "title": "Comprehensive Summary",
   "family": "document-summarization",
-  "summary": "Builds source-traceable, reading-time-targeted HTML essays, excludes explicit copyright sections, and keeps budget metrics out of the reader-facing page.",
+  "summary": "Builds source-traceable, reading-time-targeted HTML essays with source evidence in paragraph attributes and budget metrics in hidden metadata and reports.",
   "aliases": [
     "comprehensiveSummary",
     "comprehensive-summary",

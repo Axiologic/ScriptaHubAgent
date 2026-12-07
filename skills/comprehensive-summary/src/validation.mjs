@@ -1,5 +1,4 @@
 import fs from 'node:fs/promises';
-import path from 'node:path';
 import {
   parse,
   elements,
@@ -14,13 +13,12 @@ import {
   normalizeLanguage,
   wordCount,
   factTokens,
-  exists,
   resolve
 } from './core.mjs';
 export async function validateSummary(
   sourcePath,
   targetPath,
-  { intendedSource, expectedLanguage } = {}
+  { expectedLanguage } = {}
 ) {
   sourcePath = resolve(sourcePath);
   targetPath = resolve(targetPath);
@@ -110,26 +108,6 @@ export async function validateSummary(
       'Summary contains numbers, dates, URLs, emails, or DOI values absent from the source.',
       unsupported
     );
-  const map = first(
-    target,
-    n => n.name === 'details' && has(n, 'data-source-map')
-  );
-  if (!map || !named(map, 'table'))
-    finding('source-map', 'The collapsible source map is missing.');
-  else
-    for (const a of elements(map, n => n.name === 'a' && has(n, 'href'))) {
-      const href = a.attribs.href;
-      if (/^[A-Za-z][A-Za-z0-9+.-]*:|^[#/]/.test(href)) continue;
-      const part = href.split('#')[0].split('?')[0];
-      let local = path.resolve(path.dirname(targetPath), part);
-      if (
-        intendedSource &&
-        path.basename(part) === path.basename(intendedSource)
-      )
-        local = intendedSource;
-      if (!(await exists(local)))
-        finding('source-link', `Source-map link does not resolve: ${href}`);
-    }
   const ids = elements(target, n => has(n, 'id')).map(n => n.attribs.id),
     duplicates = [...new Set(ids.filter((id, i) => ids.indexOf(id) !== i))];
   if (duplicates.length)
@@ -173,7 +151,6 @@ export async function validateSummary(
       estimatedMinutes: wpm
         ? Math.round((actualWords / wpm) * 100) / 100
         : null,
-      sourceMapRows: map ? elements(map, n => n.name === 'tr').length - 1 : 0,
       unsupportedFactualTokens: unsupported.length,
       duplicateParagraphs: repeated
     },

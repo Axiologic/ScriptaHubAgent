@@ -110,6 +110,14 @@ try {
   });
   await assertManuscriptGrid(false);
   await openPrompt();
+  const bookLanguage = prompt.getByLabel('Limba cărții');
+  assert.equal(await bookLanguage.inputValue(),'ro');
+  assert.equal(await manuscript.locator('[name="bookLanguage"]').count(),0);
+  await bookLanguage.selectOption('fr');
+  const promptTitle = await prompt.locator('[name="titles"]').boundingBox();
+  const languageBox = await bookLanguage.boundingBox();
+  assert.ok(Math.abs(promptTitle.y + promptTitle.height - languageBox.y - languageBox.height) < 1);
+  assert.ok(languageBox.x > promptTitle.x);
   assert.equal(await prompt.locator('[name="documents"]').count(),0);
   assert.equal(await prompt.locator('[name="coverImage"]').count(),1);
   await prompt.locator('[name="description"]').fill('Un ghid despre grădinărit urban.');
@@ -122,18 +130,25 @@ try {
   await openPrompt();
   assert.match(await prompt.locator('[name="description"]').inputValue(),/grădinărit urban/);
   assert.equal(await prompt.locator('[name="coverDescription"]').inputValue(),'Coperta ghidului');
+  assert.equal(await bookLanguage.inputValue(),'fr');
 
   await page.setViewportSize({width:390,height:844});
   await assertPageAlignment(prompt,true);
   await prompt.getByText(/8 credite/).waitFor();
+  const mobileTitle = await prompt.locator('[name="titles"]').boundingBox();
+  const mobileLanguage = await bookLanguage.boundingBox();
+  assert.ok(Math.abs(mobileTitle.x - mobileLanguage.x) < 1 && mobileLanguage.y > mobileTitle.y);
   const fit=await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth);
   assert.equal(fit,true);
   await prompt.locator('[name="titles"]').fill('Ghid urban');
   await prompt.locator('[data-contract-accept]').check();
-  await Promise.all([
+  const [submitted] = await Promise.all([
+    page.waitForRequest(request => request.method() === 'POST' && request.url().endsWith('/api/submissions')),
     page.waitForURL(/account\/dashboard\.html\?lang=ro&tab=books&book=bk-/),
     prompt.getByRole('button',{name:'Generează cartea'}).click(),
   ]);
+  assert.match(submitted.postData(), /"bookLanguage":"fr"/);
+  assert.match(submitted.postData(), /"language":"ro"/);
   const newBook=page.locator('.dashboard-book-new');
   await newBook.getByText('Ghid urban',{exact:true}).waitFor();
   assert.match(await newBook.textContent(),/Confirmarea creditelor|Se confirmă creditele/i);

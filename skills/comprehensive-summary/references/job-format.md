@@ -155,7 +155,7 @@ Write `draft.json` only after synthesis passes:
 
 Section IDs must match the synthesis outline. Every paragraph needs selected cluster IDs and valid source-unit IDs. All booleans are mandatory and true. Adjust the draft until its counted words fall within the range recorded in `job.json`.
 
-The built HTML keeps word-budget and estimated-duration values in the validation report and hidden metadata only. It must not render those internal metrics as reader-facing content.
+The built HTML presents the essay and keeps source references in paragraph attributes. It keeps word-budget and estimated-duration values in the validation report and hidden metadata only. It must not render those internal metrics as reader-facing content.
 
 ## Runtime
 
