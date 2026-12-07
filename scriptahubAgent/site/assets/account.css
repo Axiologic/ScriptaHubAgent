@@ -157,6 +157,14 @@
   margin: 0;
 }
 .account-source-dialog-form .site-dialog-actions { margin-top: 24px; }
+.account-source-submit { position: relative; }
+.account-source-submit > .account-spinner {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+}
+.account-source-submit > .account-spinner[hidden] { display: none; }
+.account-source-dialog-form[aria-busy="true"] .account-source-submit-label { opacity: 0; }
 .account-source-dialog-form input { width: 100%; }
 .account-source-dialog-form .account-policy-help { margin: 6px 0 0; }
 .account-source-dialog-form > p:first-child { margin-top: 0; }
@@ -199,17 +207,17 @@
   margin: 0;
   color: var(--muted);
 }
-.account-payment-spinner {
+.account-spinner, .account-payment-spinner {
   flex: none;
   width: 1em;
   height: 1em;
   border: 2px solid currentColor;
   border-right-color: transparent;
   border-radius: 50%;
-  animation: account-payment-spin .7s linear infinite;
+  animation: account-spin .7s linear infinite;
 }
 .account-payment-dialog [hidden] { display: none; }
-@keyframes account-payment-spin { to { transform: rotate(360deg); } }
+@keyframes account-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) {
-  .account-payment-spinner { animation: none; }
+  .account-spinner, .account-payment-spinner { animation: none; }
 }

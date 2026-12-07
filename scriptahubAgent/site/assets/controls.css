@@ -10,7 +10,7 @@
 :root body :is(.site-shell, dialog, [role="dialog"], [popover], .reader-app) :is(
   button:not(.cover-link), .button, .button-link, .form-file-button, .keyword-clear,
   .edition-downloads a, .book-card-actions a, .library-categories a,
-  .book-card-details, .featured-book-actions a, .book-side-actions a, .librarian-result-action, .librarian-feedback-link,
+  .book-card-details, .featured-book-actions a, .book-side-actions a,
   .reader-back, .reader-virtual-page, .reader-language select,
   .header-home, .header-create, .header-all-books, .header-account,
   input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="hidden"], [type="image"], [type="color"]),

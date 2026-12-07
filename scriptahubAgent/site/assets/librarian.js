@@ -7,14 +7,14 @@
   let pending;
 
   const text = {
-    en: { kicker: "AI Librarian", results: (count) => `${count} ${count === 1 ? "recommendation" : "recommendations"}`, score: "match", keywords: "Matched ideas", details: "View Book", feedback: "Help improve these recommendations", feedbackNote: "Tell us what the Librarian understood well or missed." },
-    fr: { kicker: "Bibliothécaire IA", results: (count) => `${count} recommandation${count > 1 ? "s" : ""}`, score: "correspondance", keywords: "Idées correspondantes", details: "Voir le livre", feedback: "Améliorer ces recommandations", feedbackNote: "Dites-nous ce que le bibliothécaire a bien compris ou oublié." },
-    de: { kicker: "KI-Bibliothekar", results: (count) => `${count} Empfehlung${count === 1 ? "" : "en"}`, score: "Treffer", keywords: "Passende Ideen", details: "Buch ansehen", feedback: "Diese Empfehlungen verbessern", feedbackNote: "Sagen Sie uns, was der Bibliothekar richtig verstanden oder übersehen hat." },
-    es: { kicker: "Bibliotecario IA", results: (count) => `${count} recomendación${count === 1 ? "" : "es"}`, score: "coincidencia", keywords: "Ideas relacionadas", details: "Ver libro", feedback: "Ayuda a mejorar estas recomendaciones", feedbackNote: "Cuéntanos qué entendió bien el Bibliotecario o qué pasó por alto." },
-    pt: { kicker: "Bibliotecário IA", results: (count) => `${count} recomendação${count === 1 ? "" : "ões"}`, score: "correspondência", keywords: "Ideias relacionadas", details: "Ver livro", feedback: "Ajude a melhorar estas recomendações", feedbackNote: "Conte-nos o que o Bibliotecário entendeu bem ou deixou escapar." },
-    it: { kicker: "Bibliotecario IA", results: (count) => `${count} raccomandazion${count === 1 ? "e" : "i"}`, score: "corrispondenza", keywords: "Idee corrispondenti", details: "Vedi il libro", feedback: "Aiuta a migliorare questi consigli", feedbackNote: "Dicci che cosa il Bibliotecario ha capito bene o non ha colto." },
-    ro: { kicker: "Bibliotecarul AI", results: (count) => `${count} ${count === 1 ? "recomandare" : "recomandări"}`, score: "potrivire", keywords: "Idei potrivite", details: "Vezi cartea", feedback: "Ajută-ne să îmbunătățim recomandările", feedbackNote: "Spune-ne ce a înțeles bine Bibliotecarul și ce i-a scăpat." },
-    pl: { kicker: "Bibliotekarz AI", results: (count) => `${count} rekomendacj${count === 1 ? "a" : "i"}`, score: "dopasowanie", keywords: "Pasujące idee", details: "Zobacz książkę", feedback: "Pomóż ulepszyć rekomendacje", feedbackNote: "Powiedz nam, co Bibliotekarz dobrze zrozumiał, a co pominął." },
+    en: { kicker: "AI Librarian", results: (count) => `${count} ${count === 1 ? "recommendation" : "recommendations"}`, score: "match", keywords: "Matched ideas", details: "View Book", feedback: "Help improve these recommendations" },
+    fr: { kicker: "Bibliothécaire IA", results: (count) => `${count} recommandation${count > 1 ? "s" : ""}`, score: "correspondance", keywords: "Idées correspondantes", details: "Voir le livre", feedback: "Améliorer ces recommandations" },
+    de: { kicker: "KI-Bibliothekar", results: (count) => `${count} Empfehlung${count === 1 ? "" : "en"}`, score: "Treffer", keywords: "Passende Ideen", details: "Buch ansehen", feedback: "Diese Empfehlungen verbessern" },
+    es: { kicker: "Bibliotecario IA", results: (count) => `${count} recomendación${count === 1 ? "" : "es"}`, score: "coincidencia", keywords: "Ideas relacionadas", details: "Ver libro", feedback: "Ayuda a mejorar estas recomendaciones" },
+    pt: { kicker: "Bibliotecário IA", results: (count) => `${count} recomendação${count === 1 ? "" : "ões"}`, score: "correspondência", keywords: "Ideias relacionadas", details: "Ver livro", feedback: "Ajude a melhorar estas recomendações" },
+    it: { kicker: "Bibliotecario IA", results: (count) => `${count} raccomandazion${count === 1 ? "e" : "i"}`, score: "corrispondenza", keywords: "Idee corrispondenti", details: "Vedi il libro", feedback: "Aiuta a migliorare questi consigli" },
+    ro: { kicker: "Bibliotecarul AI", results: (count) => `${count} ${count === 1 ? "recomandare" : "recomandări"}`, score: "potrivire", keywords: "Idei potrivite", details: "Vezi cartea", feedback: "Ajută-ne să îmbunătățim recomandările" },
+    pl: { kicker: "Bibliotekarz AI", results: (count) => `${count} rekomendacj${count === 1 ? "a" : "i"}`, score: "dopasowanie", keywords: "Pasujące idee", details: "Zobacz książkę", feedback: "Pomóż ulepszyć rekomendacje" },
   };
   const noMatch = {
     en: "No books match this question yet. Try another subject or browse the full library.",
@@ -29,11 +29,11 @@
 
   const escape = (value) => String(value ?? "").replace(/[&<>'"]/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;" })[character]);
   const currentLanguage = () => text[document.documentElement.lang] ? document.documentElement.lang : "en";
-  function resultMarkup(result, index, maximum, language, words) {
+  function resultMarkup(result, maximum, language, words) {
     const book = result.book;
     const relevance = maximum > 0 ? Math.max(1, Math.round(result.score / maximum * 100)) : 0;
     const matched = result.keywords.length ? result.keywords : (book.keywords?.[language] || book.keywords?.en || []).slice(0, 3);
-    return ScriptaBookView.markup(book, {variant: "librarian", language, rank: index + 1,
+    return ScriptaBookView.markup(book, {variant: "librarian", language,
       relevance, scoreLabel: words.score, keywords: matched, keywordsLabel: words.keywords});
   }
 
@@ -64,7 +64,19 @@
     const feedbackRequest = query ? `#${new URLSearchParams({ request: query }).toString()}` : "";
     document.title = `${words.kicker} · ScriptaHub`;
     ScriptaBookView.unmount(root);
-    root.innerHTML = `<section class="librarian-results librarian-results-page" aria-live="polite"><header><div><p class="eyebrow">${escape(words.results(results.length))}</p><h1>“${escape(query)}”</h1></div></header><div class="librarian-results-list">${results.length ? results.map((result, index) => resultMarkup(result, index, maximum, language, words)).join("") : `<p>${escape(noMatch[language])} <a href="../all-books/index.html?lang=${language}">${escape(language === "ro" ? "Toate cărțile" : "All Books")}</a></p>`}</div><div class="librarian-results-help"><a class="librarian-feedback-link" href="feedback.html?${feedbackParams.toString()}${feedbackRequest}"><span>${escape(words.feedback)}</span><small>${escape(words.feedbackNote)}</small></a></div></section>`;
+    root.innerHTML = `
+      <section class="workflow-hero workflow-hero-compact">
+        <div>
+          <p class="eyebrow">${escape(words.kicker)}</p>
+          <h1>“${escape(query)}”</h1>
+          <p class="lead" role="status">${escape(words.results(results.length))}</p>
+        </div>
+        <a class="button button-quiet" href="feedback.html?${feedbackParams.toString()}${escape(feedbackRequest)}">${escape(words.feedback)}</a>
+      </section>
+      <div class="librarian-results-list">
+        ${results.length ? results.map(result => resultMarkup(result, maximum, language, words)).join("") :
+          `<p class="workflow-message">${escape(noMatch[language])} <a href="../all-books/index.html?lang=${language}">${escape(language === "ro" ? "Toate cărțile" : "All Books")}</a></p>`}
+      </div>`;
     ScriptaBookView.mount(root);
   }
 

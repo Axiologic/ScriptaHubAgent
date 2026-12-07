@@ -66,7 +66,7 @@ body[data-home-page="true"] .mascot-question button{border-radius:50%!important}
 :root body[data-home-page="true"] .home-feature-strip:focus-within{outline:2px solid var(--green);outline-offset:3px}
 :root body[data-home-page="true"] .home-feature-strip .mission-featured-cover{grid-row:1;grid-column:1;width:112px;max-width:112px;justify-self:center;align-self:center}
 :root body[data-home-page="true"] .home-feature-strip .mission-book-icon img{box-shadow:none}
-:root body[data-home-page="true"] .home-feature-strip .featured-book-card{grid-row:1;grid-column:2;height:auto;min-height:0;padding:0;background:none;border:0;box-shadow:none;backdrop-filter:none;overflow:visible}
+:root body[data-home-page="true"] .home-feature-strip .featured-book-card{grid-row:1;grid-column:2;z-index:6;pointer-events:none;height:auto;min-height:0;padding:0;background:none;border:0;box-shadow:none;backdrop-filter:none;overflow:visible}
 :root body[data-home-page="true"] .home-feature-strip h2{font-size:clamp(1.2rem,1.8vw,1.55rem);line-height:1.12}
 :root body[data-home-page="true"] .home-feature-strip .featured-book-description{font-size:.86rem;line-height:1.42;margin-top:8px}
 :root body[data-home-page="true"] .home-feature-strip .featured-book-actions{padding-block:8px}
@@ -112,7 +112,8 @@ body[data-home-page="true"] .mascot-question button{border-radius:50%!important}
  :root body[data-home-page="true"] .home-feature-strip .featured-book-copy>.eyebrow{margin-top:0;line-height:1}
  :root body[data-home-page="true"] .home-feature-strip .featured-book-actions{margin-top:auto;padding:0;flex:none}
 }
-:root body[data-home-page="true"] .featured-book-actions{position:relative;z-index:6;align-items:flex-end}
+:root body[data-home-page="true"] .featured-book-card :is(a,.featured-book-keywords > span[title]){pointer-events:auto}
+:root body[data-home-page="true"] .featured-book-actions{align-items:flex-end}
 :root body[data-home-page="true"] .featured-book-actions a{display:inline-flex;align-items:center;justify-content:center;min-height:34px;padding:0 14px;border:1px solid var(--green);border-radius:7px;background:var(--button-bg);color:var(--button-ink);font-size:var(--action-font-size);font-weight:760;letter-spacing:.01em;text-decoration:none}
 :root body[data-home-page="true"] .featured-book-actions a:hover,:root body[data-home-page="true"] .featured-book-actions a:focus-visible{background:var(--button-hover);border-color:var(--button-hover);color:var(--button-ink)}
 :root body[data-home-page="true"] .featured-book-actions a:focus-visible{outline:2px solid var(--green);outline-offset:3px}

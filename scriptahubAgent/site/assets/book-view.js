@@ -26,9 +26,15 @@
   const description = (data, className = 'description', loop = data.loop || false) => `<p class="${className}" data-text-show data-text-show-loop="${loop}" lang="${escape(data.language)}">${escape(data.description)}</p>`;
   const title = (data, tag = 'h2', link = true) => `<${tag}>${link ? `<a href="${escape(data.href)}">${escape(data.title)}</a>` : escape(data.title)}</${tag}>`;
   const status = data => data.status ? `<p class="publication-status">${escape(data.status)}</p>` : '';
-  const action = (data, className = 'book-card-details') => `<a class="${className}" href="${escape(data.href)}">${className === 'librarian-result-action-cell' ? `<span>${escape(data.details)}</span>` : escape(data.details)}</a>`;
+  const action = (data, className = 'book-card-details') => `<a class="${className}" href="${escape(data.href)}">${escape(data.details)}</a>`;
   const cover = (data, className = '') => `<a class="${className}" href="${escape(data.href)}" aria-label="${escape(`${data.details}: ${data.title}`)}"><img data-book-cover data-book-id="${escape(data.id)}" ${data.thumbnail ? `src="${escape(data.thumbnail)}"` : ""} alt="${escape(data.title)}" loading="lazy" decoding="async"></a>`;
-  const keywords = (data, className, values = data.keywords.slice(0, 5), label = '') => `<div class="${className}"${label ? ` aria-label="${escape(label)}"` : ''}>${values.map(value => `<span>${escape(value)}</span>`).join('')}</div>`;
+  const keywords = (data, className, {values = data.keywords.slice(0, 5), label = '', tooltip = false} = {}) => {
+    const tags = values.map(value => {
+      const text = escape(value);
+      return `<span${tooltip ? ` title="${text}"` : ''}>${text}</span>`;
+    });
+    return `<div class="${className}"${label ? ` aria-label="${escape(label)}"` : ''}>${tags.join('')}</div>`;
+  };
 
   function markup(book, options = {}) {
     const data = model(book, options.language);
@@ -37,11 +43,23 @@
     const identity = `data-book-view="${escape(options.variant || 'catalogue')}" data-book-id="${escape(data.id)}"`;
     switch (options.variant) {
       case 'featured':
-        return `<div class="featured-book-copy" ${identity}><p class="eyebrow">${escape(options.kicker)}</p><p class="featured-book-category">${escape(data.category)}</p>${status(data)}${title(data)}${keywords(data, 'featured-book-keywords')}${description(data, 'featured-book-description')}<nav class="book-card-actions featured-book-actions">${action(data)}</nav></div>`;
+        return `<div class="featured-book-copy" ${identity}><p class="eyebrow">${escape(options.kicker)}</p><p class="featured-book-category">${escape(data.category)}</p>${status(data)}${title(data)}${keywords(data, 'featured-book-keywords', {tooltip: true})}${description(data, 'featured-book-description')}<nav class="book-card-actions featured-book-actions">${action(data)}</nav></div>`;
       case 'page':
         return `<div class="book-copy" ${identity}><p class="eyebrow">${escape(options.kicker || data.category)} · ScriptaHub</p>${title(data, 'h1', false)}${data.subtitle ? `<p class="book-subtitle">${escape(data.subtitle)}</p>` : ''}${description(data, 'lead', options.loop ?? true)}</div>`;
       case 'librarian':
-        return `<article class="librarian-result" ${identity}>${cover(data, 'librarian-result-cover')}${action(data, 'librarian-result-action-cell')}<div class="librarian-result-copy"><div class="librarian-result-meta"><span class="librarian-rank">${String(options.rank).padStart(2,'0')}</span><span>${escape(data.category)}</span><span>${escape(options.relevance)}% ${escape(options.scoreLabel)}</span></div>${status(data)}${title(data)}${keywords(data, 'librarian-result-keywords', options.keywords, options.keywordsLabel)}${description(data)}${action(data, 'button librarian-result-action')}</div></article>`;
+        return `<article class="book-card librarian-result" ${identity}>
+          ${cover(data, 'librarian-result-cover')}
+          <div class="librarian-result-copy">
+            <div class="librarian-result-meta">
+              ${data.category ? `<p class="category">${escape(data.category)}</p>` : ''}
+              <span>${escape(options.relevance)}% ${escape(options.scoreLabel)}</span>
+            </div>
+            ${title(data, 'h2')}${status(data)}
+            ${data.description ? `<p class="description" lang="${escape(data.language)}">${escape(data.description)}</p>` : ''}
+            ${options.keywords?.length ? keywords(data, 'librarian-result-keywords', {values: options.keywords, label: options.keywordsLabel}) : ''}
+          </div>
+          ${action(data, 'button button-quiet')}
+        </article>`;
       case 'context':
         return `<aside class="workflow-context" ${identity}><img data-book-cover data-book-id="${escape(data.id)}" ${data.thumbnail ? `src="${escape(data.thumbnail)}"` : ""} alt="">${title(data, 'h2', false)}${description(data)}${action(data, 'button button-quiet')}</aside>`;
       case 'compact-context': {

@@ -79,9 +79,25 @@ export async function mountSources(host, api) {
     cancel.addEventListener('click',() => dialog.close());
     const submit = button(adding ? t('Add repository','Adaugă repo')
       : removing ? t('Remove','Elimină') : t('Save','Salvează'),'submit');
+    const label = el('span',submit.textContent,{className:'account-source-submit-label'});
+    const spinner = el('span','',{className:'account-spinner',hidden:true});
+    spinner.setAttribute('aria-hidden','true');
+    submit.classList.add('account-source-submit');
+    submit.replaceChildren(label,spinner);
+    const status = el('p','',{className:'sr-only'});
+    status.setAttribute('role','status');
     actions.append(cancel,submit);
     form.append(error,actions);
-    dialog.replaceChildren(dialogHeader,form);
+    dialog.replaceChildren(dialogHeader,form,status);
+
+    function setPending(pending) {
+      input.disabled = close.disabled = cancel.disabled = submit.disabled = pending;
+      spinner.hidden = !pending;
+      if (pending) form.setAttribute('aria-busy','true');
+      else form.removeAttribute('aria-busy');
+      status.textContent = pending ? t('Saving repository settings…','Se salvează setările repo-ului…') : '';
+    }
+
     dialog.oncancel = event => { if (submit.disabled) event.preventDefault(); };
     form.addEventListener('submit',async event => {
       event.preventDefault();
@@ -91,20 +107,19 @@ export async function mountSources(host, api) {
       else if (removing) repositories.splice(index,1);
       else repositories[index] = input.value.trim();
 
-      input.disabled = close.disabled = cancel.disabled = submit.disabled = true;
-      form.setAttribute('aria-busy','true');
+      setPending(true);
       error.hidden = true;
       try {
         ({settings:saved} = await api('/settings/sources',{repositories}));
       } catch (failure) {
-        input.disabled = close.disabled = cancel.disabled = submit.disabled = false;
-        form.removeAttribute('aria-busy');
-        error.hidden = false;
+        setPending(false);
         error.textContent = failure.message;
+        error.hidden = false;
         (removing ? submit : input).focus();
         return;
       }
       dialog.close();
+      setPending(false);
       render();
       (list.children[index]?.querySelector('button') || add).focus();
       showToast(t('Settings saved. The catalogue refreshes automatically.','Setările au fost salvate. Catalogul se actualizează automat.'),'success');
