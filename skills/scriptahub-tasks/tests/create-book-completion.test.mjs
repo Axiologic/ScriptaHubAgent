@@ -7,7 +7,77 @@ import test from 'node:test';
 import { completeCreateBookPhase } from '../scripts/create-book-completion.mjs';
 import { atomicJson, writeHandoff } from '../scripts/workflow-checks.mjs';
 
-test('an unfinished package review records progress without issuing a completion receipt', async t => {
+test('phase completion persists an identified handoff before the next phase reads it, without a runtime token', async t => {
+  const previous = process.cwd();
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'book-handoff-'));
+  process.chdir(root);
+  t.after(async () => {
+    process.chdir(previous);
+    await fs.rm(root, {recursive:true, force:true});
+  });
+  const directory = 'tasks/one';
+  const task = {taskId:'one', executionId:'execution-one', runId:'run-one', bookId:'book-one'};
+  await atomicJson(directory + '/run-state/claimed.json', {task});
+  const context = {...task, processingMode:'process', serviceState:'running'};
+  const handoff = await writeHandoff({directory, step:'resume-book', context});
+  const call = () => ({...task, state:'running'});
+  const result = await completeCreateBookPhase({directory, step:'resume-book'}, call);
+  assert.equal(result.path, directory + '/run-state/completed/resume-book.json');
+  const receipt = JSON.parse(await fs.readFile(result.path));
+  assert.equal(receipt.status, 'completed');
+  for (const [key, value] of Object.entries(task)) assert.equal(receipt[key], value);
+  assert.equal(receipt.processingMode, 'process');
+  assert.deepEqual(receipt.artifact, {path:directory + '/run-state/handoff.json', sha256:handoff.sha256});
+  assert.equal(JSON.parse(await fs.readFile(receipt.artifact.path)).context.serviceState, 'running');
+  assert.ok(receipt.outputs.some(output => output.path === receipt.artifact.path && output.sha256 === receipt.artifact.sha256));
+
+  const moderate = () => completeCreateBookPhase({directory, step:'moderate-submission'},
+    tool => tool === 'scriptahub_task_moderate' ? {status:'passed'} : call());
+  await assert.rejects(moderate, /Save the completed moderation handoff/);
+  await writeHandoff({directory, step:'moderate-submission', context});
+  const moderation = await moderate();
+  assert.equal(JSON.parse(await fs.readFile(moderation.path)).step, 'moderate-submission');
+
+  // Non-processing phases forward the same durable context without fabricating book artifacts.
+  await writeHandoff({directory, step:'resume-book', context:{...context, processingMode:'cancel'}});
+  const skipped = await completeCreateBookPhase({directory, step:'process-content'}, () => ({...task, state:'stop_requested'}));
+  const forwarded = JSON.parse(await fs.readFile(skipped.path));
+  assert.equal(forwarded.nextEdgeId, 'editorial-to-package');
+  assert.equal(forwarded.processingMode, 'cancel');
+  assert.equal(forwarded.status, 'completed');
+});
+
+test('edit entry, staging and publication save their own phase files', async t => {
+  const previous = process.cwd();
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'edit-handoff-'));
+  process.chdir(root);
+  t.after(async () => {
+    process.chdir(previous);
+    await fs.rm(root, {recursive:true, force:true});
+  });
+  const directory = 'tasks/one';
+  const task = {taskId:'one', executionId:'execution-one', runId:'run-one', bookId:'book-one', type:'scriptahub.edit'};
+  const context = {...task, processingMode:'process'};
+  await atomicJson(directory + '/run-state/claimed.json', {task});
+  let state = 'running';
+  const call = () => ({...task, state, publication:{executionId:task.executionId, bookId:task.bookId, commit:'a'.repeat(40)}});
+  await writeHandoff({directory, step:'claim-edit', context});
+  await assert.rejects(completeCreateBookPhase({directory, step:'claim-edit'}, call), /Missing approved edit snapshot/);
+  await atomicJson(directory + '/run-state/edit.json', {requests:[]});
+  for (const step of ['claim-edit', 'prepare-edit-package', 'submit-edit']) {
+    await writeHandoff({directory, step, context});
+    if (step === 'submit-edit') {
+      await assert.rejects(completeCreateBookPhase({directory, step}, call), /still unresolved/);
+      await assert.rejects(fs.access(directory + '/run-state/completed/' + step + '.json'), {code:'ENOENT'});
+      state = 'completed';
+    }
+    const result = await completeCreateBookPhase({directory, step}, call);
+    assert.equal(result.path, directory + '/run-state/completed/' + step + '.json');
+    assert.equal(JSON.parse(await fs.readFile(result.path)).step, step);
+  }
+});
+
+test('an unresolved publication does not issue a completion file', async t => {
   const previous = process.cwd();
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'book-completion-'));
   process.chdir(root);
@@ -16,7 +86,6 @@ test('an unfinished package review records progress without issuing a completion
     await fs.rm(root, {recursive:true, force:true});
   });
   const directory = 'tasks/one', step = 'publish-result';
-  const completionId = 'a02eb494-65fc-490d-be4a-f4795971938f';
   const task = {taskId:'one', executionId:'execution-one', runId:'run-one', bookId:'book-one'};
   await atomicJson(directory + '/run-state/claimed.json', {task});
   await writeHandoff({directory, step:'validate-final', context:{...task, processingMode:'process'}});
@@ -26,10 +95,8 @@ test('an unfinished package review records progress without issuing a completion
     assert.deepEqual(input, {executionId:task.executionId, stage:'package', action:'status'});
     return {status:'pending', completedUnits:66};
   };
-  await assert.rejects(completeCreateBookPhase({directory, step, completionId}, call), /still unresolved/);
-  const base = '.workflow-completion/' + completionId;
-  assert.deepEqual(JSON.parse(await fs.readFile(base + '.progress.json')), {step, completionId, completedUnits:66});
-  await assert.rejects(fs.stat(base + '.json'), {code:'ENOENT'});
+  await assert.rejects(completeCreateBookPhase({directory, step}, call), /still unresolved/);
+  await assert.rejects(fs.stat(directory + '/run-state/completed/' + step + '.json'), {code:'ENOENT'});
 });
 
 test('final edition validation needs a moderation verdict for its exact inventory', async t => {
@@ -41,7 +108,6 @@ test('final edition validation needs a moderation verdict for its exact inventor
     await fs.rm(root, {recursive:true, force:true});
   });
   const directory = 'tasks/one', step = 'validate-edit';
-  const completionId = 'a02eb494-65fc-490d-be4a-f4795971938f';
   const task = {taskId:'one', executionId:'execution-one', runId:'run-one', bookId:'book-one'};
   await atomicJson(directory + '/run-state/claimed.json', {task});
   const context = {...task, processingMode:'process'};
@@ -55,17 +121,15 @@ test('final edition validation needs a moderation verdict for its exact inventor
   const checkPath = directory + '/run-state/package-check.json';
   await atomicJson(checkPath,{...prepared,approval:{inventory:inventory.path,validation:validation.path}});
   let status = {status:'pending',completedUnits:3};
-  const check = () => completeCreateBookPhase({directory, step, completionId},
+  const check = () => completeCreateBookPhase({directory, step},
     tool => tool === 'scriptahub_task_moderate' ? status : {...task,state:'running'});
   await assert.rejects(check, /Save the completed validate-edit handoff/);
-  const progress = JSON.parse(await fs.readFile('.workflow-completion/'+completionId+'.progress.json'));
-  assert.equal(progress.completedUnits,3);
   await writeHandoff({directory, step, context});
   await assert.rejects(check, /matching moderation verdict/);
   status = {status:'passed',inventorySha256:'a'.repeat(64)};
   await assert.rejects(check, /matching moderation verdict/);
   status.inventorySha256 = inventory.sha256;
-  assert.equal((await check()).path,'.workflow-completion/'+completionId+'.json');
+  assert.equal((await check()).path,directory+'/run-state/completed/'+step+'.json');
   const replacement = await atomicJson(draft.path,{files:['replacement']});
   await assert.rejects(check,/draft inventory changed/);
   await atomicJson(checkPath,{...prepared,inventory:replacement});
@@ -81,7 +145,6 @@ test('multilingual summary requires the accepted output and passing receipt for 
     await fs.rm(root, {recursive:true, force:true});
   });
   const step = 'comprehensive-summary', directory = 'tasks/one';
-  const completionId = 'a02eb494-65fc-490d-be4a-f4795971938f';
   const task = {taskId:'one', executionId:'execution-one', runId:'run-one', bookId:'book-one'};
   const call = async (tool, input) => tool === 'scriptahub_task_moderate' ? {status:input.file ? 'passed' : 'idle'} : {...task, state:'running'};
   const write = async (file, value) => {
@@ -97,7 +160,7 @@ test('multilingual summary requires the accepted output and passing receipt for 
   ])));
   const ctx = {...task, processingMode:'process', editorialSource:sources.en, manuscriptEditions:sources, manuscriptEditorial:{}};
   const save = () => writeHandoff({directory, step, context:ctx});
-  const check = () => completeCreateBookPhase({directory, step, completionId}, call);
+  const check = () => completeCreateBookPhase({directory, step}, call);
   const addResult = async language => {
     const output = await write('editorial/' + language + '.html', 'summary ' + language);
     const receipt = await atomicJson(directory + '/editorial/' + language + '.json', {status:'passed'});
@@ -109,7 +172,7 @@ test('multilingual summary requires the accepted output and passing receipt for 
   await addResult('en');
   await save();
   await assert.rejects(check, /Missing accepted comprehensive-summary for ro/);
-  await assert.rejects(fs.access('.workflow-completion/' + completionId + '.json'), {code:'ENOENT'});
+  await assert.rejects(fs.access(directory + '/run-state/completed/' + step + '.json'), {code:'ENOENT'});
   await addResult('ro');
   await save();
   await check();
@@ -139,7 +202,7 @@ test('multilingual summary requires the accepted output and passing receipt for 
     schemaVersion: 2, books: [{id: task.bookId, path: 'books/book-one/book.json'}],
   });
   const review = () => completeCreateBookPhase({
-    directory, step: 'review-correct', completionId: '61c48feb-c363-4eb5-b280-e9f96aeeb6a7',
+    directory, step: 'review-correct',
   }, call);
   await assert.rejects(review, /Missing staged reading inputs/);
   await atomicJson(directory + '/review/reading-routes-input.json', routes);
@@ -160,7 +223,7 @@ test('multilingual summary requires the accepted output and passing receipt for 
   const draftContext = {...task, processingMode:'process', editorialSource:draft};
   await atomicJson(handoffPath, {step:'prepare-manuscript', context:draftContext});
   const completeDraft = () => completeCreateBookPhase({
-    directory, step: 'prepare-manuscript', completionId: 'ee786c9e-8bc6-40a1-b4a4-3f5a38ea58d0',
+    directory, step: 'prepare-manuscript',
   }, call);
   await assert.rejects(completeDraft, /Missing source audit for en/);
   const candidate = {file: await fs.realpath(draft.path), sha256:draft.sha256};
