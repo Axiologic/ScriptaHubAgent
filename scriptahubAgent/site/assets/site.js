@@ -412,7 +412,7 @@
         toggle.setAttribute('aria-controls', panel.id);
         panel.setAttribute('aria-label', 'Account');
         tools.append(menu);
-        const login = document.createElement('a');
+        const login = menu.querySelector('.header-login') || document.createElement('a');
         login.className = 'header-login';
         const logout = document.createElement('a');
         logout.dataset.headerLogout = '';

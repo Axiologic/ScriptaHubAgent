@@ -52,6 +52,30 @@ test('public static pages, catalogue and live assets answer no-cache', async t =
   assert.equal(cache(await site.get('assets/snapshot.js')), 'public, max-age=300', 'non-live static files keep their existing lifetime');
 });
 
+test('legal URLs deliver the unified header and their own content without the catalogue script', async t => {
+  const server = createSiteServer(path.join(import.meta.dirname, '..', 'site'));
+  await listen(server);
+  t.after(() => close(server));
+  const base = `http://127.0.0.1:${server.address().port}${mount}/legal/`;
+  for (const [page, title] of Object.entries({
+    terms: 'Terms of use', privacy: 'Privacy notice', cookies: 'Cookies and local storage',
+    notice: 'Legal notice', ai: 'AI transparency',
+  })) {
+    const response = await fetch(`${base}${page}.html?lang=ro`);
+    assert.equal(response.status, 200);
+    assert.equal(cache(response), 'no-cache');
+    const html = await response.text();
+    assert.match(html, /<html lang="ro">/);
+    assert.match(html, /<header class="site-header header-unified">/);
+    assert.match(html, /data-all-books-link[^>]+aria-label="Toate cărțile"/);
+    assert.match(html, /<option value="ro" selected>Română<\/option>/);
+    assert.match(html, /data-footer-terms data-legal-link href="terms\.html\?lang=ro">Termeni<\/a>/);
+    assert.ok(html.includes(`<h1>${title}</h1>`), page);
+    assert.doesNotMatch(html, /collection\.js/);
+  }
+  assert.equal((await fetch(new URL('../legal-content/terms.html', base))).status, 404);
+});
+
 test('authenticated static pages stay no-store', async t => {
   const site = await staticSite(t);
   const authed = { headers: { 'x-test-user': 'reader' } };

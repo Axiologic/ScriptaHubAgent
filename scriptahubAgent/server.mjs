@@ -9,6 +9,7 @@ import { pipeline } from 'node:stream/promises';
 import { activeSite, buildSnapshot, resolveCatalogueForSync, safeRelative, snapshotFingerprint, sourceState } from './sync.mjs';
 import { publishedFileUrl, responseText } from './published-content.mjs';
 import { renderAnimationPage, renderBookPage, validateContentBook } from './content-v2.mjs';
+import { renderLegalPage } from './legal-page.mjs';
 import { readBody, readSubmission, saveSubmission, verifyRouterUser } from './submissions.mjs';
 import { startNotificationWorker } from './notifications.mjs';
 import { startCycleWorker } from './cycle-worker.mjs';
@@ -269,6 +270,18 @@ export function createSiteServer(siteRoot, { dataDir: submissionDataDir = dataDi
       const decoded = decodeURIComponent(pathname);
       if (decoded.includes('%') || decoded.includes('\\') || decoded.includes('\0')) throw new Error('Invalid path');
       const relative = decoded === '/' ? 'index.html' : safeRelative(decoded.slice(1).endsWith('/') ? decoded.slice(1) + 'index.html' : decoded.slice(1));
+      if (relative.startsWith('legal/')) {
+        const legal = await renderLegalPage(relative, url.searchParams.get('lang'));
+        if (legal) {
+          const html = assets.linkVersions(legal, relative);
+          res.writeHead(200, {
+            'content-type': types['.html'], 'cache-control': PUBLIC_CACHE,
+            'content-length': Buffer.byteLength(html), 'x-content-type-options': 'nosniff',
+          });
+          res.end(req.method === 'HEAD' ? undefined : html);
+          return;
+        }
+      }
       const remote = bookRoutes.find(route => relative.startsWith(`${route.directory}/`));
       if (remote) {
         await serveContentBook(req, res, relative, remote, assets);
