@@ -66,8 +66,9 @@ export async function prepareReviewUnits(context, files, {prepare=render.bind(nu
         const rendered = JSON.parse(await fs.readFile(path.join(directory,output,'units.json'),'utf8'));
         if (!Array.isArray(rendered) || !rendered.length) throw unavailable();
         for (const unit of rendered) {
-          const image = await fs.readFile(path.join(directory,output,unit.image));
+          const image = unit.image ? await fs.readFile(path.join(directory,output,unit.image)) : null;
           const text = unit.text || '';
+          if (!image && !text) throw unavailable();
           for (let offset=0;offset<Math.max(1,text.length);offset+=7500) add(file,text.slice(offset,offset+8000),image);
         }
         if (key) reviewed.add(key);

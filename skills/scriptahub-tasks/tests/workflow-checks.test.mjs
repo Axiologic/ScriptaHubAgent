@@ -8,7 +8,7 @@ import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {editionPdfInputs, publicationFiles} from '../scripts/publication-files.mjs';
 import {editionReaders, insideRun, writeHandoff, requirePreflight, verifyPackage, readManuscriptEditorial} from '../scripts/workflow-checks.mjs';
-import {moderateContent, publishPackage} from '../scripts/run.mjs';
+import {claimedRunRoot, moderateContent, publishPackage} from '../scripts/run.mjs';
 import {applyManuscriptPresentation, prepareReadingRoutes} from '../scripts/prepare-reading-routes.mjs';
 
 async function inRun(callback) {
@@ -19,6 +19,34 @@ async function inRun(callback) {
 }
 const context = {executionId:'execution-one', runId:'run-one', taskId:'task-one', bookId:'bk-bookone'};
 const catalogueUrl = 'https://github.com/example/books/blob/main/collection.json';
+test('task-relative operations find the claimed flow root from inside the task', async () => inRun(async root => {
+  const taskDirectory = 'tasks/task-one';
+  const nested = path.join(root,taskDirectory,'sources');
+  const state = path.join(root,taskDirectory,'run-state');
+  await fs.mkdir(nested,{recursive:true});
+  await fs.mkdir(state);
+  await fs.writeFile(path.join(state,'claimed.json'),JSON.stringify({taskDirectory,task:context}));
+  assert.equal(await claimedRunRoot({taskDirectory,executionId:context.executionId},nested),root);
+  assert.equal(await claimedRunRoot({directory:taskDirectory},nested),root);
+  await assert.rejects(claimedRunRoot({taskDirectory,executionId:'other'},nested),/does not belong/);
+}));
+
+test('a moderation group fetches visual files only for units that have an image', async () => inRun(async () => {
+  const taskDirectory = 'tasks/task-one';
+  const visual = {position:1,digest:'b'.repeat(64),imageSize:3};
+  const calls = [];
+  const result = await moderateContent(async (_tool, payload) => {
+    calls.push(payload.action);
+    if (payload.action === 'next') return {status:'review',units:[{position:0,text:'Text only'},visual]};
+    assert.equal(payload.position,visual.position);
+    assert.equal(payload.digest,visual.digest);
+    return {size:3,nextOffset:3,data:Buffer.from('png').toString('base64')};
+  },{executionId:context.executionId,stage:'submission',action:'next',batchSize:4,taskDirectory});
+  assert.deepEqual(calls,['next','image']);
+  assert.equal(result.units[0].image,undefined);
+  assert.equal(await fs.readFile(result.units[1].image,'utf8'),'png');
+}));
+
 async function saveDestination(directory, schemaVersion, baseCommit) {
   const file = directory + '/run-state/handoff.json';
   const handoff = JSON.parse(await fs.readFile(file,'utf8').catch(error => {
@@ -656,6 +684,7 @@ test('translated readers share their original stylesheet and fonts inside the pu
     return {path:name,sha256:hash(bytes)};
   };
   await write(directory+'/run-state/claimed.json', JSON.stringify({
+    taskDirectory:directory,
     task:{...context,type:'scriptahub.book-proposal',values:{coverMode:'generate'}}
   }));
   await saveDestination(directory,2,null);

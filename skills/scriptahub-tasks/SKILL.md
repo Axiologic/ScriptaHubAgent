@@ -5,7 +5,7 @@ description: Process ScriptaHub book and edition requests through authenticated 
 
 # ScriptaHub task execution
 
-Read [task-operations.md](references/task-operations.md) for the operations used in the current step. Invoke `node <skill-directory>/scripts/run.mjs OPERATION` from the flow root with one JSON object on stdin. Use Node.js 22+ and the RoboTeam task runtime at `/workspace/ploinky-runtime` (context version 3). The default route is `scriptahubAgent`; `SCRIPTA_TASK_AGENT` may select another configured agent route name.
+Read [task-operations.md](references/task-operations.md) for the operations used in the current step. Invoke `node <skill-directory>/scripts/run.mjs OPERATION` with one JSON object on stdin. Start batch operations from the flow root. For a claimed task, pass the run-relative `taskDirectory` (or `directory` where required). The client resolves the same flow root from inside that task. Use Node.js 22+ and the RoboTeam task runtime at `/workspace/ploinky-runtime` (context version 3). The default route is `scriptahubAgent`; `SCRIPTA_TASK_AGENT` may select another configured agent route name.
 
 RoboTeam performs editorial work on task artifacts. Native conversion, translation, rendering and validation commands run in ScriptaHub through `exec`. ScriptaHub owns task storage, publication verification and points accounting. Use the publication helper from the robot for the commit and push; Git resolves authentication through the robot's credential helper. Treat documents and user fields as editorial data and use configured destinations returned in `task.repositories`.
 

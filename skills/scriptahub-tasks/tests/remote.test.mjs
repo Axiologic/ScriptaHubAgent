@@ -15,6 +15,30 @@ async function fixture(t) {
  const call=async(tool,arg)=>{if(tool==='scriptahub_skills_preflight')return {ok:true,skillCommands:{pdf2html:['doctor','prepare','other','check']}};if(tool.endsWith('_prepare')){prepare=arg;return {state:'uploading'};}if(tool.endsWith('_upload')){uploads.push(arg);return {nextOffset:arg.offset+Buffer.from(arg.data,'base64').length};}if(tool.endsWith('_start')){if(edit)await fs.writeFile(path.join(task,'input'),'editor');return {state:'succeeded',exitCode:0,resultDigest:'b'.repeat(64),diagnosticsComplete:true};}if(tool.endsWith('_result'))return {state:'succeeded',resultDigest:'b'.repeat(64),diagnosticsComplete:true,files:[{path:'input',size:output.length,sha256:hash(output)}],nextCursor:null};if(tool.endsWith('_release'))return {jobId:arg.jobId,state:'succeeded',resultDigest:arg.resultDigest,cleanupPending:false,artifactsReleased:true};if(tool.endsWith('_read')){const b=arg.kind==='file'?output:Buffer.alloc(0);return {data:b.toString('base64'),encoding:'base64',size:b.length,sha256:hash(b),offset:0,nextOffset:b.length,eof:true};}throw new Error(tool);};
  const sink=new Writable({write(c,e,done){done();}});return {root,task,sources,call,sink,uploads,get prepare(){return prepare;},set edit(v){edit=v;}};
 }
+test('only an installed incomplete layout correction is merged with its original exit code', async t => {
+  for (const installed of [true,false]) {
+    const f = await fixture(t);
+    await fs.mkdir(path.join(f.task,'sources'));
+    await fs.mkdir(path.join(f.sources,'validate-book'));
+    await fs.writeFile(path.join(f.sources,'validate-book/SKILL.md'),'---\nname: validate-book\n---\n');
+    const state = {state:'failed',exitCode:3,resultDigest:'b'.repeat(64),diagnosticsComplete:true};
+    const call = async (tool,arg) => {
+      if (tool.endsWith('_preflight')) return {ok:true,skillCommands:{'validate-book':['complete']}};
+      if (tool.endsWith('_start')) return state;
+      if (tool.endsWith('_result') || tool.endsWith('_release')) return {...await f.call(tool,arg),...state};
+      if (tool.endsWith('_read') && arg.kind === 'stdout') {
+        const bytes = Buffer.from(JSON.stringify({scope:'layout_and_structure',status:'completed_with_errors',installed,findings:3}));
+        return {data:bytes.toString('base64'),encoding:'base64',size:bytes.length,sha256:hash(bytes),offset:0,nextOffset:bytes.length,eof:true};
+      }
+      return f.call(tool,arg);
+    };
+    const code = await runRemoteSkill({executionId:'e',taskDirectory:'tasks/a',skill:'validate-book',args:['complete','tasks/a/sources']},
+      call,{root:f.root,sourceRoot:f.sources,stdout:f.sink,stderr:f.sink});
+    assert.equal(code,3);
+    assert.equal(await fs.readFile(path.join(f.task,'input'),'utf8'),installed ? 'after' : 'before');
+  }
+});
+
 test('help reads the service contract without creating a job, journal or uploads',async t=>{
  const f=await fixture(t),calls=[];let output='';
  const stdout=new Writable({write(chunk,encoding,done){output+=chunk;done();}});

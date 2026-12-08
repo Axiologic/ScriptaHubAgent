@@ -177,7 +177,7 @@ export async function publishPackage(call, input, {hook=async()=>{},stageOnly=fa
     });
 }
 
-async function uploadModerationArtifact(call, {executionId, taskDirectory, file}) {
+async function uploadModerationArtifact(call, {executionId, taskDirectory, file, batchSize}) {
     if (!/^tasks\/[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(taskDirectory || '')
         || typeof file !== 'string' || !file.startsWith(taskDirectory + '/')) throw new Error('Use an artifact inside this task');
     return withExecutionLock(process.cwd(),executionId,async () => {
@@ -223,15 +223,26 @@ async function uploadModerationArtifact(call, {executionId, taskDirectory, file}
                 if (response.nextOffset !== offset) throw new Error('Invalid moderation upload acknowledgement');
             }
         }
-        return {artifactId,...await call(tool,{...payload,action:'next',artifactId})};
+        return {artifactId,...await call(tool,{...payload,action:'next',artifactId,batchSize})};
     });
 }
 
 export async function moderateContent(call,input) {
-    const {executionId,stage,action,position,digest,verdict,category,taskDirectory,artifactId} = input;
-    if (stage === 'artifact' && action === 'prepare') return uploadModerationArtifact(call,input);
-    const payload = {executionId,stage,action,position,digest,verdict,category,artifactId};
-    if (action !== 'image') return call('scriptahub_task_moderate',payload);
+    const {executionId,stage,action,position,digest,verdict,category,taskDirectory,artifactId,batchSize,verdicts,file:artifactFile} = input;
+    const payload = {executionId,stage,action,position,digest,verdict,category,artifactId,batchSize,verdicts,file:artifactFile};
+    if (action !== 'image') {
+        const result = stage === 'artifact' && action === 'prepare'
+            ? await uploadModerationArtifact(call,input)
+            : await call('scriptahub_task_moderate',payload);
+        if (result.status !== 'review' || !Array.isArray(result.units)) return result;
+        for (const unit of result.units) {
+            if (!unit.imageSize) continue;
+            const {image} = await moderateContent(call,{executionId,stage,action:'image',taskDirectory,
+                artifactId:result.artifactId ?? artifactId,position:unit.position,digest:unit.digest});
+            unit.image = image;
+        }
+        return result;
+    }
     if (!/^tasks\/[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(taskDirectory || '')
       || !Number.isSafeInteger(position) || position<0 || !/^[a-f0-9]{64}$/.test(digest || '')
       || !['submission','package','artifact'].includes(stage)
@@ -265,6 +276,36 @@ export async function moderateContent(call,input) {
     } finally { await fs.rm(temp,{force:true}); }
 }
 
+export async function claimedRunRoot(input, cwd = process.cwd()) {
+    const taskDirectory = input.taskDirectory ?? input.directory;
+    const executionId = input.executionId ?? input.context?.executionId;
+    const current = await fs.realpath(cwd);
+    if (!/^tasks\/[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(taskDirectory || '')) return current;
+    for (let root = current; ; root = path.dirname(root)) {
+        const taskRoot = path.join(root,taskDirectory);
+        if (root === current || current === taskRoot || current.startsWith(taskRoot + path.sep)) {
+            const claimedPath = path.join(taskRoot,'run-state','claimed.json');
+            let canonical;
+            try { canonical = await fs.realpath(claimedPath); }
+            catch (error) { if (error.code !== 'ENOENT') throw error; }
+            if (canonical) {
+                if (canonical !== claimedPath) throw Error('Invalid claimed task path');
+                const handle = await fs.open(canonical,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
+                let claim;
+                try {
+                    if (!(await handle.stat()).isFile()) throw Error('Invalid claimed task path');
+                    claim = JSON.parse(await handle.readFile('utf8'));
+                } finally { await handle.close(); }
+                if (!claim.task?.executionId || (executionId && claim.task.executionId !== executionId)
+                    || claim.task.taskId !== path.basename(taskDirectory)
+                    || claim.taskDirectory !== taskDirectory) throw Error('Task directory does not belong to this execution');
+                return root;
+            }
+        }
+        if (path.dirname(root) === root) return current;
+    }
+}
+
 export async function retryPublication(call,input,{root=process.cwd(),stderr=process.stderr}={}) {
     try { await guardRemoteBackups(await fs.realpath(root),input.executionId); }
     catch (error) {
@@ -288,6 +329,7 @@ async function main() {
     }
     const input = JSON.parse(Buffer.concat(chunks).toString('utf8'));
     if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Provide a JSON object');
+    process.chdir(await claimedRunRoot(input));
     if (['handoff','verify-package'].includes(operation)) {
         if (operation === 'verify-package' && !input.directory) throw Error('Provide the task directory for publication verification');
         const result = operation === 'verify-package' ? await verifyPackage(input)

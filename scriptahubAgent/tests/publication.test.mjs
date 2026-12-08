@@ -826,14 +826,22 @@ test('publication requires all server-prepared units for the exact uploaded pack
   const first=await f.service.moderateTask(agent,args);
   assert.equal(first.position,0);
   await assert.rejects(f.service.moderateTask(agent,{...args,action:'record',position:0,digest:'0'.repeat(64),verdict:'passed'}),/does not match/);
-  const second=await f.service.moderateTask(agent,{...args,action:'record',position:0,digest:first.digest,verdict:'passed'});
-  assert.deepEqual(await f.service.moderateTask(agent,args),second);
+  const grouped = {...args,batchSize:4};
+  const batch = await f.service.moderateTask(agent,grouped);
+  assert.deepEqual(batch.units.map(unit=>unit.position),[0,1]);
+  const passed = ({position,digest}) => ({position,digest,verdict:'passed'});
+  await assert.rejects(f.service.moderateTask(agent,{...grouped,action:'record-batch',
+    verdicts:[passed(batch.units[1])]}),/next pending units/);
+  const resumed = await f.service.moderateTask(agent,{...grouped,action:'record-batch',verdicts:[passed(batch.units[0])]});
+  assert.deepEqual(await f.service.moderateTask(agent,grouped),resumed);
+  assert.deepEqual(resumed.units.map(unit=>unit.position),[1]);
+  const [second] = resumed.units;
   assert.deepEqual(await f.service.moderateTask(agent,{...args,action:'status'}),{status:'pending',completedUnits:1});
   await assert.rejects(f.publisher.publish(agent,args,f.config),/Complete robot moderation/);
   const image=await f.service.moderateTask(agent,{...args,action:'image',position:1,digest:second.digest});
   assert.equal(Buffer.from(image.data,'base64').toString(),'fixture image');
-  const result=await f.service.moderateTask(agent,{...args,action:'record',position:1,digest:second.digest,
-    verdict:'blocked',category:'extreme_presentation'});
+  const result=await f.service.moderateTask(agent,{...grouped,action:'record-batch',
+    verdicts:[{position:1,digest:second.digest,verdict:'blocked',category:'extreme_presentation'}]});
   assert.equal(result.state,'failed');
   assert.match(result.taskError,/outside the ScriptaHub content policy/);
   assert.equal(f.pushes(),0);

@@ -180,6 +180,14 @@ async function retainEvidence(call,executionId,jobId,status,control,{stdout,stde
   } catch(error) {await jobDir.close();throw error;}
 }
 const stream=(kind,stdout,stderr)=>kind==='stdout'?stdout:stderr;
+async function installedLayoutCandidate(jobDir) {
+  let result;
+  try { result = await readJson(jobDir, 'stdout'); }
+  catch (error) { if (error instanceof SyntaxError) return false; throw error; }
+  return result?.scope === 'layout_and_structure' && result.status === 'completed_with_errors'
+    && result.installed === true && Number.isSafeInteger(result.findings) && result.findings > 0;
+}
+
 // Deliberately releases a job whose diagnostics are incomplete: the local evidence copy is verified first, then the
 // service artifacts are freed with the stored result digest. It never merges output into the task directory.
 export async function releaseIncompleteRemote(input,call,{root=process.cwd()}={}) {
@@ -364,13 +372,16 @@ async function runLockedCommand(input,call,{root,base,sourceRoot,stdout,stderr,p
   if(!['succeeded','failed','cancelled','interrupted'].includes(status.state)||!/^[a-f0-9]{64}$/.test(status.resultDigest||'')||typeof status.diagnosticsComplete!=='boolean')throw new Error('Invalid terminal processing receipt');
   const evidence=await retainEvidence(call,executionId,jobId,status,control,{stdout,stderr,reuse:{taskRoot,files},scope,hook});jobDir=evidence.jobDir;const {output,exitCode}=evidence;
   if(!status.diagnosticsComplete)throw new Error('Processing diagnostics are incomplete; server artifacts remain retained');
-  if(status.state==='succeeded') {
-    if(status.exitCode!==0)throw new Error('Invalid successful processing exit code');
+  const installedCandidate = skill === 'validate-book' && args[0] === 'complete'
+    && status.state === 'failed' && status.exitCode === 3 && await installedLayoutCandidate(jobDir);
+  const merge = status.state === 'succeeded' || installedCandidate;
+  if(merge) {
+    if(status.state==='succeeded' && status.exitCode!==0)throw new Error('Invalid successful processing exit code');
     journal.output=output;journal.phase='merging';journal.applied ||= [];await atomic(control,'pending.json',journal);
     await guardRemoteBackups(base,executionId,{ignorePending:taskDirectory.slice(6)});
     await mergeRemoteOutput({taskRoot,jobDir,journalPath,controlDir:control,journal,hook});
   }
-  journal.phase='release_pending';journal.release={resultDigest:status.resultDigest,exitCode,evidence:{directory:jobId,receipt:'result.json',stdout:'stdout',stderr:'stderr',...(status.state==='succeeded'?{retained:'retained.json'}:{})}};
+  journal.phase='release_pending';journal.release={resultDigest:status.resultDigest,exitCode,evidence:{directory:jobId,receipt:'result.json',stdout:'stdout',stderr:'stderr',...(merge?{retained:'retained.json'}:{})}};
   await atomic(control,'pending.json',journal);
   return await releaseJournal(call,executionId,journal,journalPath);
   } finally {await jobDir?.close();await control?.close();await taskRoot?.close();}

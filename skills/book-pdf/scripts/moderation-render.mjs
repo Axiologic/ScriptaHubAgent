@@ -8,6 +8,84 @@ import {navigate} from '../../validate-book/src/layout-browser.mjs';
 
 const execute = promisify(execFile);
 const maxPages = 500;
+const captureOverlap = 100;
+const captureCount = (length, size) => Math.ceil(Math.max(1, length - captureOverlap) / (size - captureOverlap));
+export function captureOffsets(length, size) {
+  return Array.from({length:captureCount(length,size)}, (_,index) => index * (size - captureOverlap));
+}
+
+// Evaluated inside the isolated renderer after local images and fonts are loaded.
+function inspectModerationDocument(extractRegions) {
+  const root = document.documentElement;
+  const body = document.body;
+  const info = {
+    width: root.scrollWidth,
+    height: root.scrollHeight,
+    text: body?.innerText || root.textContent || '',
+    missing: [...document.images].some(image => !image.naturalWidth),
+    regions: null,
+  };
+  if (!extractRegions || !body || info.missing) return info;
+  if ([...document.querySelectorAll('link[rel~=stylesheet]')].some(link => !link.disabled && !link.sheet)) return info;
+  if (body.querySelector('canvas,iframe,object,embed,video,input,template,svg foreignObject,svg animate,svg animateMotion,svg animateTransform,svg set')) return info;
+
+  const regions = [];
+  const hasImage = value => Boolean(value && value !== 'none');
+  const hasBorder = style => ['Top','Right','Bottom','Left'].some(side =>
+    Number.parseFloat(style['border'+side+'Width']) > 0);
+  const hasOutline = style => Number.parseFloat(style.outlineWidth) > 0 && style.outlineStyle !== 'none';
+  for (const element of [root,body,...body.querySelectorAll('*')]) {
+    // Inside SVG, rendered bounds are handled by its outermost SVG element.
+    if (element.parentElement?.closest('svg')) continue;
+    const style = getComputedStyle(element);
+    if (style.display === 'none') continue;
+    if (hasImage(style.animationName) || style.position === 'fixed' || style.position === 'sticky'
+      || hasImage(style.filter) || hasImage(style.backdropFilter) || hasImage(style.transform) || style.mixBlendMode !== 'normal'
+      || hasImage(style.clipPath) || hasImage(style.maskImage) || hasImage(style.borderImageSource)
+      || hasImage(style.listStyleImage) || hasImage(style.getPropertyValue('-webkit-box-reflect'))
+      || (style.content !== 'normal' && style.content !== 'none')) return info;
+    for (const pseudo of ['::before','::after','::marker']) {
+      const generated = getComputedStyle(element,pseudo);
+      if (generated.content === 'none' || generated.content === 'normal' || generated.display === 'none') continue;
+      // Converted readers may add the source folio with a text-only pseudo-element.
+      const folio = element.classList.contains('source-page') && pseudo === '::after'
+        && /^"\s*\d*\s*"$/.test(generated.content) && !hasImage(generated.backgroundImage)
+        && !hasImage(generated.maskImage) && !hasImage(generated.borderImageSource)
+        && !hasImage(generated.filter) && !hasImage(generated.backdropFilter) && !hasImage(generated.boxShadow)
+        && !hasBorder(generated) && !hasOutline(generated)
+        && generated.backgroundColor === 'rgba(0, 0, 0, 0)';
+      if (!folio) return info;
+    }
+
+    const image = element.matches('img,svg,math');
+    const background = hasImage(style.backgroundImage);
+    const emptyBox = !element.childElementCount && !element.textContent.trim();
+    const sourcePageShadow = !emptyBox && element.classList.contains('source-page')
+      && style.boxShadow === 'rgba(0, 0, 0, 0.12) 0px 1px 8px 0px';
+    // Outlines and shadows can draw outside an element's capture rectangle.
+    if (hasOutline(style) || (hasImage(style.boxShadow) && !sourcePageShadow)
+      || (emptyBox && hasBorder(style))) return info;
+    const emptyPaintedBox = emptyBox && style.backgroundColor !== 'rgba(0, 0, 0, 0)';
+    if (!image && !background && !emptyPaintedBox) continue;
+    if (element.matches('svg,math') && (style.overflowX === 'visible' || style.overflowY === 'visible')) return info;
+    // Multiple/disjoint boxes and painting on the document itself require whole-page context.
+    if (element === root || element === body || element.getClientRects().length !== 1) return info;
+    const {left,top,right,bottom} = element.getBoundingClientRect();
+    const x = Math.floor(left + scrollX), y = Math.floor(top + scrollY);
+    const endX = Math.ceil(right + scrollX), endY = Math.ceil(bottom + scrollY);
+    if (x < 0 || y < 0 || endX > info.width || endY > info.height || endX <= x || endY <= y) return info;
+    regions.push({x,y,width:endX-x,height:endY-y});
+  }
+  info.regions = regions;
+  return info;
+}
+
+function* captureTiles({x=0,y=0,width,height}) {
+  for (const top of captureOffsets(height,1000)) for (const left of captureOffsets(width,1200)) {
+    yield {x:x+left,y:y+top,width:Math.min(1200,width-left),height:Math.min(1000,height-top),scale:1};
+  }
+}
+
 async function renderPdf(input, output, units) {
   const {stdout} = await execute('pdfinfo',[input],{timeout:12000});
   const pages = Number(/^Pages:\s+(\d+)/m.exec(stdout)?.[1]);
@@ -27,26 +105,19 @@ async function renderVisual(input, output, units) {
   try {
     await browser.send('Emulation.setDeviceMetricsOverride',{width:1200,height:1000,deviceScaleFactor:1,mobile:false});
     await navigate(browser,input);
-    const info = await browser.evaluate(`(() => {
-      const root = document.documentElement;
-      return {width:root.scrollWidth,height:root.scrollHeight,text:document.body?.innerText || root.textContent || '',
-        missing:[...document.images].some(img=>!img.naturalWidth)};
-    })()`);
+    const info = await browser.evaluate(`(${inspectModerationDocument.toString()})(${html})`);
     if (info.missing || !info.width || !info.height) throw Error('Unrenderable image');
-    const height = Math.ceil(info.height/900), width = Math.ceil(info.width/1100);
-    if (height*width > maxPages) throw Error('Too many visual tiles');
-    for(let y=0;y<info.height;y+=900) for(let x=0;x<info.width;x+=1100) {
+    let regions = info.regions && (info.regions.length || info.text.trim()) ? info.regions : [info];
+    const tileCount = boxes => boxes.reduce((count,box) => count + captureCount(box.height,1000) * captureCount(box.width,1200),0);
+    if (info.regions && tileCount(regions) > tileCount([info])) regions = [info];
+    if (tileCount(regions) > maxPages) throw Error('Too many visual tiles');
+    for (const region of regions) for (const clip of captureTiles(region)) {
       const image = 'tile-' + units.length + '.png';
-      const {data} = await browser.send('Page.captureScreenshot',{format:'png',captureBeyondViewport:true,
-        clip:{x,y,width:Math.min(1200,info.width-x),height:Math.min(1000,info.height-y),scale:1}});
+      const {data} = await browser.send('Page.captureScreenshot',{format:'png',captureBeyondViewport:true,clip});
       await fs.writeFile(path.join(output,image),Buffer.from(data,'base64'));
       units.push({image,text:''});
     }
-    if (html || /\.svg$/i.test(input)) {
-      for(let position=0;position<info.text.length;position+=7500) {
-        units.push({image:units[0].image,text:info.text.slice(position,position+8000)});
-      }
-    }
+    if ((html || /\.svg$/i.test(input)) && info.text.trim()) units.push({text:info.text});
   } finally { await browser.close(); }
 }
 

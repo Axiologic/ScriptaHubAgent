@@ -18,6 +18,11 @@ jobs:
         run: |
           npm ci --prefix skills/marketing-summary/external/html --ignore-scripts
           npm ci --prefix skills/short-description/external/html --ignore-scripts
+      - name: Exercise HTML moderation in Chrome
+        run: |
+          chrome_path="$(command -v google-chrome)"
+          test -x "$chrome_path"
+          VALIDATEBOOK_TEST_CHROMIUM="$chrome_path" node --test --test-name-pattern='^HTML moderation' scriptahubAgent/tests/content-moderation.test.mjs
       - name: Exercise service boundaries and concurrent job recovery
         run: node tools/test-release.mjs --repeat 2 --output "${{ runner.temp }}/scriptahub-tests"
       - uses: actions/upload-artifact@v4

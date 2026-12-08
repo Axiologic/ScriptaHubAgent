@@ -267,10 +267,11 @@ export class TaskExecution {
     }
     return files;
   }
-  async moderateTask(executor,{executionId,stage='submission',action='next',position,digest,verdict,category,offset=0,...artifact} = {}) {
+  async moderateTask(executor,{executionId,stage='submission',action='next',position,digest,verdict,category,offset=0,batchSize,verdicts,...artifact} = {}) {
     const preview = stage === 'artifact';
     if (!['submission','package','artifact'].includes(stage)
-      || !['status','next','image','record',...(preview ? ['prepare','upload','discard'] : [])].includes(action)) fail('Invalid moderation operation');
+      || !['status','next','image','record','record-batch',...(preview ? ['prepare','upload','discard'] : [])].includes(action)) fail('Invalid moderation operation');
+    if (batchSize !== undefined && (!Number.isSafeInteger(batchSize) || batchSize < 1 || batchSize > 4)) fail('Invalid moderation group size');
     const row = this.execution(executor,executionId);
     if (row.state !== 'running' || row.finished_at) return this.status(executor,{executionId});
     const db = this.store.db;
@@ -325,29 +326,35 @@ export class TaskExecution {
       }
       return {status:'passed'};
     };
-    const rejectUnit = (category, changeId) => {
+    const rejectUnit = (category, changeId, accepted = []) => {
       if (!preview) return this.finishModeration(executor,executionId,{category,changeId});
       return this.store.transaction(() => {
         activeModerationArtifact(db,executionId,artifact.artifactId);
+        accepted.forEach(approve);
         db.prepare('DELETE FROM task_moderation_units WHERE execution_id=? AND stage=?').run(executionId,stage);
         clearModerationArtifact(db,executionId);
         return {status:'blocked',category};
       });
     };
     const seen = db.prepare('SELECT 1 FROM task_moderation_verdicts WHERE execution_id=? AND policy_version=? AND fingerprint=?');
-    const nextUnit = () => db.prepare(`SELECT position,digest,file,text,length(image) AS imageSize
-      FROM task_moderation_units WHERE ${scope} AND approved=0 ORDER BY position LIMIT 1`).get(...key);
+    const pendingUnits = db.prepare(`SELECT position,digest,file,text,length(image) AS imageSize,change_id,fingerprint
+      FROM task_moderation_units WHERE ${scope} AND approved=0 ORDER BY position LIMIT ?`);
+    const nextReview = () => {
+      const units = pendingUnits.all(...key,batchSize ?? 1).map(({change_id,fingerprint,...unit}) => unit);
+      if (!units.length) return null;
+      return {status:'review', ...(batchSize === undefined ? units[0] : {units})};
+    };
     if (action === 'next') {
-      let unit = nextUnit();
-      if (unit) return {status:'review',...unit};
+      let review = nextReview();
+      if (review) return review;
       const files = preview ? moderationArtifact(db,executionId,action,artifact)
         : await this.moderationFiles(executor,row,stage,publication);
       const prepared = await this.prepareModeration({taskId:row.task_id,stage,dataDir:this.dataDir},files);
       const current = this.execution(executor,executionId);
       if (current.state !== 'running' || current.finished_at) return this.status(executor,{executionId});
       if (this.moderationPassed(executionId,stage,packageDigest)) return {status:'passed'};
-      unit = nextUnit();
-      if (unit) return {status:'review',...unit};
+      review = nextReview();
+      if (review) return review;
       if (prepared.finding) return rejectUnit(prepared.finding.category,prepared.finding.changeId);
       if (!prepared.units.length) fail('No material was prepared for moderation',409);
       const fingerprints = new Set();
@@ -362,15 +369,39 @@ export class TaskExecution {
         if (current.state !== 'running' || current.finished_at) return this.status(executor,{executionId});
         if (this.moderationPassed(executionId,stage,packageDigest)) return {status:'passed'};
         if (preview) activeModerationArtifact(db,executionId,artifact.artifactId);
-        const saved = nextUnit();
-        if (saved) return {status:'review',...saved};
+        const saved = nextReview();
+        if (saved) return saved;
         if (!pending.length) return savePassed();
         db.prepare('DELETE FROM task_moderation_units WHERE execution_id=? AND stage=?').run(executionId,stage);
         const insert = db.prepare(`INSERT INTO task_moderation_units
           (execution_id,stage,package_digest,policy_version,position,digest,change_id,file,text,image,fingerprint)
           VALUES(?,?,?,?,?,?,?,?,?,?,?)`);
         pending.forEach((item,index) => insert.run(...key,index,item.digest,item.changeId,item.file,item.text,item.image,item.fingerprint ?? null));
-        return {status:'review',...nextUnit()};
+        return nextReview();
+      });
+    }
+    const approve = unit => {
+      db.prepare(`UPDATE task_moderation_units SET approved=1,image=NULL,text='' WHERE ${scope} AND position=?`).run(...key,unit.position);
+      if (unit.fingerprint) db.prepare('INSERT OR IGNORE INTO task_moderation_verdicts VALUES(?,?,?)')
+        .run(executionId,policyVersion,unit.fingerprint);
+    };
+    if (action === 'record-batch') {
+      if (!Array.isArray(verdicts) || !verdicts.length || verdicts.length > 4) fail('Invalid moderation verdict group');
+      const reviewed = pendingUnits.all(...key,verdicts.length);
+      if (reviewed.length !== verdicts.length || verdicts.some((entry,index) => {
+        const unit = reviewed[index];
+        return entry?.position !== unit.position || entry.digest !== unit.digest
+          || !(entry.verdict === 'passed' && entry.category === undefined
+            || entry.verdict === 'blocked' && index === verdicts.length - 1 && categories.has(entry.category));
+      })) fail('Moderation verdicts must match the next pending units in order',409);
+      const last = verdicts.at(-1);
+      if (last.verdict === 'blocked') return rejectUnit(last.category,reviewed.at(-1).change_id,reviewed.slice(0,-1));
+      return this.store.transaction(() => {
+        const current = this.execution(executor,executionId);
+        if (current.state !== 'running' || current.finished_at) return this.status(executor,{executionId});
+        if (preview) activeModerationArtifact(db,executionId,artifact.artifactId);
+        reviewed.forEach(approve);
+        return nextReview() ?? savePassed();
       });
     }
     if (!Number.isSafeInteger(position) || position < 0 || typeof digest !== 'string') fail('Invalid moderation unit');
@@ -393,11 +424,8 @@ export class TaskExecution {
       if (current.state !== 'running' || current.finished_at) return this.status(executor,{executionId});
       if (this.moderationPassed(executionId,stage,packageDigest)) return {status:'passed'};
       if (preview) activeModerationArtifact(db,executionId,artifact.artifactId);
-      db.prepare(`UPDATE task_moderation_units SET approved=1,image=NULL,text='' WHERE ${scope} AND position=?`).run(...key,position);
-      if (unit.fingerprint) db.prepare('INSERT OR IGNORE INTO task_moderation_verdicts VALUES(?,?,?)')
-        .run(executionId,policyVersion,unit.fingerprint);
-      const next = nextUnit();
-      return next ? {status:'review',...next} : savePassed();
+      approve({...unit,position});
+      return nextReview() ?? savePassed();
     });
   }
   finishModeration(executor,executionId,{category,changeId},publicationOwner) {
