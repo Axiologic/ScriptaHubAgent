@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { packagePath, publicationError as fail, sha256 } from './publication-transfer.mjs';
 import { validateContentBook } from './content-v2.mjs';
 import { gitObjectId } from './publication-git.mjs';
+import {missingEditionFormat, readingEditionEntries} from './content-book-schema.mjs';
 
 // The catalogue URL, not an executor-supplied remote, selects the Git destination.
 export function publicationTarget(catalogue, branch) {
@@ -41,13 +42,6 @@ function preserveEditionHistory(previous, candidate, bookId) {
     if (candidate.resources?.[name] !== value) fail('Publication cannot remove or remap a previous edition resource',409);
   }
 }
-function preserveEditionFormats(previous, candidate) {
-  for (const [language,formats] of Object.entries(previous || {})) {
-    for (const key of Object.keys(formats)) {
-      if (typeof candidate?.[language]?.[key] !== 'string' || !candidate[language][key]) fail('Publication cannot remove an existing edition language or format',409);
-    }
-  }
-}
 export function previousEditionPaths(document, target, language) {
   const {metadata, resources} = document;
   const resolve = value => resources[value] ? target.root + packagePath(resources[value]) : undefined;
@@ -72,13 +66,16 @@ export function checkPublicationPackage(manifest, target, bytes, oldCollection, 
   if(generated && [...bytes.keys()].some(name=>/\.docx?$/i.test(name))) fail('Generated books cannot publish DOCX intermediates');
   const checkArtwork = (metadata, resolve) => {
     translationOutcome(manifest.validation?.translationOutcome,{languages:Object.keys(metadata.editions || {})});
-    if (manifest.coverRequired) for (const language of Object.keys(metadata.editions || {})) {
+    const coverLanguages = new Set((editing ? readingEditionEntries(metadata.editions)
+      : Object.entries(metadata.editions || {})).map(([language]) => language));
+    if (manifest.coverRequired) for (const language of coverLanguages) {
       if (!metadata.coverUrl?.[language] || !metadata.thumbnailUrl?.[language]) fail('Each published language requires its cover and thumbnail');
     }
-    for (const field of ['coverUrl', 'thumbnailUrl']) for (const value of Object.values(metadata[field] || {})) {
+    for (const field of ['coverUrl', 'thumbnailUrl']) for (const [language,value] of Object.entries(metadata[field] || {})) {
       const name = resolve(value);
       if (!name || !bytes.get(name)?.length) fail('Missing or unrelated book artwork');
-      if (manifest.coverSourceHash && sha256(bytes.get(name)) !== manifest.coverSourceHash) fail('Use the uploaded cover image unchanged for the cover and thumbnail');
+      if (manifest.coverSourceHash && (!editing || coverLanguages.has(language))
+        && sha256(bytes.get(name)) !== manifest.coverSourceHash) fail('Use the uploaded cover image unchanged for the cover and thumbnail');
     }
   };
   const requireForkSource = source => {
@@ -111,9 +108,10 @@ export function checkPublicationPackage(manifest, target, bytes, oldCollection, 
   const checkEditedEdition = (metadata, history, resolve, resolveHistory) => {
     const current = history.editions.find(entry => entry.id === history.currentEdition);
     if (!current || previousDocument.history.editions.some(entry => entry.id === current.id)) fail('Publish a distinct new edition');
-    const languages = Object.keys(metadata.editions || {});
+    const languages = readingEditionEntries(metadata.editions).map(([language])=>language);
     const exports = manifest.validation?.pdfExports || {};
-    if (!languages.length || Object.keys(exports).length !== languages.length) fail('Edited editions require evidence for every language PDF');
+    if (!languages.length || Object.keys(exports).length !== languages.length
+      || languages.some(language => !Object.hasOwn(exports,language))) fail('Edited editions require evidence for every language PDF');
     for (const language of languages) {
       const {pdf, fullContent} = metadata.editions[language];
       const pdfPath = resolve(pdf), htmlPath = resolve(fullContent);
@@ -165,7 +163,9 @@ export function checkPublicationPackage(manifest, target, bytes, oldCollection, 
   requireForkSource(document.provenance?.fork);
   if (editing) {
     preserveEditionHistory(previousDocument,document,manifest.bookId);
-    preserveEditionFormats(previousDocument.metadata.editions,document.metadata.editions);
+    if (missingEditionFormat(previousDocument.metadata.editions,document.metadata.editions)) {
+      fail('Publication cannot remove an existing edition language or format',409);
+    }
   }
   if (editing && !Object.values(document.resources).every(value => Object.values(previousDocument.resources || {}).includes(value) || (target.root + packagePath(value)).startsWith(metadataPath.slice(0,metadataPath.lastIndexOf('/')+1)))) fail('Edited resources must stay inside the book directory');
   if (document.id !== manifest.bookId || sha256(bytes.get(metadataPath)) !== book.sha256) fail('Book metadata integrity mismatch');

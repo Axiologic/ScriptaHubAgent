@@ -1,4 +1,4 @@
-import {contentPath, validateContentBook} from './content-book-schema.mjs';
+import {contentPath, missingEditionFormat, readingEditionEntries, validateContentBook} from './content-book-schema.mjs';
 import {editionPdfInputs, publicationFiles} from './publication-files.mjs';
 import {withExecutionLock} from './anchored-files.mjs';
 import {guardRemoteBackups} from './remote-skill.mjs';
@@ -170,10 +170,11 @@ function itemArtifact(directory = '.',name) {
   if (directory !== '.' && !/^tasks\/[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(directory)) throw new Error('Invalid task directory');
   return (directory === '.' ? '' : directory + '/') + 'run-state/' + name;
 }
-export async function publicationDestination(directory, executionId) {
+export async function publicationDestination(directory, executionId, bookId) {
   const {context} = await jsonArtifact(itemArtifact(directory,'handoff.json'),Infinity);
   const destination = context?.destination;
-  if (context?.executionId !== executionId || typeof destination?.catalogue !== 'string'
+  if (context?.executionId !== executionId || (bookId !== undefined && context.bookId !== bookId)
+      || typeof destination?.catalogue !== 'string'
       || typeof destination.branch !== 'string' || typeof destination.contentRoot !== 'string'
       || destination.schemaVersion !== 2) throw Error('Missing pinned publication destination for this execution');
   return destination;
@@ -324,7 +325,37 @@ export async function preflight(receipt) {
   await atomicJson('run-state/preflight.json',receipt);
   return receipt;
 }
-export async function verifyPackage(input,{hook=async()=>{}}={}) {
+export async function readPinnedEdition({catalogue,branch,baseCommit,schemaVersion},bookId,fetchImpl=fetch) {
+  const {owner,repository,refPath} = catalogueLocation(catalogue);
+  if (!/^[a-f0-9]{40}$/.test(baseCommit || '') || !refPath.startsWith(branch+'/')) throw Error('Missing pinned edition baseline');
+  const collectionPath = contentPath(refPath.slice(branch.length+1));
+  const prefix = path.posix.dirname(collectionPath);
+  const load = async (file, optional = false) => {
+    const resource = contentPath(path.posix.join(prefix,contentPath(file))).split('/').map(encodeURIComponent).join('/');
+    const response = await fetchImpl(`https://raw.githubusercontent.com/${owner}/${repository}/${baseCommit}/${resource}`,
+      {redirect:'error',signal:AbortSignal.timeout(30000)});
+    if (optional && response.status === 404) return null;
+    if (!response.ok) throw Error('Cannot read the pinned edition resource (HTTP ' + response.status + '): ' + file);
+    if (Number(response.headers.get('content-length')) > 50000000) return null;
+    const bytes = Buffer.from(await response.arrayBuffer());
+    return bytes.length <= 50000000 ? bytes : null;
+  };
+  const collection = JSON.parse(await load(path.posix.basename(collectionPath)));
+  const book = collection?.books?.find(item => item.id === bookId);
+  if (!book || schemaVersion !== 2 || collection.schemaVersion !== 2) throw Error('The previous edition is missing from its pinned catalogue');
+  const bytes = await load(book.path);
+  if (!bytes || hash(bytes) !== book.sha256) throw Error('Pinned book metadata checksum mismatch');
+  const document = validateContentBook(JSON.parse(bytes));
+  if (document.id !== bookId) throw Error('Pinned metadata belongs to another book');
+  return {document, load, prefix};
+}
+
+export function requireEditionFormats(previous, candidate) {
+  const missing = missingEditionFormat(previous.metadata.editions,candidate.metadata.editions);
+  if (missing) throw Error(`The edited book must preserve the published route for ${missing.language}/${missing.format}`);
+}
+
+export async function verifyPackage(input,{hook=async()=>{},fetchImpl=fetch}={}) {
   return withExecutionLock(process.cwd(),input.executionId,async base=>{
   await guardRemoteBackups(base,input.executionId);
   await hook('guarded');
@@ -385,6 +416,10 @@ export async function verifyPackage(input,{hook=async()=>{}}={}) {
     if (task?.executionId !== input.executionId || task?.bookId !== input.bookId) throw Error('Package verification belongs to another task');
   }
   const editing = task?.type === 'scriptahub.edit';
+  if (editing) {
+    const {document:previous} = await readPinnedEdition(destination,input.bookId,fetchImpl);
+    requireEditionFormats(previous,document);
+  }
   const requirePdf = editing || input.requirePdf === true;
   const editionPdfs = new Map();
   const artwork = task && artworkRequirement(task);
@@ -622,8 +657,8 @@ export async function editionReaders(root, collectionPath, collection, bookId, n
   const {metadata, resources, resourceChecksums:checksums} = validateContentBook(JSON.parse(await fs.readFile(path.join(root, filename), 'utf8')));
   const resolve = value => resource(resources[value]);
   const readers = new Map();
-  const editions = Object.entries(metadata?.editions || {});
-  const landingRoutes = new Set(editions.map(([, edition]) => edition?.book));
+  const editions = editing ? readingEditionEntries(metadata.editions) : Object.entries(metadata.editions);
+  const landingRoutes = new Set(Object.values(metadata.editions).map(edition => edition.book));
   for (const [language, edition] of editions) {
     if (!requireAll && !edition?.fullContent) continue;
     const full = resolve(edition?.fullContent);

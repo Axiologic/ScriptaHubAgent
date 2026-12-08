@@ -522,18 +522,19 @@ test('a schema 2 edition binds its versioned download and cover to its reader an
   const book = {id,path:folder+'/book.json'};
   const previous = {schemaVersion:2,bookCount:1,books:[book]};
   const before = {schemaVersion:2,id,contentDirectory:folder,
-    metadata:{id,currentEdition:'edition-1',editions:{ro:{book:'ro/book.html',fullContent:'ro/full.html'}}},
+    metadata:{id,currentEdition:'edition-1',editions:{ro:{book:'ro/book.html',fullContent:'ro/full.html'},fr:{book:'fr/book.html'}}},
     history:{bookId:id,currentEdition:'edition-1',editions:[{id:'edition-1',readers:{ro:{fullContent:'ro/full.html'}}}]},
-    resources:{'ro/full.html':folder+'/ro/full.html'}};
+    resources:{'ro/full.html':folder+'/ro/full.html','fr/cover.png':folder+'/fr/cover.png'}};
   const bytes = new Map([
     [folder+'/ro/full.html',Buffer.from('<p>Original</p>')],
     [folder+'/'+reader,Buffer.from('<p>Revised</p>')],
     [folder+'/'+pdf,Buffer.from('%PDF-1.7\nRevised')],
     [folder+'/'+cover,Buffer.from('cover image')],
+    [folder+'/fr/cover.png',Buffer.from('published French cover')],
   ]);
   const document = {...before,
-    metadata:{...before.metadata,currentEdition:edition,editions:{ro:{book:'ro/book.html',fullContent:reader,pdf}},
-      coverUrl:{ro:cover},thumbnailUrl:{ro:cover}},
+    metadata:{...before.metadata,currentEdition:edition,editions:{...before.metadata.editions,ro:{book:'ro/book.html',fullContent:reader,pdf}},
+      coverUrl:{ro:cover,fr:'fr/cover.png'},thumbnailUrl:{ro:cover}},
     history:{...before.history,currentEdition:edition,editions:[...before.history.editions,
       {id:edition,readers:{ro:{fullContent:reader}},pdf:{ro:pdf},covers:{ro:cover}}]},
     resources:{...before.resources,...Object.fromEntries([reader,pdf,cover].map(name=>[name,folder+'/'+name]))}};

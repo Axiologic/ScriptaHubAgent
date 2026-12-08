@@ -1,5 +1,19 @@
 export const LANGUAGES = { en: 'English', fr: 'Français', de: 'Deutsch', es: 'Español', pt: 'Português', it: 'Italiano', ro: 'Română', pl: 'Polski' };
 
+export function readingEditionEntries(editions) {
+  return Object.entries(editions || {}).filter(([, edition]) => edition?.fullContent);
+}
+
+export function missingEditionFormat(previous, candidate) {
+  for (const [language, formats] of Object.entries(previous || {})) {
+    for (const format of Object.keys(formats)) {
+      if (typeof candidate?.[language]?.[format] !== 'string' || !candidate[language][format]) {
+        return {language, format};
+      }
+    }
+  }
+}
+
 export function contentPath(value) {
   if (typeof value !== 'string' || !value || value.startsWith('/') || /[\\\0?#%]/.test(value) || value.split('/').some(p => !p || p === '.' || p === '..')) throw new Error(`Invalid content path: ${value}`);
   return value;

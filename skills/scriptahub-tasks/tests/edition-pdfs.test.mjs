@@ -16,15 +16,15 @@ test('edition PDF export runs languages in order, resumes the matching journal a
   t.after(async () => {process.chdir(cwd);await fs.rm(root,{recursive:true,force:true});});
   process.chdir(root);
   const taskDirectory = 'tasks/edition-one';
-  const executionId = 'execution-one', bookId = 'bk-one';
+  const executionId = 'execution-one', bookId = 'bk-one', baseCommit = 'a'.repeat(40);
   const pending = taskDirectory + '/run-state/remote-processing/pending.json';
   const save = async (file,value) => {
     await fs.mkdir(path.dirname(file),{recursive:true});
     await fs.writeFile(file,value);
   };
   await save(taskDirectory+'/run-state/claimed.json',JSON.stringify({task:{type:'scriptahub.edit',executionId,bookId}}));
-  await save(taskDirectory+'/run-state/handoff.json',JSON.stringify({context:{executionId,destination:{
-    catalogue:'https://github.com/example/books/blob/main/collection.json',branch:'main',schemaVersion:2,contentRoot:'',
+  await save(taskDirectory+'/run-state/handoff.json',JSON.stringify({context:{executionId,bookId,destination:{
+    catalogue:'https://github.com/example/books/blob/main/collection.json',branch:'main',baseCommit,schemaVersion:2,contentRoot:'',
   }}}));
   const editions = [];
   for (const language of ['en','ro']) {
@@ -50,7 +50,18 @@ test('edition PDF export runs languages in order, resumes the matching journal a
     resources[alias] = candidateHtml.slice(packageRoot.length);
     resources[downloads[language]] = pdfPath.slice(packageRoot.length);
   }
-  await save(metadataPath,JSON.stringify(document));
+  const landingOnly = {book:'fr/book.html'};
+  document.metadata.editions.fr = landingOnly;
+  const pinnedMetadata = JSON.stringify(document);
+  const pinnedCatalogue = JSON.stringify({schemaVersion:2,books:[{id:bookId,path:'books/one/book.json',sha256:digest(pinnedMetadata)}]});
+  const fetchImpl = async url => {
+    const prefix = 'https://raw.githubusercontent.com/example/books/'+baseCommit+'/';
+    assert.ok(url.startsWith(prefix));
+    const file = url.slice(prefix.length);
+    assert.ok(['collection.json','books/one/book.json'].includes(file));
+    return new Response(file === 'collection.json' ? pinnedCatalogue : pinnedMetadata);
+  };
+  await save(metadataPath,pinnedMetadata);
   await save(cataloguePath,JSON.stringify({schemaVersion:2,books:[{id:bookId,path:'books/one/book.json'}]}));
   const commands = [];
   const run = async command => {
@@ -65,17 +76,26 @@ test('edition PDF export runs languages in order, resumes the matching journal a
     return 0;
   };
   const input = {executionId,taskDirectory};
-  const result = await exportEditionPdfs(input,null,{run});
+  const withoutLanding = structuredClone(document);
+  delete withoutLanding.metadata.editions.fr;
+  await save(metadataPath,JSON.stringify(withoutLanding));
+  await assert.rejects(exportEditionPdfs(input,null,{run,fetchImpl}), /preserve the published route for fr/);
+  assert.equal(commands.length,0);
+  await save(metadataPath,pinnedMetadata);
+  const result = await exportEditionPdfs(input,null,{run,fetchImpl});
   assert.deepEqual(result.exports.map(item=>item.language),['en','ro']);
   const metadata = await fs.readFile(metadataPath);
   assert.equal(JSON.parse(await fs.readFile(cataloguePath)).books[0].sha256,digest(metadata));
-  const checksums = JSON.parse(metadata).resourceChecksums;
+  const updated = JSON.parse(metadata);
+  assert.deepEqual(updated.metadata.editions.fr,landingOnly);
+  assert.equal(updated.history.editions.at(-1).pdf.fr,undefined);
+  const checksums = updated.resourceChecksums;
   for (const {pdfPath} of editions) assert.equal(checksums[pdfPath.slice(packageRoot.length)],digest(await fs.readFile(pdfPath)));
   assert.equal(commands.length,2);
-  await exportEditionPdfs(input,null,{run});
+  await exportEditionPdfs(input,null,{run,fetchImpl});
   assert.equal(commands.length,2);
   await save(pending,JSON.stringify({commandHash:nativeCommandHash(root,commands[1])}));
-  await exportEditionPdfs(input,null,{run});
+  await exportEditionPdfs(input,null,{run,fetchImpl});
   assert.deepEqual(commands.slice(2),[commands[1]]);
 });
 

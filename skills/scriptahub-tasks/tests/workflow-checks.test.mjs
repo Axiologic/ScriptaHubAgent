@@ -459,12 +459,20 @@ test('final edit approval requires every affected reader and binds the exact inv
     const cover = bookDirectory+'/cover.svg';
     await stage(cover,coverBytes);
     const artwork = Object.fromEntries(Object.keys(readers).map(language=>[language,cover]));
-    const metadata = {editions:readers,coverUrl:artwork,thumbnailUrl:artwork};
+    const metadata = {editions:{...readers,fr:{}},coverUrl:artwork,thumbnailUrl:artwork};
     const staged = schemaPackage(bookDirectory,metadata,files);
     const metadataPath = bookDirectory+'/book.json';
     await stage('collection.json',staged['collection.json']);
     await save('inventory.json',{executionId:context.executionId,baseCommit:commit,files});
     await assert.rejects(verifyPackage(input),/Missing current book.json in the inventory/);
+    const fetchImpl = async url => {
+      const prefix = 'https://raw.githubusercontent.com/example/books/'+commit+'/';
+      assert.ok(url.startsWith(prefix));
+      const file = url.slice(prefix.length);
+      assert.ok(Object.hasOwn(staged,file));
+      return new Response(staged[file]);
+    };
+    const verify = payload => verifyPackage(payload,{fetchImpl});
     await stage(metadataPath,staged[metadataPath]);
     await stage('.pdf2html-skill','working marker');
     await save('inventory.json',{executionId:context.executionId,baseCommit:commit,files});
@@ -478,22 +486,22 @@ test('final edit approval requires every affected reader and binds the exact inv
       await save('inventory.json',{executionId:context.executionId,baseCommit:commit,files});
     };
     await writePdf(Buffer.from('Not a PDF'));
-    await assert.rejects(verifyPackage({...input,finalize:false,requirePdf:true}), /Invalid download PDF for en/);
+    await assert.rejects(verify({...input,finalize:false,requirePdf:true}), /Invalid download PDF for en/);
     await writePdf(pdfBytes);
-    await verifyPackage({...input,finalize:false,requirePdf:true});
-    await assert.rejects(verifyPackage({...input, audits:audits.slice(0, 1)}), /cover every required edition/);
+    await verify({...input,finalize:false,requirePdf:true});
+    await assert.rejects(verify({...input, audits:audits.slice(0, 1)}), /cover every required edition/);
     await save('edition-plan.json', {editions:editions.slice(0, 1)});
-    await assert.rejects(verifyPackage({...input, audits:audits.slice(0, 1)}), /Plan must cover|plan must cover/);
+    await assert.rejects(verify({...input, audits:audits.slice(0, 1)}), /Plan must cover|plan must cover/);
     await save('edition-plan.json', {editions});
     const receipt = JSON.parse(await fs.readFile(editions[0].pdfExport));
     await save(editions[0].pdfExport,{...receipt,sourceSha256:'0'.repeat(64)});
-    await assert.rejects(verifyPackage({...input,audits}),/PDF evidence does not match/);
+    await assert.rejects(verify({...input,audits}),/PDF evidence does not match/);
     await save(editions[0].pdfExport,{...receipt,coverSha256:'0'.repeat(64)});
-    await assert.rejects(verifyPackage({...input,audits}),/PDF evidence does not match/);
+    await assert.rejects(verify({...input,audits}),/PDF evidence does not match/);
     await save(editions[0].pdfExport,{...receipt,inputsSha256:'0'.repeat(64)});
-    await assert.rejects(verifyPackage({...input,audits}),/rendering assets/);
+    await assert.rejects(verify({...input,audits}),/rendering assets/);
     await save(editions[0].pdfExport,receipt);
-    const approved = await verifyPackage({...input, audits});
+    const approved = await verify({...input, audits});
     assert.equal(approved.audit.scope, 'edition_layout_regression');
     const verified = JSON.parse(await fs.readFile(approved.approval.inventory));
     assert.deepEqual(verified.files.map(entry => entry.path), [bookDirectory+'/en.html',readers.en.pdf,bookDirectory+'/ro.html',readers.ro.pdf,cover,'collection.json',
@@ -504,7 +512,7 @@ test('final edit approval requires every affected reader and binds the exact inv
     await assert.rejects(publishPackage(() => assert.fail('unexpected remote call'),
       {...input, ...approved.approval, catalogue:'https://github.com/example/other/blob/main/collection.json'}), /destination differs/);
     await fs.appendFile(editions[1].changesPath, '\n');
-    await assert.rejects(verifyPackage({...input, audits}), /pinned baseline and change plan for ro/);
+    await assert.rejects(verify({...input, audits}), /pinned baseline and change plan for ro/);
     await fs.appendFile(approved.approval.inventory, '\n');
     await assert.rejects(publishPackage(() => assert.fail('unexpected remote call'), {...input, ...approved.approval}), /differs from the final validation/);
   } finally {

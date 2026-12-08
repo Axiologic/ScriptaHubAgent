@@ -1,8 +1,8 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { atomicFile, atomicJson, catalogueLocation, insideRun, publicationDestination } from './workflow-checks.mjs';
-import { contentPath, validateContentBook } from './content-book-schema.mjs';
+import { atomicFile, atomicJson, insideRun, publicationDestination, readPinnedEdition, requireEditionFormats } from './workflow-checks.mjs';
+import { contentPath, readingEditionEntries, validateContentBook } from './content-book-schema.mjs';
 import { artworkFields, artworkPath } from './publication-artwork.mjs';
 import { guardRemoteBackups, nativeCommandHash, runRemoteSkill } from './remote-skill.mjs';
 import { withExecutionLock } from './anchored-files.mjs';
@@ -12,8 +12,8 @@ const digest = value => createHash('sha256').update(value).digest('hex');
 const read = async file => fs.readFile(await insideRun(file));
 const readOptional = file => read(file).catch(error => { if (error.code === 'ENOENT') return null; throw error; });
 
-async function updateEditionDownloads(taskDirectory, task, exports, previousEdition) {
-  const destination = await publicationDestination(taskDirectory,task.executionId);
+async function stagedEdition(taskDirectory, task) {
+  const destination = await publicationDestination(taskDirectory,task.executionId,task.bookId);
   const contentRoot = path.posix.join(taskDirectory,'package',destination.contentRoot ? contentPath(destination.contentRoot) : '');
   const cataloguePath = contentRoot+'/collection.json';
   const catalogue = JSON.parse(await read(cataloguePath));
@@ -22,10 +22,24 @@ async function updateEditionDownloads(taskDirectory, task, exports, previousEdit
   const bookDirectory = path.posix.dirname(contentPath(book.path));
   const metadataPath = contentRoot+'/'+book.path;
   const metadataFile = validateContentBook(JSON.parse(await read(metadataPath)));
-  const {metadata,history,resources} = metadataFile;
+  const {metadata,history} = metadataFile;
   if (metadata.id !== task.bookId || history.bookId !== task.bookId) throw Error('Staged metadata belongs to another book');
   const current = history.editions.find(edition => edition.id === history.currentEdition);
-  if (!current || exports.length !== Object.keys(metadata.editions).length) throw Error('PDF plan must cover every language in the staged edition');
+  if (!current) throw Error('Missing current staged edition');
+  return {destination,contentRoot,cataloguePath,catalogue,book,bookDirectory,metadataPath,metadataFile,current};
+}
+
+function requirePdfPlan(metadata, plan) {
+  const readers = new Set(readingEditionEntries(metadata.editions).map(([language])=>language));
+  if (!readers.size || plan.length !== readers.size || new Set(plan.map(item=>item.language)).size !== plan.length
+      || plan.some(({language})=>!readers.has(language))) throw Error('PDF plan must cover exactly the languages with full readers');
+}
+
+async function updateEditionDownloads(taskDirectory, task, exports, previous) {
+  const {contentRoot,cataloguePath,catalogue,book,bookDirectory,metadataPath,metadataFile,current} = await stagedEdition(taskDirectory,task);
+  const {metadata,resources} = metadataFile;
+  requireEditionFormats(previous.document,metadataFile);
+  requirePdfPlan(metadata,exports);
   current.pdf ??= {};
   const artworkCopies = new Map();
   for (const {language,path:pdfPath,receipt,plannedPath} of exports) {
@@ -60,7 +74,7 @@ async function updateEditionDownloads(taskDirectory, task, exports, previousEdit
         const staged = resources[reference];
         if (!staged) throw Error('Missing staged ' + role + ' resource for ' + language);
         if (!staged.includes('/'+current.id+'/')) continue;
-        const original = await (await previousEdition()).artworkFor(language,role,reference,staged);
+        const original = await previous.artworkFor(language,role,reference,staged);
         if (!original) continue;
         const originalPath = contentRoot+'/'+original.relative;
         const existing = await read(originalPath).catch(error => { if (error.code !== 'ENOENT') throw error; });
@@ -76,7 +90,6 @@ async function updateEditionDownloads(taskDirectory, task, exports, previousEdit
     }
   }
   if (artworkCopies.size) {
-    const previous = await previousEdition();
     for (const [alias, filename] of Object.entries(resources)) {
       const original = artworkCopies.get(filename);
       if (!original) continue;
@@ -90,30 +103,9 @@ async function updateEditionDownloads(taskDirectory, task, exports, previousEdit
   await atomicJson(cataloguePath,catalogue);
 }
 
-async function openPreviousEdition(task, taskDirectory, fetchImpl) {
-  const {context} = JSON.parse(await read(taskDirectory+'/run-state/handoff.json'));
-  const {catalogue,baseCommit,branch,schemaVersion} = context.destination ?? {};
-  if (context.executionId !== task.executionId || context.bookId !== task.bookId || !/^[a-f0-9]{40}$/.test(baseCommit || '')) throw Error('Missing pinned edition baseline');
-  const {owner,repository,refPath} = catalogueLocation(catalogue);
-  if (!refPath.startsWith(branch+'/')) throw Error('Pinned catalogue does not match the edition branch');
-  const collectionPath = contentPath(refPath.slice(branch.length+1));
-  const prefix = path.posix.dirname(collectionPath);
-  const load = async (file, optional = false) => {
-    const resource = contentPath(path.posix.join(prefix,contentPath(file))).split('/').map(encodeURIComponent).join('/');
-    const response = await fetchImpl(`https://raw.githubusercontent.com/${owner}/${repository}/${baseCommit}/${resource}`,
-      {redirect:'error',signal:AbortSignal.timeout(30000)});
-    if (optional && response.status === 404) return null;
-    if (!response.ok) throw Error('Cannot read the pinned edition resource (HTTP ' + response.status + '): ' + file);
-    if (Number(response.headers.get('content-length')) > 50000000) return null;
-    const bytes = Buffer.from(await response.arrayBuffer());
-    return bytes.length <= 50000000 ? bytes : null;
-  };
-  const collection = JSON.parse(await load(path.posix.basename(collectionPath)));
-  const book = collection.books.find(item => item.id === task.bookId);
-  if (!book || schemaVersion !== 2 || collection.schemaVersion !== 2) throw Error('The previous edition is missing from its pinned catalogue');
-  const document = await load(book.path);
-  if (!document || digest(document) !== book.sha256) throw Error('Pinned book metadata checksum mismatch');
-  const {metadata,resources} = validateContentBook(JSON.parse(document));
+async function openPreviousEdition(task, taskDirectory, destination, fetchImpl) {
+  const {document,load,prefix} = await readPinnedEdition(destination,task.bookId,fetchImpl);
+  const {metadata,resources} = document;
   const resolve = value => resources[value];
   const packageRoot = path.posix.join(taskDirectory,'package',prefix);
   const pdfFor = async (language,inputsSha256) => {
@@ -133,7 +125,7 @@ async function openPreviousEdition(task, taskDirectory, fetchImpl) {
     const bytes = await load(relative,true);
     return bytes?.length && bytes.equals(await read(packageRoot+'/'+contentPath(stagedPath))) ? {reference,relative,bytes} : null;
   };
-  return {pdfFor,artworkFor,hasPublishedAlias: alias => Object.hasOwn(resources, alias)};
+  return {document,pdfFor,artworkFor,hasPublishedAlias: alias => Object.hasOwn(resources, alias)};
 }
 
 export async function exportEditionPdfs({executionId,taskDirectory},call,{run = runRemoteSkill, fetchImpl = fetch} = {}) {
@@ -149,8 +141,10 @@ export async function exportEditionPdfs({executionId,taskDirectory},call,{run = 
     && path.posix.normalize(value) === value && !value.includes('\\');
   const outputs = [];
   const root = await fs.realpath(process.cwd());
-  let previous;
-  const previousEdition = () => previous ??= openPreviousEdition(task,taskDirectory,fetchImpl);
+  const {destination,metadataFile} = await stagedEdition(taskDirectory,task);
+  const previous = await openPreviousEdition(task,taskDirectory,destination,fetchImpl);
+  requireEditionFormats(previous.document,metadataFile);
+  requirePdfPlan(metadataFile.metadata,editions);
   for (const {language,baselineHtml,baselineSha256,candidateHtml,coverPath,pdfPath,pdfCover,pdfExport} of editions) {
     if (!/^[a-z]{2}(?:-[a-zA-Z0-9]+)*$/.test(language) || !withinPackage(candidateHtml)
         || !withinPackage(pdfPath) || !new RegExp('/editions/[^/]+/'+language+'/book\\.pdf$').test(pdfPath)
@@ -200,7 +194,7 @@ export async function exportEditionPdfs({executionId,taskDirectory},call,{run = 
         await guardRemoteBackups(base,executionId);
         const saved = await evidence();
         if (saved) return saved;
-        const pinned = await (await previousEdition()).pdfFor(language,inputsSha256);
+        const pinned = await previous.pdfFor(language,inputsSha256);
         if (!pinned || pinned.path === pdfPath) return null;
         const staged = await read(pinned.path).catch(error => { if (error.code !== 'ENOENT') throw error; });
         if (staged && !staged.equals(pinned.bytes)) throw Error('The staged file differs from the original PDF for ' + language);
@@ -238,7 +232,7 @@ export async function exportEditionPdfs({executionId,taskDirectory},call,{run = 
   }
   await withExecutionLock(root,executionId,async base => {
     await guardRemoteBackups(base,executionId);
-    await updateEditionDownloads(taskDirectory,task,outputs,previousEdition);
+    await updateEditionDownloads(taskDirectory,task,outputs,previous);
   });
   return {ok:true,exports:outputs};
 }
