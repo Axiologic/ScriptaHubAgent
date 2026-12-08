@@ -9,12 +9,124 @@ import { DashboardStore } from '../dashboard-store.mjs';
 import { createSiteServer } from '../server.mjs';
 import { defaultPoints } from '../points-policy.mjs';
 import { loadSourceConfig } from '../settings.mjs';
+import { advanceCycles } from '../cycle-worker.mjs';
 
 process.env.SCRIPTA_RECORD_KEY = 'test-dashboard-key-0123456789abcdef0123456789';
 const user = name => ({ id: `user:${name}`, email: `${name}@example.test`, displayName: name,
-  installationAdministratorId: 'user:system' });
+  emailVerified: true, installationAdministratorId: 'user:system' });
 const record = (owner, bookId, kind = 'edit') => ({ id: crypto.randomUUID(), owner: owner.id, createdAt: new Date().toISOString(),
   metadata: { kind, ...(bookId ? { bookId } : {}), values: { title: 'A real book', instructions: 'Improve the examples' } }, files: [] });
+
+test('collaborator invitations are private, retry email, and activate only for the verified mailbox', async t => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'scripta-invites-'));
+  const mount = '/base-agent-additional-server/scriptahubAgent/3002';
+  const routed = { 'x-forwarded-host': 'books.example.test', 'x-forwarded-proto': 'https', 'x-forwarded-prefix': mount };
+  const publicSiteUrl = `https://books.example.test${mount}/`;
+  const server = createSiteServer(directory, { dataDir: directory,
+    verifyUser: async req => {
+      const actor = req.headers['x-test-user'];
+      if (!actor) return null;
+      const account = user(actor);
+      return { ...account, email: req.headers['x-test-email'] || account.email,
+        emailVerified: req.headers['x-test-verified'] === 'true',
+        roles: actor === 'admin' ? ['admin'] : [] };
+    } });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(async () => { await new Promise(resolve => server.close(resolve)); await fs.rm(directory, { recursive: true, force: true }); });
+  const root = `http://127.0.0.1:${server.address().port}`;
+  const request = (actor, endpoint, { body, method = body ? 'POST' : 'GET', email, verified = true, forwarding = routed } = {}) => fetch(root + endpoint, {
+    method, headers: { ...forwarding, 'x-test-user': actor, 'x-test-verified': String(verified), ...(email && { 'x-test-email': email }),
+      ...(body && { 'content-type': 'application/json' }) }, ...(body && { body: JSON.stringify(body) }),
+  });
+  const overview = async actor => (await request(actor, '/api/dashboard')).json();
+  const store = server.getDashboardStore();
+  const owner = user('alice');
+  const { bookId } = store.submit(record(owner, undefined, 'book-proposal'));
+  const access = (actor, email, options = {}, forwarding) => request(actor, '/api/dashboard/access',
+    { body: { bookId, email, ...options }, forwarding });
+  for (const forwarding of [{}, { ...routed, 'x-forwarded-host': 'books.example.test@wrong.example.test' },
+    { ...routed, 'x-forwarded-proto': 'http' }]) {
+    assert.equal((await access('alice', 'invitee@example.test', { publicSiteUrl }, forwarding)).status, 503);
+  }
+  assert.deepEqual(store.overview(owner).collaboratorInvitations, []);
+  for (const [forwarding, expected] of [
+    [{ ...routed, 'x-forwarded-host': 'localhost:8080', 'x-forwarded-proto': 'http' }, `http://localhost:8080${mount}/`],
+    [{ ...routed, 'x-forwarded-prefix': '' }, 'https://books.example.test/'],
+  ]) {
+    const email = 'invitation-test@example.test';
+    const response = await access('alice', email, {}, forwarding);
+    assert.deepEqual(await response.json(), { ok: true, state: 'invited' });
+    assert.ok(store.db.prepare('SELECT message FROM cycle_notifications WHERE recipient=?').get(email).message.endsWith(expected));
+    await access('alice', email, { remove: true, invitationOnly: true });
+  }
+  assert.equal((await access('stranger', 'invitee@example.test')).status, 403);
+  assert.equal((await access('alice', 'one@example.test,two@example.test')).status, 400);
+  const [first, repeated] = await Promise.all([access('alice', ' Invitee@Example.Test '), access('alice', 'invitee@example.test')]);
+  for (const response of [first, repeated, await access('admin', 'invitee@example.test')]) {
+    assert.deepEqual(await response.json(), { ok: true, state: 'invited' });
+  }
+  assert.deepEqual((await overview('alice')).collaboratorInvitations.map(item => item.email), ['invitee@example.test']);
+  assert.equal((await overview('admin')).collaboratorInvitations.length, 1);
+  assert.deepEqual((await overview('stranger')).collaboratorInvitations, []);
+  const bookContext = '/api/dashboard/book-context?bookId=' + bookId;
+  assert.equal((await request('different', bookContext, { email: 'invitee+other@example.test' })).status, 404);
+  assert.equal((await request('unverified', bookContext, { email: 'invitee@example.test', verified: false })).status, 404);
+  assert.deepEqual(await (await access('alice', 'invitee@example.test')).json(), { ok: true, state: 'invited' });
+
+  const sent = [], failures = [];
+  const send = async notice => {
+    sent.push(notice);
+    if (sent.length === 1) throw Error('mock delivery failure');
+    return { providerMessageId: 'message-1' };
+  };
+  let time = Date.now();
+  const worker = { send, report: message => failures.push(message), clock: () => time };
+  await advanceCycles(store, worker);
+  await advanceCycles(store, worker);
+  assert.equal(sent.length, 1, 'a failed delivery waits until its scheduled retry');
+  time += 60_000;
+  await advanceCycles(store, worker);
+  assert.equal(failures.length, 1);
+  assert.equal(sent.length, 2);
+  assert.equal(sent[0].id, sent[1].id);
+  assert.equal(sent[0].recipient, 'invitee@example.test');
+  assert.match(sent[0].subject, /A real book/);
+  assert.match(sent[0].message, /alice te invită/);
+  assert.ok(sent[0].message.includes(publicSiteUrl));
+
+  assert.equal((await request('invitee', '/api/session', { method: 'HEAD', email: 'INVITEE@example.test' })).status, 204);
+  assert.equal(store.canRead(store.book(bookId), user('invitee')), true);
+  assert.equal((await overview('invitee')).books[0].id, bookId);
+  assert.deepEqual((await overview('alice')).collaboratorInvitations, []);
+  assert.equal((await overview('alice')).collaborators[0].id, 'user:invitee');
+  assert.equal((await request('invitee', bookContext)).status, 200);
+  await access('alice', 'invitee@example.test', { remove: true, invitationOnly: true });
+  assert.equal((await request('invitee', bookContext)).status, 200, 'a stale invitation dialog cannot revoke active access');
+  assert.equal(store.overview(owner).events.filter(event => event.action === 'access.granted').length, 1);
+  await access('alice', 'invitee@example.test', { remove: true });
+  assert.equal((await request('invitee', bookContext)).status, 404);
+
+  assert.equal((await access('alice', 'revoked@example.test')).status, 200);
+  await request('revoked', '/api/session', { verified: false });
+  assert.equal((await access('alice', 'revoked@example.test', { remove: true, invitationOnly: true })).status, 200);
+  assert.equal(store.db.prepare('SELECT count(*) AS count FROM cycle_notifications WHERE sent_at IS NULL').get().count, 0);
+  assert.equal((await request('revoked', bookContext)).status, 404);
+  assert.deepEqual(await (await access('alice', 'revoked@example.test')).json(), { ok: true, state: 'active' },
+    'a now verified registered user is added directly when invited again');
+
+  const pendingVerification = { ...user('pending-verification'), emailVerified: undefined };
+  store.remember(pendingVerification);
+  assert.deepEqual(await (await access('alice', pendingVerification.email)).json(), { ok: true, state: 'invited' });
+  assert.equal((await request('pending-verification', bookContext, { verified: false })).status, 404);
+  assert.equal((await request('pending-verification', '/api/session', { method: 'HEAD' })).status, 204);
+  assert.equal(store.canRead(store.book(bookId), pendingVerification), true);
+  await access('alice', pendingVerification.email, { remove: true });
+  assert.equal(store.canRead(store.book(bookId), pendingVerification), false);
+  await advanceCycles(store, worker);
+  assert.equal(sent.length, 2, 'activation removes the queued invitation email');
+  assert.equal(store.db.prepare('SELECT count(*) AS count FROM cycle_notifications WHERE sent_at IS NOT NULL').get().count, 1);
+});
 
 test('only dashboard administrators can read and save the persistent catalogue settings', async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(),'scripta-dashboard-sources-'));

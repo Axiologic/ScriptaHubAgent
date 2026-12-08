@@ -146,8 +146,22 @@
 .dashboard-book-dialog[data-kind="requests"] { --dialog-width: 64rem; }
 .dashboard-book-dialog .dashboard-change-group-list { margin: 0; border: 0; }
 .dashboard-book-dialog .dashboard-book-collaborators > p:first-child { margin-top: 0; }
-.dashboard-book-dialog .dashboard-book-collaborators > p:last-child { margin-bottom: 0; }
+.dashboard-collaborator-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: var(--control-gap);
+  margin-block-start: 16px;
+}
+.dashboard-collaborator-form > .form-field { min-width: 0; }
+.dashboard-collaborator-form > .dashboard-meta { grid-column: 1 / -1; margin: 0; }
+@media (max-width: 480px) {
+  .dashboard-collaborator-form { grid-template-columns: minmax(0, 1fr); }
+  .dashboard-collaborator-form > .button { grid-row: 3; justify-self: end; }
+}
 .dashboard-book-dialog .dashboard-collaborator { border-bottom: 1px solid var(--line); padding-block: 8px; }
+.dashboard-book-dialog .dashboard-collaborator > :is(div, span) { min-width: 0; overflow-wrap: anywhere; }
+.dashboard-collaborator .dashboard-meta { margin: 0; }
 @media (max-width: 680px) {
   .dashboard-book-card > .dashboard-book-hero { grid-template-columns: clamp(68px, 20vw, 92px) minmax(0, 1fr); gap: 12px; }
   .dashboard-book-actions { grid-column: 1 / -1; }

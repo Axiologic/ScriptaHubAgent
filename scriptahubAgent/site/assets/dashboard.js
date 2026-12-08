@@ -2,7 +2,7 @@ import { catalogue } from "./catalogue-client.js";
 import { showToast } from './notifications.js';
 import './reading.js';
 import { hasRevisionInstructions, newSubmissionId } from './submission-policy.js';
-import { dashboardText } from './dashboard-copy.js?v=shared-dialog-1';
+import { dashboardText } from './dashboard-copy.js?v=collaboration-invitations-1';
 import { currentChangeStatus } from './change-status.js';
 const root = new URL('../', import.meta.url);
 const t = (key, values) => dashboardText(document.documentElement.lang, key, values);
@@ -191,7 +191,8 @@ async function mutate(endpoint, body) {
     const notification = endpoint === '/editions' ? 'New edition requested.'
       : endpoint === '/review' ? result.state === 'accepted'
         ? result.task ? 'Proposal approved and queued.' : 'Proposal approved. Submit a new edition when ready.'
-        : 'Proposal rejected.' : 'Saved.';
+        : 'Proposal rejected.' : endpoint === '/access' && result.state === 'invited'
+          ? 'Invitation saved.' : 'Saved.';
     showToast(t(notification), 'success');return true;
   } catch (error) { showToast(error.message, 'error');return false; }
   finally { mutation = false;for (const [node,disabled] of controls) if(node.isConnected) node.disabled = disabled; }
@@ -314,12 +315,13 @@ function syncBookDialog() {
   const requests = kind === 'requests' && data.changes.filter(item => item.book_id === bookId);
   const collaborators = kind === 'collaborators' && book && (data.canManageTasks || book.owner === data.user.id)
     && data.collaborators.filter(item => item.book_id === bookId);
+  const invitations = collaborators && (data.collaboratorInvitations || []).filter(item => item.book_id === bookId);
   if (view !== 'books' || (!requests?.length && !collaborators)) {
     bookDialog.close();
     return false;
   }
   const title = catalogueTitle(bookId, book?.title || (requests && requests[0].title));
-  const key = JSON.stringify([bookId, kind, title, document.documentElement.lang, requests, collaborators, data.canManageTasks, data.user.id]);
+  const key = JSON.stringify([bookId, kind, title, document.documentElement.lang, requests, collaborators, invitations, data.canManageTasks, data.user.id]);
   if (key === bookDialogContentKey) return true;
   for (const node of bookDialogBody.querySelectorAll('details[data-disclosure-key]')) {
     disclosureStates.set(node.dataset.disclosureKey, node.open);
@@ -332,7 +334,7 @@ function syncBookDialog() {
     const list = requestList(requests, {showBookLink:false, showStatus:true, openDetails:true, list:bookDialogBody.firstElementChild});
     if (list.parentElement !== bookDialogBody) bookDialogBody.replaceChildren(list);
   } else {
-    bookDialogBody.replaceChildren(collaboratorSection(bookId, collaborators));
+    bookDialogBody.replaceChildren(collaboratorSection(bookId, collaborators, invitations));
   }
   if (focused && !focused.isConnected) bookDialogClose.focus();
   bookDialogContentKey = key;
@@ -364,7 +366,7 @@ function bookOwnership(owner, canManage) {
   return ownership;
 }
 
-function collaboratorSection(bookId, collaborators) {
+function collaboratorSection(bookId, collaborators, invitations) {
   const access = element('div', undefined, 'dashboard-book-collaborators');
   access.append(element('p', t('Collaborators can view this book’s editorial requests and propose changes.'), 'dashboard-meta'));
   for (const person of collaborators) {
@@ -374,14 +376,33 @@ function collaboratorSection(bookId, collaborators) {
       if (await confirmAction('Remove access', t('Remove access for {name}?', { name: person.name || person.email }))) void mutate('/access', { bookId, email: person.email, remove: true });
     })); access.append(row);
   }
-  const invite = element('form'), label = element('label', t('Account email')), input = element('input');
-  input.type = 'email'; input.required = true; input.maxLength = 320; label.append(input);
-  const add = element('button', t('Add collaborator'), 'button button-no-icon'); add.type = 'submit'; invite.append(label, add);
+  for (const invitation of invitations) {
+    const row = element('div', undefined, 'dashboard-collaborator');
+    const details = element('div');
+    details.append(element('span', invitation.email), element('p', t('Invitation pending'), 'dashboard-meta'));
+    row.append(details, button('Revoke invitation', async () => {
+      if (await confirmAction('Revoke invitation', t('Revoke the invitation for {name}?', { name: invitation.email }))) {
+        await mutate('/access', { bookId, email: invitation.email, remove: true, invitationOnly: true });
+      }
+    }));
+    access.append(row);
+  }
+  const invite = element('form', undefined, 'dashboard-collaborator-form');
+  const label = element('label', undefined, 'form-field');
+  const input = element('input');
+  const hint = element('p', t('People without a ScriptaHub account receive an email invitation.'), 'dashboard-meta');
+  hint.id = 'dashboard-collaborator-email-hint';
+  input.type = 'email'; input.required = true; input.maxLength = 320;
+  input.setAttribute('aria-describedby', hint.id);
+  label.append(element('span', t('Account email')), input);
+  const add = element('button', t('Add collaborator'), 'button button-no-icon');
+  add.type = 'submit';
+  invite.append(label, add, hint);
   invite.addEventListener('submit', async event => {
     event.preventDefault();
     if (await mutate('/access', { bookId, email: input.value })) invite.reset();
   });
-  access.append(invite, element('p', t('The account must have signed in to ScriptaHub at least once.'), 'dashboard-meta'));
+  access.append(invite);
   return access;
 }
 const cycleCopy = {

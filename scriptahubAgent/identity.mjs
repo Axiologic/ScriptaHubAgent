@@ -51,7 +51,8 @@ export async function verifyRouterUser(req, url, body, { verifier, createClient 
       try { return parseToolResult(await delegated.callTool(tool,args,{timeoutMs:30000})); }
       finally { await delegated.close(); }
     };
-    return { userAgentCall, id: actor.id, email: user.email, displayName: user.displayName || user.username || '',
+    return { userAgentCall, id: actor.id, email: user.email, emailVerified: profile.emailVerified === true,
+      displayName: user.displayName || user.username || '',
       roles: profile.roles || [], capabilities: profile.capabilities || [],
       installationAdministratorId: profile.installationAdministratorId ? `user:${profile.installationAdministratorId}` : null };
   } catch { throw Object.assign(new Error('Identity service is unavailable'), { status: 503 }); }

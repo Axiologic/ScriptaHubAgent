@@ -151,7 +151,8 @@ async function loadForkSource(catalogue, routes, bookId, language, editionId) {
 }
 
 export function createSiteServer(siteRoot, { dataDir: submissionDataDir = dataDir, verifyUser = verifyRouterUser,
-  configPath, refreshCatalogue, liveSiteRoot = null, manageApprovals = false, isBetaVersion = true, applyCredits = args => callAgent('userPersistoAgent', 'credits_apply', args) } = {}) {
+  configPath, refreshCatalogue, liveSiteRoot = null, manageApprovals = false, isBetaVersion = true,
+  applyCredits = args => callAgent('userPersistoAgent', 'credits_apply', args) } = {}) {
   let currentSiteRoot = siteRoot;
   let canonicalRoot = fs.realpathSync(siteRoot);
   let bookRoutes = remoteRoutes(siteRoot);
@@ -253,12 +254,14 @@ export function createSiteServer(siteRoot, { dataDir: submissionDataDir = dataDi
       if (pathname === '/health') { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"ok":true}'); return; }
       if (pathname === '/api/session') {
         const user = await verifyUser(req, url, Buffer.alloc(0));
+        if (user && (req.method === 'GET' || (user.emailVerified && getStore().hasCollaboratorInvitations(user)))) {
+          await rememberMember(user, await pointsPolicy());
+        }
         if (!user || req.method === 'HEAD') {
           res.writeHead(user ? 204 : 401, { 'cache-control': 'private, no-store' });
           res.end();
           return;
         }
-        await rememberMember(user, await pointsPolicy());
         const payload = JSON.stringify({ user: { id: user.id, email: user.email, displayName: user.displayName || '' }, canManageUsers: user.roles?.includes('admin') === true });
         res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'private, no-store' });
         res.end(payload);

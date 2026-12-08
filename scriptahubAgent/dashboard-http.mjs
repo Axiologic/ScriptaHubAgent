@@ -28,6 +28,18 @@ function userAdminUpstreamError(res, operation, error) {
   userAdminError(res,...failure);
 }
 
+function invitationSiteUrl(headers, publicMount) {
+  // Ploinky strips client forwarding headers and replaces them with the resolved route.
+  const { 'x-forwarded-host': host, 'x-forwarded-proto': scheme, 'x-forwarded-prefix': prefix } = headers;
+  if (prefix !== publicMount || typeof host !== 'string'
+    || !/^(?:[a-z0-9.-]+|\[[a-f0-9:]+\])(?::\d+)?$/i.test(host)
+    || !['http', 'https'].includes(scheme)) return;
+  let origin;
+  try { origin = new URL(`${scheme}://${host}`); } catch { return; }
+  if (scheme === 'http' && !['localhost', '127.0.0.1', '[::1]'].includes(origin.hostname)) return;
+  return new URL(`${publicMount}/`, origin).href;
+}
+
 export async function handleDashboard({ req, res, url, pathname, verifyUser, getStore, catalogue, pointsPolicy, dataDir, configPath, refreshCatalogue, rememberMember, isBetaVersion, publicMount = '' }) {
   const sourceSettings = pathname === '/api/dashboard/settings/sources';
   const sourceSync = pathname === '/api/dashboard/settings/sources/sync';
@@ -175,7 +187,11 @@ export async function handleDashboard({ req, res, url, pathname, verifyUser, get
     }
     else if (pathname === '/api/dashboard/retry') result = store.transaction(() => store.cycles.retry(user,input.cycleId,input.attempt));
     else if (pathname === '/api/dashboard/cancel') { store.cancel(user, input.taskId); result = { ok: true }; }
-    else if (pathname === '/api/dashboard/access') { store.access(user, input.bookId, input.email, input.remove === true); result = { ok: true }; }
+    else if (pathname === '/api/dashboard/access') {
+      result = store.access(user, input.bookId, input.email, input.remove === true, {
+        invitationOnly: input.invitationOnly === true, publicSiteUrl: invitationSiteUrl(req.headers, publicMount),
+      });
+    }
   }
   if (!result) { res.writeHead(404); res.end(); return; }
   res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'private, no-store' });

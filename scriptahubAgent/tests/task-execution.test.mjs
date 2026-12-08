@@ -13,7 +13,7 @@ import { sealRecord } from '../record-integrity.mjs';
 process.env.SCRIPTA_RECORD_KEY = 'test-task-execution-key-0123456789abcdef0123456789';
 const agent = 'agent:test/worker';
 const other = 'agent:test/other';
-const user = name => ({ id: `user:${name}`, email: `${name}@example.test`, displayName: name });
+const user = name => ({ id: `user:${name}`, email: `${name}@example.test`, displayName: name, emailVerified: true });
 async function fixture(t) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'scripta-execution-'));
   const store = new DashboardStore(root), service = new TaskExecution(store, root);

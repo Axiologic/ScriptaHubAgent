@@ -42,8 +42,13 @@ export function createCycleTables(store) {
   ${rewardMembers}
   CREATE TABLE IF NOT EXISTS cycle_notifications (
     id TEXT PRIMARY KEY, recipient TEXT NOT NULL, subject TEXT NOT NULL, message TEXT NOT NULL,
-    sent_at TEXT
+    sent_at TEXT, next_attempt_at INTEGER NOT NULL DEFAULT 0
   );`);
+  store.transaction(() => {
+    if (!db.prepare('PRAGMA table_info(cycle_notifications)').all().some(column => column.name === 'next_attempt_at')) {
+      db.exec('ALTER TABLE cycle_notifications ADD COLUMN next_attempt_at INTEGER NOT NULL DEFAULT 0');
+    }
+  });
   if (db.prepare('PRAGMA index_list(edition_reward_members)').all().some(index => index.origin === 'u')) {
     store.transaction(() => {
       if (!db.prepare('PRAGMA index_list(edition_reward_members)').all().some(index => index.origin === 'u')) return;
@@ -170,8 +175,9 @@ export class ApprovalCycles {
 
   notify(row, subject, message) {
     const key = `${row.id}:${row.attempt}:${subject}`;
-    this.db.prepare(`INSERT OR IGNORE INTO cycle_notifications (id,recipient,subject,message)
-      SELECT ?,email,?,? FROM people WHERE id=?`).run(key,`ScriptaHub: ${subject}`,`${message}\nScriptaHub reference: ${row.id}`,row.owner);
+    this.db.prepare(`INSERT OR IGNORE INTO cycle_notifications (id,recipient,subject,message,next_attempt_at)
+      SELECT ?,email,?,?,? FROM people WHERE id=?`)
+      .run(key, `ScriptaHub: ${subject}`, `${message}\nScriptaHub reference: ${row.id}`, Date.now(), row.owner);
     return key;
   }
 }

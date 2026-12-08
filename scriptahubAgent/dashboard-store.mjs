@@ -13,6 +13,8 @@ const fail = (message, status = 400) => { throw Object.assign(new Error(message)
 const now = () => new Date().toISOString();
 const id = prefix => `${prefix}-${crypto.randomUUID().replaceAll('-', '')}`;
 const text = (value, max = 16000) => typeof value === 'string' && value.trim().length <= max ? value.trim() : fail('Invalid text');
+const normalizeEmail = email => email.trim().toLowerCase();
+const mailbox = /^[a-z\d.!#$%&'*+\/=?^_`{|}~-]+@[a-z\d-]+(?:\.[a-z\d-]+)+$/i;
 const overlaps = (a,b) => a.language === b.language && a.start < b.end && b.start < a.end;
 
 const standaloneEditionInstructions = 'Review the existing book and prepare a complete new edition, preserving its subject and attribution.';
@@ -52,11 +54,15 @@ export class DashboardStore {
     this.db.exec(`PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL;
       CREATE TABLE IF NOT EXISTS books (id TEXT PRIMARY KEY, owner TEXT NOT NULL, title TEXT NOT NULL,
         source_id TEXT, origin TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
-      CREATE TABLE IF NOT EXISTS people (id TEXT PRIMARY KEY, email TEXT NOT NULL, name TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS people (id TEXT PRIMARY KEY, email TEXT NOT NULL, name TEXT NOT NULL, email_verified INTEGER);
       CREATE TABLE IF NOT EXISTS initial_credit_grants (user_id TEXT PRIMARY KEY REFERENCES people(id),
         amount INTEGER NOT NULL, granted_at TEXT);
       CREATE TABLE IF NOT EXISTS collaborators (book_id TEXT NOT NULL REFERENCES books(id), user_id TEXT NOT NULL,
         PRIMARY KEY(book_id,user_id));
+      CREATE TABLE IF NOT EXISTS collaborator_invitations (
+        book_id TEXT NOT NULL REFERENCES books(id), email TEXT NOT NULL, invited_by TEXT NOT NULL,
+        notification_id TEXT NOT NULL, PRIMARY KEY(book_id,email));
+      CREATE INDEX IF NOT EXISTS collaborator_invitations_email ON collaborator_invitations(email);
       CREATE TABLE IF NOT EXISTS changes (id TEXT PRIMARY KEY, book_id TEXT REFERENCES books(id), author TEXT NOT NULL,
         kind TEXT NOT NULL, state TEXT NOT NULL, base_revision INTEGER NOT NULL, payload TEXT NOT NULL,
         created_at TEXT NOT NULL, decided_at TEXT, decided_by TEXT, decision_note TEXT);
@@ -90,6 +96,9 @@ export class DashboardStore {
       if (!this.db.prepare('PRAGMA table_info(events)').all().some(column => column.name === 'subject_user')) {
         this.db.exec('ALTER TABLE events ADD COLUMN subject_user TEXT');
       }
+      if (!this.db.prepare('PRAGMA table_info(people)').all().some(column => column.name === 'email_verified')) {
+        this.db.exec('ALTER TABLE people ADD COLUMN email_verified INTEGER');
+      }
       const unnamed = this.db.prepare(`SELECT b.id,c.payload FROM books b JOIN changes c ON c.id=(
         SELECT initial.id FROM changes initial WHERE initial.book_id=b.id AND initial.kind IN ('manuscript','book-proposal')
           AND json_extract(initial.payload,'$.metadata.targetBookId') IS NULL ORDER BY initial.rowid LIMIT 1)
@@ -115,13 +124,15 @@ export class DashboardStore {
     if (catalogue.length && !user.installationAdministratorId) fail('The system administrator identity is unavailable; imported books cannot be assigned yet.', 503);
     this.transaction(() => {
       const name = user.displayName || '';
-      const added = this.db.prepare('INSERT INTO people VALUES(?,?,?) ON CONFLICT(id) DO NOTHING')
-        .run(user.id, user.email, name).changes;
+      const verified = typeof user.emailVerified === 'boolean' ? Number(user.emailVerified) : null;
+      const added = this.db.prepare('INSERT INTO people(id,email,name,email_verified) VALUES(?,?,?,?) ON CONFLICT(id) DO NOTHING')
+        .run(user.id, user.email, name, verified).changes;
       if (added && initialCredits > 0) {
         this.db.prepare('INSERT INTO initial_credit_grants(user_id,amount) VALUES(?,?)').run(user.id, initialCredits);
       } else if (!added) {
-        this.db.prepare('UPDATE people SET email=?,name=? WHERE id=?').run(user.email, name, user.id);
+        this.db.prepare('UPDATE people SET email=?,name=?,email_verified=? WHERE id=?').run(user.email, name, verified, user.id);
       }
+      if (user.emailVerified === true) this.activateCollaboratorInvitations(user);
       if (!user.installationAdministratorId) return;
       const insert = this.db.prepare('INSERT OR IGNORE INTO books(id,owner,title,source_id,origin,created_at) VALUES(?,?,?,?,?,?)');
       for (const book of catalogue) {
@@ -129,6 +140,26 @@ export class DashboardStore {
         insert.run(book.id, user.installationAdministratorId, title, book.id, 'catalogue', now());
       }
     });
+  }
+  hasCollaboratorInvitations(user) {
+    return user.emailVerified === true && Boolean(this.db.prepare(
+      'SELECT 1 FROM collaborator_invitations WHERE email=? LIMIT 1').get(normalizeEmail(user.email)));
+  }
+  activateCollaboratorInvitations(user) {
+    const email = normalizeEmail(user.email);
+    const invitations = this.db.prepare('SELECT book_id,invited_by FROM collaborator_invitations WHERE email=?').all(email);
+    if (!invitations.length) return;
+    for (const { book_id: bookId, invited_by: inviter } of invitations) {
+      if (this.book(bookId).owner !== user.id) this.grantCollaborator(inviter, bookId, user.id);
+    }
+    this.db.prepare(`DELETE FROM cycle_notifications WHERE sent_at IS NULL AND id IN (
+      SELECT notification_id FROM collaborator_invitations WHERE email=?
+    )`).run(email);
+    this.db.prepare('DELETE FROM collaborator_invitations WHERE email=?').run(email);
+  }
+  grantCollaborator(inviter, bookId, userId) {
+    const grant = this.db.prepare('INSERT OR IGNORE INTO collaborators VALUES(?,?)').run(bookId, userId);
+    if (grant.changes) this.event(inviter, 'access.granted', bookId, null, null, userId);
   }
   pendingInitialCredits(userId) {
     return this.db.prepare('SELECT amount FROM initial_credit_grants WHERE user_id=? AND granted_at IS NULL').get(userId)?.amount;
@@ -430,16 +461,42 @@ export class DashboardStore {
       this.event(user.id, `task.${state}`, row.book_id, row.change_id, taskId);
     });
   }
-  access(user, bookId, email, remove = false) {
+  access(user, bookId, email, remove = false, { invitationOnly = false, publicSiteUrl } = {}) {
     return this.transaction(() => {
       const book = this.book(bookId); this.requireBookManager(book,user);
-      const person = this.db.prepare('SELECT * FROM people WHERE lower(email)=lower(?)').get(text(email, 320));
-      if (!person) fail('This account must sign in to ScriptaHub once before it can be added.', 404);
+      const address = normalizeEmail(text(email, 320));
+      const pending = this.db.prepare('SELECT notification_id FROM collaborator_invitations WHERE book_id=? AND email=?').get(bookId, address);
+      if (remove && pending) {
+        this.db.prepare('DELETE FROM collaborator_invitations WHERE book_id=? AND email=?').run(bookId, address);
+        this.db.prepare('DELETE FROM cycle_notifications WHERE id=? AND sent_at IS NULL').run(pending.notification_id);
+        return { ok: true, state: 'revoked' };
+      }
+      if (remove && invitationOnly) return { ok: true, state: 'revoked' };
+      if (pending) return { ok: true, state: 'invited' };
+      if (remove) {
+        const revoked = this.db.prepare(`DELETE FROM collaborators WHERE book_id=? AND user_id IN
+          (SELECT id FROM people WHERE lower(email)=?) RETURNING user_id`).all(bookId, address);
+        for (const { user_id: userId } of revoked) this.event(user.id, 'access.removed', bookId, null, null, userId);
+        return { ok: true, state: 'removed' };
+      }
+      const person = this.db.prepare('SELECT id FROM people WHERE lower(email)=? AND email_verified=1').get(address);
+      if (!person) {
+        if (!mailbox.test(address)) fail('Enter a valid email address.');
+        if (!publicSiteUrl) fail('Open ScriptaHub through Ploinky to send an invitation.', 503);
+        const title = book.title.replace(/\s+/gu, ' ').trim();
+        const inviter = (user.displayName?.trim() || user.email).replace(/\s+/gu, ' ');
+        const notificationId = id('collaboration');
+        const subject = `Invitație de colaborare la „${title}”`;
+        const message = `Bună!\n\n${inviter} te invită să colaborezi la cartea „${title}” pe ScriptaHub.\n\nCreează un cont cu adresa la care ai primit acest mesaj. După ce confirmi adresa și intri în cont, vei găsi cartea în lista ta.\n\nDeschide ScriptaHub: ${publicSiteUrl}`;
+        this.db.prepare('INSERT INTO collaborator_invitations (book_id,email,invited_by,notification_id) VALUES(?,?,?,?)')
+          .run(bookId, address, user.id, notificationId);
+        this.db.prepare('INSERT INTO cycle_notifications (id,recipient,subject,message,next_attempt_at) VALUES(?,?,?,?,?)')
+          .run(notificationId, address, subject, message, Date.now());
+        return { ok: true, state: 'invited' };
+      }
       if (person.id === book.owner) fail('The owner already has access');
-      const mutation = remove
-        ? this.db.prepare('DELETE FROM collaborators WHERE book_id=? AND user_id=?').run(bookId, person.id)
-        : this.db.prepare('INSERT OR IGNORE INTO collaborators VALUES(?,?)').run(bookId, person.id);
-      if (mutation.changes) this.event(user.id, remove ? 'access.removed' : 'access.granted', bookId, null, null, person.id);
+      this.grantCollaborator(user.id, bookId, person.id);
+      return { ok: true, state: 'active' };
     });
   }
   overview(user) {
@@ -490,6 +547,8 @@ export class DashboardStore {
       editionCycles: this.db.prepare("SELECT * FROM approval_cycles WHERE owner=? AND kind='edition' AND phase NOT IN ('completed','rejected')").all(user.id).map(row=>this.cycles.present(row)),
       collaborators: this.db.prepare(`SELECT c.book_id,p.id,p.email,p.name FROM collaborators c JOIN people p ON p.id=c.user_id
         JOIN books b ON b.id=c.book_id WHERE ? OR b.owner=?`).all(Number(canManageTasks),user.id),
+      collaboratorInvitations: this.db.prepare(`SELECT i.book_id,i.email FROM collaborator_invitations i
+        JOIN books b ON b.id=i.book_id WHERE ? OR b.owner=? ORDER BY i.rowid`).all(Number(canManageTasks),user.id),
       events: this.db.prepare(`SELECT e.*,COALESCE(NULLIF(trim(p.name),''),p.email) AS actor_name,
         COALESCE(NULLIF(trim(s.name),''),s.email) AS subject_name
         FROM events e JOIN books b ON b.id=e.book_id LEFT JOIN people p ON p.id=e.actor

@@ -2,6 +2,7 @@ import {taskTranslationWarning} from './translation-outcome.mjs';
 import { callAgent } from './identity.mjs';
 
 const day = 24 * 60 * 60 * 1000;
+const notificationRetryDelay = 60 * 1000;
 const timestamp = () => new Date().toISOString();
 const creditReasons = {
   manuscript: 'Approved manuscript',
@@ -32,7 +33,7 @@ const points = (row, operation, amount) =>
   callAgent('userPersistoAgent', 'credits_apply', creditOperation(row, operation, amount));
 const sendEmail = ({recipient,subject,message}) => callAgent('emailAgent','email_send_text',{to:recipient,subject,text:message});
 
-export async function advanceCycles(store, { apply = points, send = sendEmail, report = console.error } = {}) {
+export async function advanceCycles(store, { apply = points, send = sendEmail, report = console.error, clock = Date.now } = {}) {
   const { db, cycles } = store;
   const pending = db.prepare(`SELECT ac.*,t.state AS task_state,t.error AS task_error,t.moderation_rejected FROM approval_cycles ac
     LEFT JOIN tasks t ON t.id=ac.task_id WHERE ac.phase IN ('funding','rewarding','restoring')
@@ -117,12 +118,21 @@ export async function advanceCycles(store, { apply = points, send = sendEmail, r
       } else transition('restoring');
     } catch (error) { report(`ScriptaHub cycle ${row.id}: ${error.message}`); }
   }
-  for (const notice of db.prepare('SELECT * FROM cycle_notifications WHERE sent_at IS NULL ORDER BY rowid LIMIT 25').all()) {
+  const ready = db.prepare('SELECT * FROM cycle_notifications WHERE id=? AND sent_at IS NULL AND next_attempt_at<=?');
+  const notifications = db.prepare(`SELECT id FROM cycle_notifications WHERE sent_at IS NULL AND next_attempt_at<=?
+    ORDER BY next_attempt_at,rowid LIMIT 25`).all(clock());
+  for (const { id } of notifications) {
+    const notice = ready.get(id, clock());
+    if (!notice) continue;
     try {
       const sent = await send(notice);
       if (!sent?.providerMessageId) throw new Error('EmailAgent did not confirm delivery');
       db.prepare('UPDATE cycle_notifications SET sent_at=? WHERE id=?').run(timestamp(),notice.id);
-    } catch (error) { report(`ScriptaHub notification ${notice.id}: ${error.message}`); }
+    } catch (error) {
+      db.prepare('UPDATE cycle_notifications SET next_attempt_at=? WHERE id=? AND sent_at IS NULL')
+        .run(clock() + notificationRetryDelay, notice.id);
+      report(`ScriptaHub notification ${notice.id}: ${error.message}`);
+    }
   }
 }
 

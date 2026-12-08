@@ -12,7 +12,7 @@ for (const manageApprovals of [false,true]) test(`edition requests require owner
   t.after(async()=>{store.close();await fs.rm(root,{recursive:true,force:true});});
   const owner={id:'owner',email:'owner@example.test',installationAdministratorId:'owner'};
   const contributor={id:'contributor',email:'contributor@example.test'};
-  const collaborator={id:'collaborator',email:'collaborator@example.test'};
+  const collaborator={id:'collaborator',email:'collaborator@example.test',emailVerified:true};
   const admin={id:'admin',email:'admin@example.test',roles:['admin']};
   store.remember(owner,[{id:'bk-first',title:'First'},{id:'bk-second',title:'Second'}]);
   for(const user of [contributor,collaborator,admin])store.remember(user);

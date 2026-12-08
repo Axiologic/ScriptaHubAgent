@@ -171,7 +171,8 @@ test('an automatically cancelled paid edition refunds once, queues notification 
   const request=store.submitEdition(admin,'bk-source',crypto.randomUUID(),8);
   const operations=new Set(),notices=[];
   let balance=10,refundUnavailable=true,mailUnavailable=true;
-  const options={report:()=>{},apply:async(row,operation,amount)=>{
+  let timeOffset=0;
+  const options={report:()=>{},clock:()=>Date.now()+timeOffset,apply:async(row,operation,amount)=>{
     if(operation==='refund' && refundUnavailable) throw Error('Refund unavailable');
     const key=`${row.id}:${row.attempt}:${operation}`;
     if(!operations.has(key)) {operations.add(key);balance+=operation==='debit'?-amount:amount;}
@@ -198,6 +199,7 @@ test('an automatically cancelled paid edition refunds once, queues notification 
   assert.equal(restored.phase,'retryable');
   assert.ok(store.db.prepare('SELECT 1 FROM cycle_notifications WHERE id=? AND sent_at IS NULL').get(restored.notification_id));
   mailUnavailable=false;
+  timeOffset+=60_000;
   executorApi.reconcileStops(message=>assert.fail(message));
   await advanceCycles(store,options);
   await advanceCycles(store,options);
@@ -205,6 +207,34 @@ test('an automatically cancelled paid edition refunds once, queues notification 
   assert.equal(notices.length,1);
   assert.equal(operations.size,2,'one debit and one refund, without a reward');
   assert.notEqual(retry().taskId,task.taskId);
+});
+
+test('failing notifications leave room for later deliveries and are retried when due', async t => {
+  const {store}=await fixture(t);
+  let time=Date.now()-120_000, failures=0;
+  const enqueue=store.db.prepare('INSERT INTO cycle_notifications (id,recipient,subject,message,next_attempt_at) VALUES (?,?,?,?,?)');
+  for(let i=0;i<25;i++) enqueue.run(`failing-${i}`, 'unavailable@example.test', 'Test', 'Test', time);
+  enqueue.run('deliverable', 'available@example.test', 'Test', 'Test', time);
+  const delivered=[];
+  const worker={clock:()=>time,report:()=>{failures++;},send:async notice=>{
+    if(notice.recipient==='unavailable@example.test') throw Error('Email unavailable');
+    delivered.push(notice.id);
+    return {providerMessageId:'sent'};
+  }};
+  await advanceCycles(store,worker);
+  assert.equal(failures,25);
+  await advanceCycles(store,worker);
+  assert.deepEqual(delivered,['deliverable']);
+  assert.equal(failures,25);
+  store.access(admin,'bk-source','new-collaborator@example.test',false,{publicSiteUrl:'https://books.example.test/'});
+  for(let i=0;i<24;i++) store.cycles.notify({id:`new-${i}`,attempt:1,owner:admin.id},'Test','Test');
+  time=Date.now();
+  await advanceCycles(store,worker);
+  assert.equal(failures,50);
+  assert.deepEqual(delivered,['deliverable'], 'notifications already due for retry precede newer messages');
+  await advanceCycles(store,worker);
+  assert.equal(delivered.length,26);
+  assert.equal(failures,50);
 });
 
 test('a derived book retains its verified source and stays unavailable with insufficient points', async t => {
