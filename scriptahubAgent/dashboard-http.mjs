@@ -148,7 +148,18 @@ export async function handleDashboard({ req, res, url, pathname, verifyUser, get
     if (book.origin !== 'catalogue' && book.revision === 0 && !store.canRead(book,user)) { res.writeHead(404);res.end();return; }
     result = {bookId:book.id,revision:book.revision,owner:book.owner === user.id,canManageBook:store.canManageBook(book,user)};
   }
-  else if (req.method === 'GET' && pathname === '/api/dashboard') result = { ...store.overview(user), pointsPolicy: policy, isBetaVersion };
+  else if (req.method === 'GET' && pathname === '/api/dashboard') {
+    const overview = store.overview(user);
+    const unfunded = overview.editionCycles.filter(cycle => cycle.phase === 'retryable' && cycle.missing > 0);
+    if (unfunded.length) {
+      const current = await user.userAgentCall?.('userpersisto_credits_balance',{userId:user.id.slice(5)}).catch(() => null);
+      for (const cycle of unfunded) {
+        cycle.missing = Number.isSafeInteger(current?.balance) ? Math.max(0, cycle.cost - current.balance) : null;
+        if (!cycle.missing) cycle.issue = null;
+      }
+    }
+    result = { ...overview, pointsPolicy: policy, isBetaVersion };
+  }
   else if (req.method === 'GET' && pathname === '/api/dashboard/recheck-annotation') {
     const {book,item} = store.annotationForRecheck(user,url.searchParams.get('changeId'),url.searchParams.get('annotationId'));
     result = {bookId:book.id,item};

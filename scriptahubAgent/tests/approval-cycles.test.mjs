@@ -7,6 +7,7 @@ import test from 'node:test';
 import { DashboardStore } from '../dashboard-store.mjs';
 import { TaskExecution } from '../task-execution.mjs';
 import { advanceCycles, creditOperation } from '../cycle-worker.mjs';
+import { handleDashboard } from '../dashboard-http.mjs';
 
 const author = {id:'user:author',email:'author@example.test'};
 const admin = {id:'user:admin',email:'admin@example.test',roles:['admin'],installationAdministratorId:'user:admin'};
@@ -445,6 +446,64 @@ test('a restored unpaid edition cannot lock a public book or race another userâ€
   assert.equal(second.phase,'funding');
   assert.throws(()=>store.transaction(()=>store.cycles.retry(author,first.id,1)),/pending or running/);
   assert.equal(store.cycles.read(first.id).phase,'retryable');
+});
+
+test('an unpaid edition displays the current shortfall and can resume after a grant', async t => {
+  const {store} = await fixture(t);
+  const correction = store.submit(record('edit',author,{feedback:'Fix the caption'},'bk-source'));
+  store.decide(admin,correction.submissionId,'accept');
+  const first = store.submitEdition(admin,'bk-source',crypto.randomUUID(),8);
+  let balance = 6;
+  const debits = [];
+  const worker = {
+    apply: async (row,operation,amount) => {
+      debits.push(creditOperation(row,operation,amount));
+      if (balance < amount) return {insufficient:true,missing:amount-balance};
+      balance -= amount;
+      return {};
+    },
+    send: async () => ({providerMessageId:'mail'}),
+  };
+  await advanceCycles(store,worker);
+  assert.equal(store.overview(admin).tasks.find(task => task.id === first.taskId).state,'cancelled');
+
+  const overview = async userAgentCall => {
+    let result;
+    await handleDashboard({
+      req:{method:'GET'},
+      res:{writeHead: status => assert.equal(status,200), end: body => {result = JSON.parse(body);}},
+      pathname:'/api/dashboard',
+      verifyUser:async () => ({...admin,userAgentCall}),
+      getStore:() => store, rememberMember:async () => {}, pointsPolicy:async () => ({editionCost:8}),
+    });
+    return result;
+  };
+  const lookup = async (tool,args) => {
+    assert.equal(tool,'userpersisto_credits_balance');
+    assert.deepEqual(args,{userId:'admin'});
+    return {balance,reservedBalance:0};
+  };
+  assert.equal((await overview(lookup)).editionCycles[0].missing,2);
+  balance += 1;
+  assert.equal((await overview(lookup)).editionCycles[0].missing,1);
+  balance += 1;
+  const available = await overview(lookup);
+  assert.equal(available.editionCycles[0].missing,0);
+  assert.equal(available.editionCycles[0].issue,null);
+  assert.equal(available.editions.find(edition => edition.bookId === 'bk-source').pendingCount,1);
+  assert.equal(store.cycles.read(first.id).missing,2);
+  assert.equal(debits.length,1);
+  assert.equal((await overview(async () => {throw Error('offline');})).editionCycles[0].missing,null);
+
+  const retry = () => store.transaction(() => store.cycles.retry(admin,first.id,first.attempt));
+  const resumed = retry();
+  assert.equal(retry().taskId,resumed.taskId);
+  assert.notEqual(resumed.taskId,first.taskId);
+  await advanceCycles(store,worker);
+  assert.equal(balance,0);
+  assert.equal(store.cycles.read(first.id).phase,'active');
+  assert.equal(debits.length,2);
+  assert.deepEqual(store.editionRequests(resumed.taskId).map(change => change.id),[correction.submissionId]);
 });
 
 test('new editions require approved changes before creating a task or funding cycle',async t=>{

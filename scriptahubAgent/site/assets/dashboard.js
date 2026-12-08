@@ -414,12 +414,12 @@ const cycleCopy = {
   restoring: 'Restoring request and credits',
   retryable: 'Ready to try again',
 };
-function addCycleState(node, cycle, owner, actions = node) {
+function addCycleState(node, cycle, owner, actions) {
   if (!cycle || !cycleCopy[cycle.phase]) return;
   node.append(element('p', t(cycleCopy[cycle.phase]), 'dashboard-meta'));
   if (cycle.issue) node.append(element('p', cycle.missing ? t('You need {count} more credits.', {count:cycle.missing}) : t(cycle.issue), 'dashboard-meta'));
   if (owner && cycle.missing && data.isBetaVersion !== false) node.append(element('p', t('ScriptaHub is in beta. Contact a platform administrator for additional credits.'), 'dashboard-meta'));
-  if (owner && cycle.phase === 'retryable') actions.append(button('Try again', () => void mutate('/retry',{cycleId:cycle.id,attempt:cycle.attempt})));
+  if (actions && owner && cycle.phase === 'retryable') actions.append(button('Try again', () => void mutate('/retry',{cycleId:cycle.id,attempt:cycle.attempt})));
 }
 function viewBookLink(bookId) {
   const book = publishedBooks.find(item => item.id === bookId);
@@ -624,8 +624,14 @@ function taskCard(task) {
 async function requestEdition(bookId) {
   const edition=data.editions.find(item=>item.bookId===bookId);
   if (!edition?.pendingCount || edition.activeTask || mutation) return;
-  const confirmedCost=data.pointsPolicy?.editionCost || 0;
+  const cycle = data.editionCycles.findLast(item => item.bookId === bookId);
+  if (cycle && (cycle.phase !== 'retryable' || cycle.missing > 0)) return;
+  const confirmedCost = cycle?.cost ?? (data.pointsPolicy?.editionCost || 0);
   if (!(await confirmAction('Submit new edition', t('Use {count} credits to create this edition?', {count:confirmedCost})))) return;
+  if (cycle) {
+    await mutate('/retry', {cycleId:cycle.id,attempt:cycle.attempt});
+    return;
+  }
   if(!editionSubmissionIds.has(bookId))editionSubmissionIds.set(bookId,newSubmissionId());
   if(await mutate('/editions',{bookId,submissionId:editionSubmissionIds.get(bookId),confirmedCost}))editionSubmissionIds.delete(bookId);
 }
@@ -638,12 +644,12 @@ function appendEditionActions(actions, edition, cycle) {
   } else if (edition.pendingCount > 0) {
     messages.append(element('p', t('Approved changes awaiting publication: {count}', {count:edition.pendingCount}), 'dashboard-meta'));
   }
-  if (!edition.activeTask || cycle?.phase !== 'active') addCycleState(messages, cycle, true, actions);
+  if (!edition.activeTask || cycle?.phase !== 'active') addCycleState(messages, cycle, true);
   const submit = button('Request edition with approved changes', () => void requestEdition(edition.bookId));
-  submit.disabled = !edition.pendingCount || Boolean(edition.activeTask || cycle);
+  submit.disabled = !edition.pendingCount || Boolean(edition.activeTask || (cycle && cycle.phase !== 'retryable') || cycle?.missing > 0);
   submit.setAttribute('aria-describedby', messages.id);
   if (!submit.disabled) {
-    messages.append(element('p', t('Edition cost: {count} credits', {count:data.pointsPolicy?.editionCost || 0}), 'dashboard-meta'));
+    messages.append(element('p', t('Edition cost: {count} credits', {count:cycle?.cost ?? (data.pointsPolicy?.editionCost || 0)}), 'dashboard-meta'));
   }
   if (edition.pendingCount > 0) actions.append(submit);
   return messages;
@@ -878,6 +884,7 @@ function markSelectedTab(tabList, selected) {
 }
 function selectView(node, section = adminView) {
   if (node.hidden) return;
+  const enteringBooks = data && view !== 'books' && node.dataset.view === 'books';
   const returningToPoints = view !== 'points' && node.dataset.view === 'points' ? dashboardSections.get('points') : null;
   view = node.dataset.view;
   const url = new URL(location.href);
@@ -895,6 +902,7 @@ function selectView(node, section = adminView) {
   content.hidden = view === 'admin';
   adminPanel.hidden = view !== 'admin';
   if (data) render();
+  if (enteringBooks && data.editionCycles.some(cycle => cycle.phase === 'retryable')) void refresh({background:true});
   if (returningToPoints) void refreshPoints(returningToPoints).catch(error => showToast(error.message, 'error'));
 }
 function bindTabs(tabList, select) {
@@ -915,6 +923,9 @@ function bindTabs(tabList, select) {
 bindTabs(tabs, selectView);
 bindTabs(adminTabs, tab => { if (view === 'admin' && !tab.hidden) selectView(administrationTab, tab.dataset.adminView); });
 document.querySelector('#refresh').addEventListener('click', refresh);
+window.addEventListener('focus', () => {
+  if (view === 'books' && data?.editionCycles.some(cycle => cycle.phase === 'retryable')) void refresh({background:true});
+});
 document.addEventListener('scriptahub:points-policy', () => { void api('/points-policy').then(policy => { if(data) data.pointsPolicy=policy; }).catch(error => showToast(error.message,'error')); });
 function localize() {
   document.title = `${t('Dashboard')} · ScriptaHub`;
@@ -934,7 +945,7 @@ void refresh();
 setInterval(()=>{
   const activeAdminView = view === 'admin' && ['tasks','reviews'].includes(adminView);
   if (!mutation && !refreshing && data && (view === 'books' || activeAdminView) && document.visibilityState === 'visible'
-    && (data.editionCycles?.length
+    && (data.editionCycles.some(cycle => cycle.phase !== 'retryable')
       || (view === 'books' && data.editions.some(item => item.activeTask))
       || data.changes.some(item => ['funding','active','restoring','published'].includes(item.cycle?.phase))
       || (activeAdminView && data.tasks.some(task => ['queued','running','stop_requested'].includes(task.state))))) void refresh({background:true});
