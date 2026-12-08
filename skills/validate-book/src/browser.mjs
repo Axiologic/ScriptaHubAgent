@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { EventEmitter } from 'node:events';
 
 // Native CDP avoids an npm browser controller. A fresh profile never reuses a user session.
 export async function openBrowser(executable) {
@@ -33,8 +34,10 @@ export async function openBrowser(executable) {
     await new Promise((resolve, reject) => { socket.addEventListener('open', resolve, { once: true }); socket.addEventListener('error', reject, { once: true }); });
     let sequence = 0;
     const pending = new Map();
+    const events = new EventEmitter();
     socket.addEventListener('message', event => {
       const message = JSON.parse(event.data), entry = pending.get(message.id);
+      if (message.method) events.emit(message.method, message.params);
       if (!entry) return;
       clearTimeout(entry.timer); pending.delete(message.id);
       message.error ? entry.reject(Error(message.error.message)) : entry.resolve(message.result);
@@ -54,6 +57,6 @@ export async function openBrowser(executable) {
     // Books are data. Never run their scripts or allow remote resources while auditing.
     await send('Emulation.setScriptExecutionDisabled', { value: true });
     await send('Network.setBlockedURLs', { urls: ['http://*', 'https://*', 'ws://*', 'wss://*'] });
-    return { send, evaluate, async close() { socket.close(); for (const entry of pending.values()) { clearTimeout(entry.timer); entry.reject(Error('Browser closed')); } await stop(); } };
+    return { send, evaluate, on(method, listener) { events.on(method, listener); }, async close() { socket.close(); for (const entry of pending.values()) { clearTimeout(entry.timer); entry.reject(Error('Browser closed')); } await stop(); } };
   } catch (error) { await stop(); throw Error(`Chromium unavailable: ${error.message}. See dependencies.md.`); }
 }

@@ -35,7 +35,7 @@ export async function jobInputScope(root, {skill,args,taskDirectory,virtualCwd,s
     return name;
   };
   const {values,positionals:[input]} = parseArgs({args:args.slice(1),allowPositionals:true,
-    options:{...Object.fromEntries(['batch','batch-sha256','replace-sha256','language','minutes','wpm','count','synonyms','job-dir','output','cover','receipt','html','to','from','claim','baseline-sha256','changes'].map(name=>[name,{type:'string'}])),'shared-editorial':{type:'boolean'},'max-duration':{type:'boolean'},overwrite:{type:'boolean'},help:{type:'boolean',short:'h'}}});
+    options:{...Object.fromEntries(['batch','batch-sha256','replace-sha256','language','minutes','wpm','count','synonyms','job-dir','output','cover','receipt','title','stylesheet','html','to','from','claim','baseline-sha256','changes'].map(name=>[name,{type:'string'}])),'shared-editorial':{type:'boolean'},'max-duration':{type:'boolean'},overwrite:{type:'boolean'},help:{type:'boolean',short:'h'}}});
   const option = flag => values[flag.slice(2)];
   const addFile = value => { const name=relative(value); files.add(name); return name; };
   if (applyingAnnotations) {
@@ -49,6 +49,11 @@ export async function jobInputScope(root, {skill,args,taskDirectory,virtualCwd,s
     addFile(input);
     addFile(option('--output'));
     if (values.cover) addFile(values.cover);
+    if (args[0] === 'render-html') {
+      if (values.stylesheet) addFile(values.stylesheet);
+      // The template only parses chapter markup; it does not need the assets it references.
+      return withAccessors({files:[...files].sort(),trees:[]});
+    }
     if (values.receipt) addFile(values.receipt);
   } else if (jobCommand) {
     const jobPath = prepare ? option('--job-dir') : input;

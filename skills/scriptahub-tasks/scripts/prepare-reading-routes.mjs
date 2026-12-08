@@ -1,11 +1,12 @@
-import {validateContentBook} from './content-book-schema.mjs';
+import {contentPath, validateContentBook} from './content-book-schema.mjs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {withExecutionLock} from './anchored-files.mjs';
 import {guardRemoteBackups} from './remote-skill.mjs';
-import {atomicFile, atomicJson, insideRun, publicationDestination} from './workflow-checks.mjs';
+import {atomicFile, atomicJson, insideRun, publicationDestination, verifySourceAudit} from './workflow-checks.mjs';
 import {artworkFields, artworkPath, artworkRequirement} from './publication-artwork.mjs';
+import {localRenderingFiles} from './publication-files.mjs';
 
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 const safePath = value => typeof value === 'string' && value.split('/').every(part => /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(part));
@@ -22,7 +23,7 @@ export function applyManuscriptPresentation(html, values) {
   return /<\/head\s*>/i.test(content) ? content.replace(/<\/head\s*>/i, closing => marker + closing) : marker + content;
 }
 
-export async function prepareReadingRoutes({executionId, directory, collectionPath, editions}) {
+function withBookPackage({executionId, directory, collectionPath, editions}, operation) {
   if (!/^tasks\/[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(directory ?? '') || !safePath(collectionPath)
       || path.posix.basename(collectionPath) !== 'collection.json' || !Object.keys(editions ?? {}).length) throw Error('Provide the task, catalogue path and staged editions');
   return withExecutionLock(process.cwd(), executionId, async root => {
@@ -33,7 +34,6 @@ export async function prepareReadingRoutes({executionId, directory, collectionPa
     if (claim?.executionId !== executionId || !['scriptahub.book-proposal','scriptahub.fork','scriptahub.manuscript'].includes(claim.type)) {
       throw Error('Reading routes require the matching new-book claim');
     }
-    const artwork = artworkRequirement(claim);
     const pkg = directory + '/package';
     const destination = await publicationDestination(directory,executionId);
     if (collectionPath !== path.posix.join(destination.contentRoot,'collection.json')) {
@@ -54,12 +54,96 @@ export async function prepareReadingRoutes({executionId, directory, collectionPa
     metadata.id = book.id;
     const bookRoot = path.posix.dirname(file);
     const bookRelative = path.posix.relative(base, bookRoot);
+    const saveBook = async () => {
+      const saved = await atomicJson(file, document);
+      book.sha256 = saved.sha256;
+      await atomicJson(catalogue, collection);
+    };
+    return operation({claim, read, bookRoot, bookRelative, document, metadata, saveBook});
+  });
+}
+
+function readingLanguage(language) {
+  if (!/^[a-z]{2,3}(?:-[A-Za-z0-9]+)*$/.test(language)) throw Error('Invalid edition language');
+}
+
+export async function stageBookReaders(input) {
+  const {directory, editions} = input;
+  return withBookPackage(input, async ({read, bookRoot, bookRelative, document, saveBook}) => {
+    const prefix = directory + '/';
+    const sources = new Map(), staged = {};
+    async function addSource(name) {
+      contentPath(name);
+      const relative = name.slice(prefix.length);
+      if (!name.startsWith(prefix) || !/^(?:sources|editorial|translations)\//.test(relative)) {
+        throw Error('Reader resource leaves the current book sources: ' + name);
+      }
+      if (sources.has(name)) return sources.get(name);
+      const bytes = await read(name);
+      const file = {path:'reader/' + relative, bytes, sha256:sha256(bytes)};
+      sources.set(name, file);
+      if (/\.(?:html?|xhtml|css|svg)$/i.test(name)) {
+        for (const dependency of localRenderingFiles(name, bytes.toString('utf8'), {strict:true})) {
+          await addSource(dependency);
+        }
+      }
+      return file;
+    }
+    for (const [language, reading] of Object.entries(editions)) {
+      readingLanguage(language);
+      staged[language] = {};
+      for (const role of ['fullContent', 'comprehensiveSummary']) {
+        const source = reading?.[role];
+        if (!safePath(source?.path) || !/\.html?$/i.test(source.path) || !/^[a-f0-9]{64}$/.test(source.sha256 ?? '')) {
+          throw Error('Provide the accepted ' + role + ' path and SHA-256 for ' + language);
+        }
+        const file = await addSource(source.path);
+        if (file.sha256 !== source.sha256) throw Error('Accepted ' + role + ' changed for ' + language);
+        staged[language][role] = file.path;
+      }
+    }
+
+    const handoff = JSON.parse(await read(directory + '/run-state/handoff.json')).context;
+    const original = handoff?.editorialSource;
+    const originalAudit = handoff?.sourceAudits?.[original?.language];
+    if (handoff?.sourceKind === 'generated' && originalAudit
+        && editions[original.language]?.fullContent?.path === original.path) {
+      // The generated audit also knows about CSS URLs that a markup scan cannot
+      // discover, such as escaped URLs or string URLs in image-set().
+      const evidence = await verifySourceAudit(directory, original, originalAudit, null);
+      const sourceRoot = path.posix.dirname(original.path) + '/';
+      for (const {file, sha256: expected} of evidence.inputs) {
+        const name = path.relative(process.cwd(), file).split(path.sep).join('/');
+        if (file === evidence.baseline || !name.startsWith(sourceRoot)) continue;
+        if ((await addSource(name)).sha256 !== expected) throw Error('Audited reader resource changed: ' + name);
+      }
+    }
+
+    document.resources ??= {};
+    document.resourceChecksums ??= {};
+    for (const file of sources.values()) {
+      // Mirror the paths within the task. Relative links still work after
+      // publication, and all editions referencing the file share one copy.
+      const published = bookRelative + '/' + file.path;
+      await atomicFile(bookRoot + '/' + file.path, file.bytes);
+      document.resources[file.path] = published;
+      document.resourceChecksums[published] = file.sha256;
+    }
+    await saveBook();
+    return {status:'staged', editions:staged, fileCount:sources.size};
+  });
+}
+
+export async function prepareReadingRoutes(input) {
+  const {editions} = input;
+  return withBookPackage(input, async ({claim, read, bookRoot, bookRelative, document, metadata, saveBook}) => {
+    const artwork = artworkRequirement(claim);
     const languages = Object.keys(editions);
     const matchesLanguages = saved => Object.keys(saved ?? {}).every(language => languages.includes(language));
     if (!matchesLanguages(metadata.editions)) throw Error('Provide resources for each included edition');
     const chosen = {};
     for (const [language, input] of Object.entries(editions)) {
-      if (!/^[a-z]{2,3}(?:-[A-Za-z0-9]+)*$/.test(language)) throw Error('Invalid edition language');
+      readingLanguage(language);
       const {fullContent:full, comprehensiveSummary:short} = input;
       const landing = language + '/book.html';
       if (!safePath(full) || !safePath(short) || full === short || full === landing || short === landing) throw Error('Stage the reader and summary at distinct HTML paths for ' + language);
@@ -136,9 +220,7 @@ export async function prepareReadingRoutes({executionId, directory, collectionPa
       }],
     };
     validateContentBook(document);
-    const saved = await atomicJson(file, document);
-    book.sha256 = saved.sha256;
-    await atomicJson(catalogue, collection);
+    await saveBook();
     return {status:'prepared', editions:chosen};
   });
 }

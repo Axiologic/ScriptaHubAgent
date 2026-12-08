@@ -21,6 +21,7 @@ import { createAssetVersions, isVersionedAsset } from './site-asset-versions.mjs
 import { createCatalogueView } from './catalogue-view.mjs';
 import { startCatalogueRecommendations } from './catalogue-recommendations.mjs';
 import { TaskPublication, catalogueRefreshFile } from './task-publication.mjs';
+import { bookDocumentCsp } from './site/reader/book-document-policy.js';
 
 const port = Number(process.env.SCRIPTA_PORT || 3002);
 const dataDir = process.env.SCRIPTA_DATA_DIR || path.join(import.meta.dirname, 'data');
@@ -32,6 +33,8 @@ const generationId = /^[0-9a-f-]{36}$/;
 const PUBLIC_CACHE = 'no-cache';
 const PRIVATE_CACHE = 'no-store';
 const isMedia = type => /^(?:audio|video)\//i.test(type || '');
+const isBookDocument = type => /^(?:text\/html|application\/xhtml\+xml|image\/svg\+xml)(?:;|$)/i.test(type);
+
 // Authenticated routes come from the manifest, so a route added there is covered.
 const authenticatedRoutes = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'manifest.json'), 'utf8'))
   .routerAccess.httpRoutes.filter(route => route.access === 'authenticated' && route.path.startsWith(`${base}/`))
@@ -87,6 +90,7 @@ async function serveBookResource(req, res, relative, route, target) {
     const outgoing = {
       'content-type': contentType,
       'cache-control': [200, 304].includes(upstream.status) && !isMedia(contentType) ? PUBLIC_CACHE : PRIVATE_CACHE, 'x-content-type-options': 'nosniff',
+      ...(isBookDocument(contentType) && { 'content-security-policy': bookDocumentCsp }),
     };
     for (const name of ['content-range', 'accept-ranges', 'etag', 'last-modified']) {
       if (upstream.headers.has(name)) outgoing[name] = upstream.headers.get(name);
@@ -234,16 +238,16 @@ export function createSiteServer(siteRoot, { dataDir: submissionDataDir = dataDi
         res.end(payload);
         return;
       }
-      if (pathname === '/catalogue' && req.method === 'POST') {
-        const request = JSON.parse((await readBody(req, 16 * 1024)).toString());
-        if (typeof request?.query !== 'string' || request.query.length > 2000) throw new Error('Invalid library question');
-        const results = await librarian.recommend(path.join(currentSiteRoot, 'collection.json'), catalogueGeneration, request.query.trim(), request.language);
+      if (!['GET', 'HEAD'].includes(req.method)) { res.writeHead(405); res.end(); return; }
+      if (pathname === '/catalogue' && url.searchParams.get('view') === 'recommendations') {
+        const query = url.searchParams.get('q');
+        if (query === null || query.length > 2000) throw new Error('Invalid library question');
+        const results = await librarian.recommend(path.join(currentSiteRoot, 'collection.json'), catalogueGeneration, query.trim(), url.searchParams.get('lang'));
         const result = JSON.stringify({ results });
         res.writeHead(200, { 'content-type': types['.json'], 'cache-control': 'no-store' });
-        res.end(result);
+        res.end(req.method === 'HEAD' ? undefined : result);
         return;
       }
-      if (!['GET', 'HEAD'].includes(req.method)) { res.writeHead(405); res.end(); return; }
       if (pathname === '/catalogue') { catalogueResponse.respond(req, res, url); return; }
       if (pathname === '/health') { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"ok":true}'); return; }
       if (pathname === '/api/session') {

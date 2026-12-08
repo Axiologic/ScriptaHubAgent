@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {constants} from 'node:fs';
 import {withParent,at,openDir} from './anchored-files.mjs';
+import {cssReferences} from '../../validate-book/src/book-css-resources.mjs';
 
 const beneath=(name,root)=>name===root||name.startsWith(root+'/');
 const asset=/\.(?:css|woff2?|ttf|otf|eot|png|jpe?g|gif|webp|avif|svg|ico|bmp|mp3|mp4|ogg|wav|webm)$/i;
@@ -58,9 +59,8 @@ export function* renderingReferences(text, cssFile) {
       }
     }
   }
-  const css = styles.join('\n').replace(/\/\*[\s\S]*?\*\//g, '');
-  for (const match of css.matchAll(/url\(\s*(?:"([^"]+)"|'([^']+)'|([^'"\s)]+))\s*\)|@import\s+["']([^"']+)["']/gi)) {
-    yield match[1] ?? match[2] ?? match[3] ?? match[4];
+  for (const style of styles) {
+    for (const {url} of cssReferences(style)) yield url;
   }
 }
 

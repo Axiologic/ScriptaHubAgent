@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {openRoot} from '../scripts/anchored-files.mjs';
 import {jobInputScope} from '../scripts/job-input-scope.mjs';
+import {renderingInputDigest} from '../scripts/publication-files.mjs';
 
 async function fixture(t) {
   const directory=await fs.mkdtemp(path.join(os.tmpdir(),'editorial-scope-'));
@@ -64,6 +65,40 @@ test('PDF export includes the selected cover and responsive images while excludi
       style="background:url(actual.png)"></picture></main>`);
   const scope=await f.scope({skill:'book-pdf',args:['export','tasks/a/sources/book.html','--output','tasks/a/ro/book.pdf','--language','ro','--cover','tasks/a/approved-cover.png']});
   assert.deepEqual(scope.files,['approved-cover.png','ro/book.pdf','sources/actual.png','sources/book.html','sources/detail.svg','sources/even.png','sources/figure.svg','sources/wide.webp']);
+});
+test('PDF export snapshots the shared font and image dependencies of a translated reader',async t=>{
+  const f=await fixture(t);
+  const book='package/books/current/reader';
+  const reader=book+'/translations/ro/full.html';
+  const css=book+'/sources/assets/book.css';
+  const fonts=book+'/sources/assets/fonts.css';
+  const font=book+'/sources/assets/edition.woff2';
+  const image=book+'/sources/assets/illustration.png';
+  const output='package/books/current/ro/book.pdf';
+  await f.write(reader,'<link rel="stylesheet" href="../../sources/assets/book.css"><main>Text</main>');
+  await f.write(css,'@import "fonts.css"; p { background-image: image-set("illustration.png" 1x) }');
+  await f.write(fonts,String.raw`@font-face {font-family:Book;src:u\72l(edition.woff2)}`);
+  await f.write(font,'font bytes');
+  await f.write(image,'image bytes');
+  const scope=await f.scope({skill:'book-pdf',args:[
+    'export','tasks/a/'+reader,'--output','tasks/a/'+output,'--language','ro'
+  ]});
+  assert.deepEqual(scope.files,[reader,css,fonts,font,image,output].sort());
+
+  const fingerprint=()=>renderingInputDigest(reader,name=>fs.readFile(path.join(f.directory,name)),book+'/');
+  const initial=await fingerprint();
+  assert.equal(initial.complete,true);
+  await f.write(font,'different font bytes');
+  assert.notEqual((await fingerprint()).sha256,initial.sha256);
+});
+test('HTML assembly admits the chapter fragment and stylesheet without following fragment URLs',async t=>{
+  const f=await fixture(t);
+  await f.write('sources/chapters.html','<p>Chapter</p><iframe src="../../../../outside.html"></iframe>');
+  const scope=await f.scope({skill:'book-pdf',args:[
+    'render-html','tasks/a/sources/chapters.html','--output','tasks/a/sources/generated.html',
+    '--title=Title','--language','en','--stylesheet','tasks/a/sources/assets/book.css'
+  ]});
+  assert.deepEqual(scope.files,['sources/assets/book.css','sources/chapters.html','sources/generated.html']);
 });
 for(const skill of ['comprehensive-summary','marketing-summary','short-description','relevant-keywords','translate-html']) {
   test(`${skill} batch contracts and admission keep the same isolated job boundary`,async t=>{

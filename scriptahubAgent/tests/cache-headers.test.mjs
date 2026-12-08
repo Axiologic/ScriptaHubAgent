@@ -6,6 +6,7 @@ import path from 'node:path';
 import http from 'node:http';
 import { LANGUAGES } from '../content-v2.mjs';
 import { createSiteServer } from '../server.mjs';
+import { openBrowser } from '../../skills/validate-book/src/browser.mjs';
 
 // D28: public answers are no-cache; authenticated, API, error, 202, redirect,
 // audio and video answers stay no-store.
@@ -134,14 +135,35 @@ test('generated book page and proxied resources: no-cache, media and ranges no-s
       const type = types[path.extname(req.url)] || 'application/octet-stream';
       if (req.url.endsWith('missing.png')) { res.writeHead(404); res.end(); return; }
       if (req.headers.range) { res.writeHead(206, { 'content-type': type, 'content-range': 'bytes 0-1/5' }); res.end('ab'); return; }
-      res.writeHead(200, { 'content-type': type }); res.end('hello');
+      res.writeHead(200, { 'content-type': type });
+      res.end(type === 'text/html'
+        ? '<p style="color:rgb(17,34,51)">Reader fixture</p><script>window.fixtureScriptRan=true</script>'
+        : 'hello');
     });
   const page = await get(`${directory}/en/book.html`);
   assert.equal(page.status, 200);
   assert.match(await page.text(), /<html/i);
   assert.equal(cache(page), 'no-cache', 'agent-rendered landing page');
+  assert.equal(page.headers.get('content-security-policy'), null, 'agent-rendered landing page runs its own scripts');
   const html = await get(`${directory}/en/full.html`);
   assert.equal(cache(html), 'no-cache', 'proxied html');
+  const policy = html.headers.get('content-security-policy');
+  assert.match(policy, /(?:^|; )script-src 'none'/);
+  assert.match(policy, /(?:^|; )font-src 'self'/);
+  if (process.env.VALIDATEBOOK_TEST_CHROMIUM) {
+    const browser = await openBrowser(process.env.VALIDATEBOOK_TEST_CHROMIUM);
+    try {
+      await browser.send('Emulation.setScriptExecutionDisabled', {value:false});
+      await browser.send('Network.setBlockedURLs', {urls:[]});
+      await browser.send('Page.navigate', {url:html.url});
+      await browser.evaluate(`new Promise(resolve => {
+        if (document.readyState === 'complete' && document.querySelector('p')) resolve();
+        else window.addEventListener('load', resolve, {once:true});
+      })`);
+      assert.equal(await browser.evaluate('Boolean(window.fixtureScriptRan)'), false);
+      assert.equal(await browser.evaluate('getComputedStyle(document.querySelector("p")).color'), 'rgb(17, 34, 51)');
+    } finally { await browser.close(); }
+  }
   const cover = await get(`${directory}/cover.png`);
   assert.equal(cache(cover), 'no-cache', 'proxied image');
   for (const name of ['song.mp3', 'clip.mp4', 'clip.webm']) {

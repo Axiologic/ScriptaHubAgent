@@ -6,6 +6,8 @@ import {navigate, importReaderArticle} from './layout-browser.mjs';
 import {applyReaderAnnotations} from './edition-annotations.mjs';
 import {inspectLayout, checkDisplay} from './layout-checks.mjs';
 import {hash, fileHash, writeJson, verifyInputs, inside} from './storage.mjs';
+import {checkBookDocument, inspectGeneratedBook, sanitizeBookChapters} from './book-html-policy.mjs';
+import {auditBookStyles} from './book-css-resources.mjs';
 
 const normalizeEditionText = text => String(text).normalize('NFC').replace(/\s+/gu, ' ');
 export const editionText = text => normalizeEditionText(text).trim();
@@ -90,7 +92,7 @@ function editionContentText(clone, replacements) {
 }
 
 // Chromium measurements only. Scripts are disabled by openBrowser.
-function inspectEditionContent(projectText, applyAnnotations, annotations = []) {
+function inspectEditionContent(projectText, applyAnnotations, annotations, checkReaderFlow) {
   const root = document.querySelector('[data-reader-content],article,main,.edition-reading') || document.body;
   const {text} = projectText(root.cloneNode(true));
   let expected;
@@ -132,7 +134,33 @@ function inspectEditionContent(projectText, applyAnnotations, annotations = []) 
     const a=parts[i],b=parts[j],x=Math.min(a.bounds.right,b.bounds.right)-Math.max(a.bounds.left,b.bounds.left),y=Math.min(a.bounds.bottom,b.bounds.bottom)-Math.max(a.bounds.top,b.bounds.top);
     if(x>2&&y>2)collisions.push({a:{type:a.type,text:a.text,url:a.url},b:{type:b.type,text:b.text,url:b.url},extent:x*y/Math.max(1,Math.min((a.bounds.right-a.bounds.left)*(a.bounds.bottom-a.bounds.top),(b.bounds.right-b.bounds.left)*(b.bounds.bottom-b.bounds.top)))});
   }
-  return {text,expected,images,clips,collisions,styles:[...document.querySelectorAll('link[rel~="stylesheet"]')].map(n=>({url:n.href,loaded:!!n.sheet}))};
+  const readerFlowFindings = [];
+  if (checkReaderFlow) {
+    const documentScroll = document.scrollingElement ?? document.documentElement;
+    const htmlOverflow = getComputedStyle(document.documentElement).overflowY;
+    // In HTML, the body's overflow can propagate to a viewport with visible root overflow.
+    const viewportOwner = htmlOverflow === 'visible' ? document.body : document.documentElement;
+    const viewportOverflow = documentScroll.scrollHeight - documentScroll.clientHeight;
+    if (viewportOverflow > 1 && ['hidden', 'clip'].includes(getComputedStyle(viewportOwner).overflowY)) {
+      const location = viewportOwner.localName;
+      readerFlowFindings.push({category:'locked_vertical_scroll', subjects:[location], location,
+        extent:viewportOverflow / Math.max(1, documentScroll.clientHeight),
+        detail:'The reader document extends below the viewport, but vertical scrolling is blocked by overflow on ' + location + '. Remove the scroll lock.'});
+    }
+    const containers = [...root.querySelectorAll('*')];
+    for (let node = root; node && node !== document.documentElement; node = node.parentElement) containers.push(node);
+    for (const node of containers) {
+      // Horizontal table wrappers can compute overflow-y:auto without actually scrolling vertically.
+      const overflow = node.scrollHeight - node.clientHeight;
+      if (node === documentScroll || !node.clientHeight || overflow <= 1
+          || !['auto', 'scroll'].includes(getComputedStyle(node).overflowY)) continue;
+      const location = node.id ? '#' + CSS.escape(node.id) : node.localName;
+      readerFlowFindings.push({category:'nested_vertical_scroll', subjects:[location], location,
+        extent:overflow / node.clientHeight,
+        detail:'Book content scrolls vertically inside ' + location + '. Let the container grow so the reader scrolls the full document.'});
+    }
+  }
+  return {text,expected,images,clips,collisions,readerFlowFindings,styles:[...document.querySelectorAll('link[rel~="stylesheet"]')].map(n=>({url:n.href,loaded:!!n.sheet}))};
 }
 
 const integrity = new Set(['hidden_content','clipped_content','outside_content','broken_image',
@@ -178,16 +206,38 @@ export async function compareEdition(baselineFile, options = {}) {
   const browser=await openBrowser(options.chromium || process.env.VALIDATEBOOK_CHROMIUM || 'chromium');
   try {
     const measurements=[], findings=[], warnings=[];
+    const generatedBooks = new Map(), cssRequests = new Map(), unavailableStyles = new Set();
+    const renderedResources = new Set();
+    browser.on('Network.requestWillBeSent', ({requestId, type, request}) => {
+      if (type === 'Stylesheet' && request.url.startsWith('file:')) cssRequests.set(requestId, request.url);
+    });
+    browser.on('Network.loadingFailed', ({requestId, canceled}) => {
+      if (!canceled && cssRequests.has(requestId)) unavailableStyles.add(cssRequests.get(requestId));
+    });
+    browser.on('Network.responseReceived', ({type,response}) => {
+      if (type !== 'Document' && response.url.startsWith('file:') && response.status < 400) {
+        renderedResources.add(response.url);
+      }
+    });
     async function capture(file,width,presentation,expectedAnnotations = []) {
+      renderedResources.clear();
+      cssRequests.clear();
+      unavailableStyles.clear();
       await browser.send('Emulation.setDeviceMetricsOverride',{width,height:1000,deviceScaleFactor:1,mobile:false});
       await navigate(browser,file);
-      const inspect = annotations => browser.evaluate(`(${inspectEditionContent.toString()})(
-        ${editionContentText.toString()},${applyReaderAnnotations.toString()},${JSON.stringify(annotations)})`);
+      if (options.generated && !generatedBooks.has(file)) {
+        const rendered = await browser.evaluate(`(${inspectGeneratedBook.toString()})(
+          (${checkBookDocument.toString()})(document.documentElement.outerHTML), ${sanitizeBookChapters.toString()})`);
+        const resources = await auditBookStyles({documentFile:file, ...rendered, local, remember});
+        generatedBooks.set(file, {resources});
+      }
+      const inspect = (annotations, checkReaderFlow = false) => browser.evaluate(`(${inspectEditionContent.toString()})(
+        ${editionContentText.toString()},${applyReaderAnnotations.toString()},${JSON.stringify(annotations)},${checkReaderFlow})`);
       const standalone=await inspect(presentation === 'standalone' ? expectedAnnotations : []);
       for(const image of standalone.images) image.digest=await resource(image.url);
       for(const style of standalone.styles) if(style.loaded)await resource(style.url);
       if(presentation==='reader') {
-        await browser.evaluate(`(${importReaderArticle.toString()})(${JSON.stringify({readerCss:pathToFileURL(readerCss).href,generic:true,booksRoot:pathToFileURL(root+path.sep).href,defaultRem:Number(rem[1]),managed:true})})`);
+        await browser.evaluate(`(${importReaderArticle.toString()})(${JSON.stringify({bookDocument:true,css})})`);
         for(let i=0;;i++){
           if(await browser.evaluate('document.fonts.status === "loaded" && [...document.querySelectorAll("link[rel=stylesheet]")].every(n=>n.sheet) && [...document.images].every(n=>n.complete)'))break;
           if(i===199)throw Error('Reader fonts, styles or images did not finish loading');
@@ -195,7 +245,8 @@ export async function compareEdition(baselineFile, options = {}) {
         }
       }
       const document=await browser.evaluate(`(${inspectLayout.toString()})()`);
-      const content=presentation === 'standalone' ? standalone : await inspect(expectedAnnotations);
+      const content=presentation === 'standalone' ? standalone : await inspect(expectedAnnotations, true);
+      for (const url of renderedResources) await resource(url);
       const records=new Map(document.records.map(r=>[r.selector,r]));
       const imageKeys=new Map();for(const image of content.images)imageKeys.set(image.url,await resource(image.url));
       const subject=selector=>{const r=records.get(selector);return r?hash(r.tag==='img'?(imageKeys.get(new URL(r.src,pathToFileURL(file)).href)||r.src):stableText(r.text)):selector;};
@@ -207,10 +258,14 @@ export async function compareEdition(baselineFile, options = {}) {
         if(f.category==='clipped_content'&&r)extent=Math.max(.001,...content.clips.filter(c=>editionText(c.text)===editionText(r.text)).map(c=>c.extent));
         return {category:f.category,subjects:selectors.map(subject).sort(),location:f.location,detail:f.detail,extent};
       });
+      display.push(...content.readerFlowFindings);
       for(const image of content.images)if(image.hidden)display.push({category:'hidden_image',subjects:[imageKeys.get(image.url)],detail:'An image is no longer visible',extent:1});
       for(const image of content.images)if(image.clipped>.001)display.push({category:'clipped_image',subjects:[imageKeys.get(image.url)],detail:'An image is clipped by its container',extent:image.clipped});
       for(const collision of content.collisions){const kind=collision.a.type===collision.b.type?(collision.a.type==='text'?'text_overlap':'image_overlap'):'text_image_overlap';display.push({category:kind,subjects:[collision.a,collision.b].map(p=>p.type==='image'?imageKeys.get(p.url):hash(stableText(p.text))).sort(),detail:'Rendered content overlaps',extent:collision.extent});}
-      for(const style of content.styles)if(!style.loaded)display.push({category:'missing_stylesheet',subjects:[style.url],detail:'Stylesheet failed to load',extent:1});
+      for (const style of content.styles) if (!style.loaded) unavailableStyles.add(style.url);
+      for (const url of unavailableStyles) {
+        display.push({category:'missing_stylesheet',subjects:[url],detail:'Stylesheet failed to load: ' + url,extent:1});
+      }
       return {findings:display,presentationText:content.text,expected:content.expected,imageKeys:[...imageKeys.values()]};
     }
     for(const presentation of ['standalone','reader'])for(const width of [1440,1024,390]){
@@ -225,6 +280,7 @@ export async function compareEdition(baselineFile, options = {}) {
     await verifyInputs([...inputs].map(([file,sha256])=>({file,sha256})));
     const result={scope:'edition_layout_regression',status:findings.length?'needs_attention':warnings.length?'passed_with_warnings':'passed',autoCorrect:false,
       errorFindings:findings.length,existingFindings:warnings.length,baseline:{file:baseline,sha256:inputs.get(baseline)},candidate:{file:candidate,sha256:inputs.get(candidate)},
+      ...(options.generated && {generatedHtml:generatedBooks.get(candidate)}),
       approvedChanges:changes.length,measurements,findings,existing:warnings,inputs:[...inputs].map(([file,sha256])=>({file,sha256})),
       limitations:['Compares local standalone and ScriptaHub imported-reader layout at 1440, 1024 and 390 CSS pixels.','Book scripts and remote requests are disabled. Does not compare with a PDF, audit unmodified translations or correct files.'],job:directory};
     let parent=root;

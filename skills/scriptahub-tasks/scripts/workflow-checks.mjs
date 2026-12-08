@@ -83,6 +83,16 @@ async function jsonArtifact(value, limit = 16*1024*1024) {
   return JSON.parse(await fs.readFile(filename,'utf8'));
 }
 
+function generatedCssEvidence(audit) {
+  const resources = audit.generatedHtml?.resources;
+  if (!Array.isArray(resources) || resources.some(resource =>
+    typeof resource?.file !== 'string' || !/^[a-f0-9]{64}$/.test(resource.sha256 ?? '')
+    || !audit.inputs?.some(input => input.file === resource.file && input.sha256 === resource.sha256))) {
+    throw Error('Generated HTML requires a passing passive markup and CSS resource audit');
+  }
+  return resources;
+}
+
 export async function verifySourceAudit(directory, source, reference, pdf) {
   const report = reference?.path;
   const auditDirectory = directory + '/validation/source-layout/' + source.language + '/';
@@ -103,6 +113,11 @@ export async function verifySourceAudit(directory, source, reference, pdf) {
     if (audit.scope !== 'edition_layout_regression' || audit.errorFindings !== 0 || audit.existingFindings !== 0
         || audit.approvedChanges !== 0 || audit.baseline?.sha256 !== source.sha256 || !matchesHtml(audit.candidate)
         || !Array.isArray(audit.inputs) || !audit.inputs.some(matchesHtml)) throw Error('Source layout audit does not match ' + source.language);
+    for (const {file, sha256} of generatedCssEvidence(audit)) {
+      if (hash(await fs.readFile(await insideRun(path.relative(process.cwd(), file)))) !== sha256) {
+        throw Error('A generated reader CSS resource changed after audit for ' + source.language);
+      }
+    }
     const baseline = path.relative(process.cwd(), audit.baseline.file);
     if (!baseline.startsWith(directory + '/sources/') || audit.baseline.file === html
         || hash(await fs.readFile(await insideRun(baseline))) !== source.sha256) {
@@ -500,6 +515,9 @@ export async function verifyPackage(input,{hook=async()=>{}}={}) {
         if (!Number.isSafeInteger(audit.existingFindings) || audit.existingFindings < 0) throw Error('HTML audit finding counts are invalid');
         existingFindings += audit.existingFindings;
         const name = await auditedFile(root, names, audit.candidate);
+        if (generated) {
+          for (const resource of generatedCssEvidence(audit)) await auditedFile(root, names, resource, 'CSS resource');
+        }
         if (candidates.has(name) || (readers && readers.get(entry.language) !== name)) throw Error('HTML audit must identify the current reader for this language');
         candidates.add(name);
         if (plan) {
@@ -561,10 +579,10 @@ export async function verifyPackage(input,{hook=async()=>{}}={}) {
   });
 }
 
-async function auditedFile(root, names, entry) {
+async function auditedFile(root, names, entry, kind = 'HTML') {
   const name = typeof entry?.file === 'string' && path.relative(root, entry.file).split(path.sep).join('/');
   if (!names.has(name)) throw Error('Audit documents are outside the verified package');
-  if (hash(await fs.readFile(path.join(root, name))) !== entry.sha256) throw Error('HTML changed after its independent audit');
+  if (hash(await fs.readFile(path.join(root, name))) !== entry.sha256) throw Error(kind + ' changed after its independent audit: ' + name);
   return name;
 }
 

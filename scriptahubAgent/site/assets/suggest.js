@@ -89,17 +89,26 @@ export async function renderSuggest({root,form,book,lang,siteRoot,words,recheck}
         const remove=el('button','Remove','button button-no-icon');remove.type='button';remove.onclick=()=>{items=items.filter(other=>other.id!==item.id);persist();show();};controls.append(change,remove);card.append(controls);annotationBody.append(card);
       }
     };
-    frame.addEventListener('load',()=>{
+    const bindReaderContent=()=>{
       detachReader();add.hidden=true;
-      const doc=frame.contentDocument,stage=doc?.querySelector('[data-reader-stage]');
-      if(!stage){status.textContent='The reader could not be opened for annotation.';return;}
+      const stage=frame.contentDocument?.querySelector('[data-reader-stage]');
+      const bookFrame=stage?.querySelector('iframe[srcdoc]');
+      const doc=bookFrame?.contentDocument;
+      const content=doc?.querySelector('[data-reader-book-content]');
+      if(!content)return;
+      const excluded='script,style,noscript,iframe,form,nav,header,footer';
+      const annotationText=range=>{
+        const fragment=range.cloneContents();
+        fragment.querySelectorAll(excluded).forEach(node=>node.remove());
+        return fragment.textContent;
+      };
       let activeRange=null;
       positionAction=()=>{
         const selection=doc.getSelection();
-        if(dialog.open||!activeRange||!selected||!selection?.rangeCount||selection.isCollapsed||!stage.contains(activeRange.commonAncestorContainer)){add.hidden=true;return;}
+        if(dialog.open||!activeRange||!selected||!selection?.rangeCount||selection.isCollapsed||!content.contains(activeRange.commonAncestorContainer)){add.hidden=true;return;}
         const reader=frame.getBoundingClientRect(),viewport=window.visualViewport,edge=8;
         const scaleX=reader.width/frame.offsetWidth,scaleY=reader.height/frame.offsetHeight;
-        const stageBox=stage.getBoundingClientRect();
+        const stageBox=bookFrame.getBoundingClientRect();
         const minX=(viewport?.offsetLeft||0)+edge,minY=(viewport?.offsetTop||0)+edge;
         const viewportRight=(viewport?.offsetLeft||0)+(viewport?.width||innerWidth)-edge;
         const viewportBottom=(viewport?.offsetTop||0)+(viewport?.height||innerHeight)-edge;
@@ -107,9 +116,9 @@ export async function renderSuggest({root,form,book,lang,siteRoot,words,recheck}
           right:Math.min(viewportRight,reader.right,reader.left+(frame.clientLeft+stageBox.right)*scaleX),
           top:Math.max(minY,reader.top+(frame.clientTop+stageBox.top)*scaleY),
           bottom:Math.min(viewportBottom,reader.bottom,reader.top+(frame.clientTop+stageBox.bottom)*scaleY)};
-        const passage=[...activeRange.getClientRects()].map(rect=>({left:reader.left+(frame.clientLeft+rect.left)*scaleX,
-          right:reader.left+(frame.clientLeft+rect.right)*scaleX,top:reader.top+(frame.clientTop+rect.top)*scaleY,
-          bottom:reader.top+(frame.clientTop+rect.bottom)*scaleY}))
+        const passage=[...activeRange.getClientRects()].map(rect=>({left:reader.left+(frame.clientLeft+stageBox.left+bookFrame.clientLeft+rect.left)*scaleX,
+          right:reader.left+(frame.clientLeft+stageBox.left+bookFrame.clientLeft+rect.right)*scaleX,top:reader.top+(frame.clientTop+stageBox.top+bookFrame.clientTop+rect.top)*scaleY,
+          bottom:reader.top+(frame.clientTop+stageBox.top+bookFrame.clientTop+rect.bottom)*scaleY}))
           .find(rect=>rect.right>clip.left&&rect.left<clip.right&&rect.bottom>clip.top&&rect.top<clip.bottom);
         if(!passage){add.hidden=true;return;}
         add.hidden=false;
@@ -124,19 +133,31 @@ export async function renderSuggest({root,form,book,lang,siteRoot,words,recheck}
         const selection=doc.getSelection();
         if(!selection?.rangeCount||selection.isCollapsed){activeRange=null;selected=null;add.disabled=true;add.hidden=true;return;}
         const range=selection.getRangeAt(0),quoteText=range.toString();
-        if(!stage.contains(range.commonAncestorContainer)||!quoteText.trim()||quoteText.length>4000){activeRange=null;selected=null;add.disabled=true;add.hidden=true;return;}
-        const before=range.cloneRange();before.selectNodeContents(stage);before.setEnd(range.startContainer,range.startOffset);
-        const text=stage.textContent,start=before.toString().length;
+        const ignored=node=>(node.parentElement?.closest(excluded) || node.closest?.(excluded));
+        if(!content.contains(range.commonAncestorContainer)||[range.startContainer,range.endContainer].some(node=>{
+          const element=ignored(node);return element&&element!==content&&content.contains(element);
+        })||!quoteText.trim()||quoteText.length>4000||annotationText(range)!==quoteText){
+          activeRange=null;selected=null;add.disabled=true;add.hidden=true;return;
+        }
+        const all=doc.createRange();all.selectNodeContents(content);
+        const before=all.cloneRange();before.setEnd(range.startContainer,range.startOffset);
+        const text=annotationText(all),start=annotationText(before).length;
         selected={quote:quoteText,start,end:start+quoteText.length,prefix:text.slice(Math.max(0,start-100),start),suffix:text.slice(start+quoteText.length,start+quoteText.length+100),section:range.startContainer.parentElement?.closest('section')?.querySelector('h1,h2,h3')?.textContent||'',edition,language};
         activeRange=range.cloneRange();add.disabled=false;queuePosition();
       };
       const events=[['selectionchange',refreshSelection,false],['scroll',queuePosition,true],['click',queuePosition,true],['input',queuePosition,true],['change',queuePosition,true],['load',queuePosition,true]];
       for(const [name,handler,capture]of events)doc.addEventListener(name,handler,{capture,passive:true});
-      frame.contentWindow.addEventListener('resize',queuePosition);
-      layoutObserver.observe(stage);
-      detachReader=()=>{for(const [name,handler,capture]of events)doc.removeEventListener(name,handler,capture);doc.defaultView?.removeEventListener('resize',queuePosition);layoutObserver.unobserve(stage);};
-      doc.fonts?.ready.then(queuePosition);
+      doc.defaultView.addEventListener('resize',queuePosition);
+      layoutObserver.observe(bookFrame);
+      detachReader=()=>{for(const [name,handler,capture]of events)doc.removeEventListener(name,handler,capture);doc.defaultView?.removeEventListener('resize',queuePosition);layoutObserver.unobserve(bookFrame);};
+      doc.fonts.ready.then(queuePosition);
       refreshSelection();
+    };
+    frame.addEventListener('load',()=>{
+      const stage=frame.contentDocument?.querySelector('[data-reader-stage]');
+      if(!stage){status.textContent='The reader could not be opened for annotation.';return;}
+      stage.addEventListener('reader-content-ready',bindReaderContent);
+      bindReaderContent();
     });
     add.onclick=()=>{if(!selected)return;editing=null;edit.reset();quote.textContent=selected.quote;openDialog();};
     edit.onsubmit=async event=>{event.preventDefault();if(!edit.reportValidity()||!selected)return;

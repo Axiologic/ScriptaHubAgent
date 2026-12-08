@@ -957,7 +957,7 @@
         editor.hidden = !opening;
         trigger.setAttribute('aria-expanded', String(opening));
       });
-      import('./suggest.js?v=shared-dialog-1').then(({renderSuggest}) => {
+      import('./suggest.js?v=book-styles-1').then(({renderSuggest}) => {
         if (editor.isConnected) return renderSuggest({root:editor,form,book,lang,siteRoot,words});
       }).catch(() => { editor.textContent = 'Could not open the annotation editor. Reload to try again.'; });
     }
@@ -978,7 +978,7 @@
 
   async function renderAnnotationRecheck(book,lang) {
     const [{dashboardText}, {renderSuggest}] = await Promise.all([
-      import('./dashboard-copy.js?v=edition-recheck-1'), import('./suggest.js?v=shared-dialog-1'),
+      import('./dashboard-copy.js?v=edition-recheck-1'), import('./suggest.js?v=book-styles-1'),
     ]);
     const t = key => dashboardText(lang,key);
     const title = t('Confirm correction');

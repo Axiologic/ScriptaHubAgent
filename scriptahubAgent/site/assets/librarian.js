@@ -3,7 +3,7 @@
 
   const root = document.querySelector("[data-librarian-content]");
   if (!root) return;
-  const client = import(new URL("catalogue-client.js", document.currentScript.src));
+  const client = import(new URL("catalogue-client.js?v=librarian-get-1", document.currentScript.src));
   let pending;
 
   const text = {
@@ -25,6 +25,16 @@
     it: "Non ci sono ancora libri per questa domanda. Prova un altro argomento o esplora la biblioteca.",
     ro: "Nu există încă o carte potrivită pentru această întrebare. Încearcă alt subiect sau răsfoiește biblioteca.",
     pl: "Nie ma jeszcze książek pasujących do tego pytania. Spróbuj innego tematu lub przejrzyj bibliotekę.",
+  };
+  const unavailable = {
+    en: "Recommendations couldn't be loaded. Try again or browse the full library.",
+    fr: "Impossible de charger les recommandations. Réessayez ou parcourez la bibliothèque.",
+    de: "Die Empfehlungen konnten nicht geladen werden. Versuchen Sie es erneut oder stöbern Sie in der Bibliothek.",
+    es: "No se pudieron cargar las recomendaciones. Inténtalo de nuevo o explora la biblioteca.",
+    pt: "Não foi possível carregar as recomendações. Tente novamente ou explore a biblioteca.",
+    it: "Impossibile caricare i consigli. Riprova o esplora la biblioteca.",
+    ro: "Recomandările nu s-au putut încărca. Încearcă din nou sau răsfoiește biblioteca.",
+    pl: "Nie udało się wczytać rekomendacji. Spróbuj ponownie lub przejrzyj bibliotekę.",
   };
 
   const escape = (value) => String(value ?? "").replace(/[&<>'"]/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;" })[character]);
@@ -53,13 +63,12 @@
       ({ results } = await librarianRecommendations(query, language, request.signal));
     } catch (error) {
       if (request.signal.aborted) return;
-      results = [];
       console.error(error);
     } finally {
       if (!request.signal.aborted) root.removeAttribute("aria-busy");
     }
     if (request.signal.aborted) return;
-    const maximum = results[0]?.score || 0;
+    const maximum = results?.[0]?.score || 0;
     const feedbackParams = new URLSearchParams({ lang: language });
     const feedbackRequest = query ? `#${new URLSearchParams({ request: query }).toString()}` : "";
     document.title = `${words.kicker} · ScriptaHub`;
@@ -69,13 +78,13 @@
         <div>
           <p class="eyebrow">${escape(words.kicker)}</p>
           <h1>“${escape(query)}”</h1>
-          <p class="lead" role="status">${escape(words.results(results.length))}</p>
+          ${results ? `<p class="lead" role="status">${escape(words.results(results.length))}</p>` : ""}
         </div>
         <a class="button button-quiet" href="feedback.html?${feedbackParams.toString()}${escape(feedbackRequest)}">${escape(words.feedback)}</a>
       </section>
       <div class="librarian-results-list">
-        ${results.length ? results.map(result => resultMarkup(result, maximum, language, words)).join("") :
-          `<p class="workflow-message">${escape(noMatch[language])} <a href="../all-books/index.html?lang=${language}">${escape(language === "ro" ? "Toate cărțile" : "All Books")}</a></p>`}
+        ${results?.length ? results.map(result => resultMarkup(result, maximum, language, words)).join("") :
+          `<p class="workflow-message"${results ? "" : ' role="alert"'}>${escape(results ? noMatch[language] : unavailable[language])} <a href="../all-books/index.html?lang=${language}">${escape(language === "ro" ? "Toate cărțile" : "All Books")}</a></p>`}
       </div>`;
     ScriptaBookView.mount(root);
   }

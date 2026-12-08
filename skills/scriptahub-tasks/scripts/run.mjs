@@ -3,7 +3,7 @@ import {withExecutionLock} from './anchored-files.mjs';
 import fs from 'node:fs/promises';
 import {runBatchOperation} from './task-batch.mjs';
 import {sharedEditorial} from './shared-editorial.mjs';
-import {prepareReadingRoutes} from './prepare-reading-routes.mjs';
+import {prepareReadingRoutes,stageBookReaders} from './prepare-reading-routes.mjs';
 import {publishFromRobot} from './robot-publication.mjs';
 import {runRemoteSkill,runRemoteSequence,releaseIncompleteRemote,discardTranslationJob,guardRemoteBackups} from './remote-skill.mjs';
 import {localRenderingFiles} from './publication-files.mjs';
@@ -278,7 +278,7 @@ async function main() {
   let client;
   try {
     const operation = process.argv[2];
-    if (process.argv.length !== 3 || (!operations[operation] && !['batch-start', 'batch-status', 'batch-next', 'batch-close', 'batch-defer', 'exec', 'exec-sequence', 'release-incomplete', 'discard-translation-job', 'download', 'choose', 'moderate-content', 'stage-publication', 'publish', 'retry-publication', 'preflight', 'handoff', 'verify-package', 'prepare-reading-routes', 'shared-editorial', 'complete-phase', 'export-edition-pdfs'].includes(operation))) throw new Error('Use batch-start, batch-status, batch-next, batch-close, batch-defer, exec, exec-sequence, preflight, claim, status, moderate-content, download, choose, handoff, shared-editorial, prepare-reading-routes, export-edition-pdfs, verify-package, complete-phase, stage-publication, publish, retry-publication or finish');
+    if (process.argv.length !== 3 || (!operations[operation] && !['batch-start', 'batch-status', 'batch-next', 'batch-close', 'batch-defer', 'exec', 'exec-sequence', 'release-incomplete', 'discard-translation-job', 'download', 'choose', 'moderate-content', 'stage-publication', 'publish', 'retry-publication', 'preflight', 'handoff', 'verify-package', 'prepare-reading-routes', 'stage-book-readers', 'shared-editorial', 'complete-phase', 'export-edition-pdfs'].includes(operation))) throw new Error('Use batch-start, batch-status, batch-next, batch-close, batch-defer, exec, exec-sequence, preflight, claim, status, moderate-content, download, choose, handoff, shared-editorial, prepare-reading-routes, stage-book-readers, export-edition-pdfs, verify-package, complete-phase, stage-publication, publish, retry-publication or finish');
     const chunks = [];
     let size = 0;
     for await (const chunk of process.stdin) {
@@ -299,8 +299,9 @@ async function main() {
         process.stdout.write(JSON.stringify(await sharedEditorial(input)) + '\n');
         return;
     }
-    if (operation === 'prepare-reading-routes') {
-        process.stdout.write(JSON.stringify(await prepareReadingRoutes(input)) + '\n');
+    if (operation === 'prepare-reading-routes' || operation === 'stage-book-readers') {
+      const prepare = operation === 'stage-book-readers' ? stageBookReaders : prepareReadingRoutes;
+        process.stdout.write(JSON.stringify(await prepare(input)) + '\n');
         return;
     }
     if (operation === 'choose') {

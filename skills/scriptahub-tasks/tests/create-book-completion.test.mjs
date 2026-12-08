@@ -233,7 +233,7 @@ test('multilingual summary requires the accepted output and passing receipt for 
   await atomicJson(directory + '/run-state/claimed.json', {task});
   const candidate = {file: await fs.realpath(draft.path), sha256:draft.sha256};
   const report = await atomicJson(directory + '/validation/source-layout/en/report.json', {
-    scope:'edition_layout_regression', status:'passed', autoCorrect:false, approvedChanges:0,
+    scope:'edition_layout_regression', status:'passed', autoCorrect:false, approvedChanges:0, generatedHtml:{resources:[]},
     findings:[], errorFindings:0, existingFindings:0,
     baseline:{file:await fs.realpath(baseline.path), sha256:baseline.sha256}, candidate, inputs:[candidate],
   });

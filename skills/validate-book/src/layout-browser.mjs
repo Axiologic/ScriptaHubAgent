@@ -74,6 +74,27 @@ export async function measure(browser, file, presentation = null, sourcePages = 
 // Model the supported host DOM import contract without running host or book scripts.
 export function importReaderArticle(settings) {
   const original=document.querySelector('[data-reader-content], article, main, .edition-reading')||document.body;
+  if (settings.bookDocument) {
+    // Match Read Online: keep the book DOM and author styles above the reader defaults.
+    const {head, body, documentElement} = document;
+    document.querySelectorAll('base, meta[http-equiv], script, iframe, object, embed').forEach(node => node.remove());
+    for (const link of document.querySelectorAll('link')) {
+      if (!link.relList.contains('stylesheet')) link.remove();
+    }
+    const fallback = document.createElement('style');
+    fallback.textContent = '@layer scriptahubDefaults {\n' + settings.css + '\n}';
+    head.prepend(fallback);
+    body.classList.add('reader-html-content');
+    documentElement.setAttribute('data-reader-app', '');
+    documentElement.dataset.readerBookTheme = 'paper';
+    const options = head.querySelector('meta[name="scriptahub-reader-presentation"]')?.content.split(/\s+/) ?? [];
+    if (options.includes('reflow')) body.classList.add('reader-manuscript-reflow');
+    if (options.includes('readable')) body.classList.add('reader-manuscript-readable');
+    for (const marker of ['data-pdf-fidelity', 'data-validatebook-root', 'data-pdf-layout']) {
+      if (original.hasAttribute(marker) && !body.hasAttribute(marker)) body.setAttribute(marker, original.getAttribute(marker));
+    }
+    return;
+  }
   const article=document.createElement('article');article.className='reader-html-content';
   const presentation = document.querySelector('head meta[name="scriptahub-reader-presentation"]')?.content.split(/\s+/) ?? [];
   if (presentation.includes('reflow')) article.classList.add('reader-manuscript-reflow');

@@ -9,6 +9,8 @@ import {navigate} from '../../validate-book/src/layout-browser.mjs';
 import {parsePdfGeometry} from '../../validate-book/src/layout-checks.mjs';
 import {renderModeration} from './moderation-render.mjs';
 import {hasReaderWords, readerWords} from './pdf-text.mjs';
+import {bookTypography} from './book-typography.mjs';
+import {renderBookFile} from './render-book-html.mjs';
 
 const rights = {
   en:'Rights belong to their respective holders',
@@ -138,9 +140,13 @@ async function exportPdf(input, output, language, coverFile) {
     }
     await browser.evaluate(`(${protectHyphenatedWords.toString()})()`);
     await browser.evaluate(`(() => {
-      const style = document.createElement('style');
-      style.textContent = '@page { margin: 16mm 16mm 19mm !important; } * { hyphens: none !important; }';
-      document.head.append(style);
+      const defaults = document.createElement('style');
+      defaults.textContent = ${JSON.stringify(bookTypography)};
+      if (![...document.querySelectorAll('style[data-scriptahub-book-typography]')].some(style =>
+          style.textContent.trim() === defaults.textContent)) document.head.prepend(defaults);
+      const page = document.createElement('style');
+      page.textContent = '@page { margin: 16mm 16mm 19mm !important; } * { hyphens: none !important; }';
+      document.head.append(page);
     })()`);
     await browser.evaluate('document.fonts.ready.then(() => true)');
     const footerText = 'ScriptaHub · © ' + (rights[locale] ?? rights.en);
@@ -181,9 +187,16 @@ async function exportPdf(input, output, language, coverFile) {
 
 try {
   const {positionals:[command,input,...extra],values} = parseArgs({allowPositionals:true,options:{
-    output:{type:'string'},language:{type:'string'},cover:{type:'string'},receipt:{type:'string'}
+    output:{type:'string'},language:{type:'string'},cover:{type:'string'},receipt:{type:'string'},
+    title:{type:'string'},stylesheet:{type:'string'}
   }});
-  if (command === 'moderation-render' && input && !extra.length && values.output) {
+  if (command === 'render-html') {
+    if (!input || extra.length || !values.output || !values.title || !values.language) {
+      throw Error('Usage: book-pdf render-html CHAPTERS.html --output BOOK.html --title=TITLE --language TAG [--stylesheet BOOK.css]');
+    }
+    await renderBookFile({input, ...values});
+    console.log(JSON.stringify({status:'rendered',output:values.output}));
+  } else if (command === 'moderation-render' && input && !extra.length && values.output) {
     try {
       await renderModeration(input,values.output);
     } catch (error) {

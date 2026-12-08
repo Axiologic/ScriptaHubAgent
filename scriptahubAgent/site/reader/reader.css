@@ -16,7 +16,7 @@
 }
 
 * { box-sizing: border-box; }
-[hidden] { display: none !important; }
+:root:not([data-reader-book-theme]) [hidden] { display: none !important; }
 
 html, body { min-height: 100%; }
 
@@ -125,16 +125,16 @@ button { cursor: pointer; }
 .reader-html-content :is(.pdf-page-header, .pdf-page-number) { text-indent: 0; }
 .reader-html-content :is(.book-credit, .edition-credit, .book-byline) { text-indent: 0; text-align: left; }
 .reader-html-content .pdf-table-wrap { max-width: 100%; margin: 1.2em 0; overflow-x: auto; }
-.reader-html-content .pdf-table { width: 100%; border-collapse: collapse; font-family: "Space Grotesk", sans-serif; font-size: .9em; }
+.reader-html-content .pdf-table { width: 100%; border-collapse: collapse; font-size: .9em; }
 .reader-html-content .pdf-table :is(th, td) { padding: .55em .7em; border: 1px solid color-mix(in srgb, currentColor 24%, transparent); text-align: left; vertical-align: top; }
 .reader-html-content .pdf-table th { background: color-mix(in srgb, currentColor 8%, transparent); }
 .reader-html-content .pdf-figure { margin: 1.4em 0; text-align: center; }
 .reader-html-content .pdf-figure img { width: auto; max-width: 100%; margin: 0 auto; }
-.reader-html-content .pdf-figure figcaption { margin-top: .4em; font: .75em/1.4 "Space Grotesk", sans-serif; opacity: .68; }
+.reader-html-content .pdf-figure figcaption { margin-top: .4em; font-size: .75em; line-height: 1.4; opacity: .68; }
 .reader-html-content img { display: block; max-width: 100%; height: auto; margin: 1.6em auto; }
 .reader-html-content a { color: #176b4b; }
 .reader-html-content blockquote { margin: 1.5em 0; padding: .4em 1.1em; border-left: 3px solid #43a978; color: #244d3b; }
-.reader-html-content :is(nav, header, footer, script, style, noscript, form, [hidden]) { display: none !important; }
+.reader-html-content:not(body) :is(nav, header, footer, script, style, noscript, form, [hidden]) { display: none !important; }
 .reader-html-frame { display: block; width: 100%; height: 100%; border: 0; background: var(--reader-surround); }
 
 .reader-pdf-page { display: grid; min-height: 100%; place-content: center; padding: 18px; background: #262723; }
@@ -146,10 +146,10 @@ button { cursor: pointer; }
 .reader-audio { display: flex; align-items: center; max-width: min(360px, 58vw); }
 .reader-audio audio { width: 100%; height: 35px; }
 
-[data-reader-app][data-theme="night"] { color-scheme: dark; --reader-bg: #080a0c; --reader-surround: #3a3e42; --reader-paper: #080a0c; --reader-paper-line: #52575b; --reader-ink: #f1f3f0; --reader-muted: #c2c6c4; --reader-header: rgba(8, 10, 12, .94); --reader-accent: #b5dec0; --reader-ui-ink: #f8f8fb; --reader-control: rgba(255, 255, 255, .045); --reader-line: rgba(255, 255, 255, .13); }
-[data-reader-app][data-theme="night"] .reader-html-content :is(h1, h2, h3, h4) { color: #fafaf0; }
-[data-reader-app][data-theme="night"] .reader-html-content a { color: #b5dec0; }
-[data-reader-app][data-theme="night"] .reader-html-content blockquote { color: #c2c8bd; border-left-color: #87a991; }
+[data-reader-app]:is([data-theme="night"],[data-reader-book-theme="night"]) { color-scheme: dark; --reader-bg: #080a0c; --reader-surround: #3a3e42; --reader-paper: #080a0c; --reader-paper-line: #52575b; --reader-ink: #f1f3f0; --reader-muted: #c2c6c4; --reader-header: rgba(8, 10, 12, .94); --reader-accent: #b5dec0; --reader-ui-ink: #f8f8fb; --reader-control: rgba(255, 255, 255, .045); --reader-line: rgba(255, 255, 255, .13); }
+[data-reader-app]:is([data-theme="night"],[data-reader-book-theme="night"]) .reader-html-content :is(h1, h2, h3, h4) { color: #fafaf0; }
+[data-reader-app]:is([data-theme="night"],[data-reader-book-theme="night"]) .reader-html-content a { color: #b5dec0; }
+[data-reader-app]:is([data-theme="night"],[data-reader-book-theme="night"]) .reader-html-content blockquote { color: #c2c8bd; border-left-color: #87a991; }
 
 @media (max-width: 650px) {
   .reader-header { min-height: 46px; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 6px; padding: max(7px, env(safe-area-inset-top)) 8px 7px; }
@@ -211,10 +211,10 @@ button { cursor: pointer; }
 [data-reader-app]:is([data-accent="orange"],[data-accent="nord"]):not([data-theme="night"]) .reader-html-content blockquote{color:var(--reader-quote);border-left-color:var(--reader-quote-line)}
 [data-reader-app]:is([data-accent="orange"],[data-accent="nord"]):not([data-theme="night"]) .reader-spinner{border-color:color-mix(in srgb,var(--reader-accent) 24%,transparent);border-top-color:var(--reader-accent)}
 
-[data-reader-app][data-theme="night"]{--reader-surround:#000000}
-[data-reader-app][data-theme="night"][data-dark-accent="dark-orange"]{--reader-accent:#ff7900;--reader-control:#24211f;--reader-line:rgba(255,190,134,.2)}
-[data-reader-app][data-theme="night"][data-dark-accent="dark-orange"] .reader-html-content a{color:#ff963d}
-[data-reader-app][data-theme="night"][data-dark-accent="dark-orange"] .reader-html-content blockquote{color:#d9c6b7;border-left-color:#ff7900}
+[data-reader-app]:is([data-theme="night"],[data-reader-book-theme="night"]){--reader-surround:#000000}
+[data-reader-app]:is([data-theme="night"],[data-reader-book-theme="night"])[data-dark-accent="dark-orange"]{--reader-accent:#ff7900;--reader-control:#24211f;--reader-line:rgba(255,190,134,.2)}
+[data-reader-app]:is([data-theme="night"],[data-reader-book-theme="night"])[data-dark-accent="dark-orange"] .reader-html-content a{color:#ff963d}
+[data-reader-app]:is([data-theme="night"],[data-reader-book-theme="night"])[data-dark-accent="dark-orange"] .reader-html-content blockquote{color:#d9c6b7;border-left-color:#ff7900}
 
 /* The synchronous head/bootstrap styles cover the reader before its deferred JS. */
 :root[data-theme="dark"],:root[data-theme="dark-orange"]{color-scheme:dark;--reader-bg:#080a0c;--reader-ui-ink:#f5f5f5}
@@ -232,3 +232,23 @@ button { cursor: pointer; }
 }
 .reader-html-content.reader-manuscript-readable { width: min(calc(100% - 32px), 64ch); line-height: 1.85; }
 .reader-manuscript-readable p { margin-bottom: 1em; text-align: start; text-indent: 0; }
+
+/* The book document imports these rules in a fallback cascade layer. */
+html[data-reader-book-theme] {
+  background: var(--reader-surround);
+  color: var(--reader-ink);
+  font-family: Georgia, "Iowan Old Style", "Palatino Linotype", serif;
+  font-size: var(--reader-font-size);
+  line-height: 1.72;
+  text-align: justify;
+}
+html[data-reader-book-theme] > body.reader-html-content {
+  color: inherit;
+  font: inherit;
+  zoom: var(--reader-book-scale, 1);
+}
+html[data-reader-book-theme] .reader-html-content :is(h1, h2, h3, h4) { color: inherit; font-family: inherit; }
+html[data-reader-book-theme] > body.reader-manuscript-readable { line-height: 1.85; }
+html[data-reader-book-theme] .reader-html-content p { text-align: inherit; }
+html[data-reader-book-theme] .reader-html-content.reader-manuscript-readable p { text-align: start; }
+html[data-reader-book-theme] .reader-html-content :is(h1, h2, h3, h4, .book-credit, .edition-credit, .book-byline) { text-align: start; }

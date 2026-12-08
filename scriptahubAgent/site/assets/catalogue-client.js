@@ -12,11 +12,6 @@ export async function catalogue(view, params = {}, signal) {
   return response.json();
 }
 
-export async function librarianRecommendations(query, language, signal) {
-  const response = await fetch(new URL('catalogue', root), {
-    method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ query, language }), signal,
-  });
-  if (!response.ok) throw new Error(`Catalogue request failed (HTTP ${response.status})`);
-  return response.json();
+export function librarianRecommendations(query, language, signal) {
+  return catalogue('recommendations', { lang: language, q: query }, signal);
 }

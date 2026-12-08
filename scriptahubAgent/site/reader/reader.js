@@ -269,9 +269,13 @@ function updateReadingProgress(position, page, total) {
   return { position: safePosition, page: safePage, total: safeTotal };
 }
 
-function updateHtmlProgress(position) {
-  const total = Math.max(1, Math.ceil(stage.scrollHeight / Math.max(1, stage.clientHeight)));
-  const page = Math.min(total, Math.floor(stage.scrollTop / Math.max(1, stage.clientHeight)) + 1);
+function htmlScrollRoot() {
+  return state.htmlFrame?.hasAttribute('srcdoc') ? state.htmlFrame.contentDocument?.scrollingElement : null;
+}
+
+function updateHtmlProgress(position, root) {
+  const total = Math.max(1, Math.ceil(root.scrollHeight / Math.max(1, root.clientHeight)));
+  const page = Math.min(total, Math.floor(root.scrollTop / Math.max(1, root.clientHeight)) + 1);
   return updateReadingProgress(position, page, total);
 }
 
@@ -332,28 +336,34 @@ function usableBackHref() {
   return '../index.html';
 }
 
-function cleanReadableDocument(sourceDocument, sourceUrl) {
-  const original = sourceDocument.querySelector('[data-reader-content], article, main, .edition-reading') || sourceDocument.body;
-  const content = document.createElement('article');
-  content.className = 'reader-html-content';
-  const presentation = sourceDocument.querySelector('head meta[name="scriptahub-reader-presentation"]')?.content.split(/\s+/) ?? [];
-  if (presentation.includes('reflow')) content.classList.add('reader-manuscript-reflow');
-  if (presentation.includes('readable')) content.classList.add('reader-manuscript-readable');
-  for (const marker of ['data-pdf-fidelity', 'data-validatebook-root', 'data-pdf-layout']) {
-    if (original.hasAttribute(marker)) content.setAttribute(marker, original.getAttribute(marker));
+function prepareBookDocument(sourceDocument, sourceUrl, embeddedBookCsp) {
+  const {head, body, documentElement} = sourceDocument;
+  sourceDocument.querySelectorAll('base, meta[http-equiv], script, iframe, object, embed').forEach(node => node.remove());
+  for (const link of sourceDocument.querySelectorAll('link')) {
+    if (!link.relList.contains('stylesheet')) link.remove();
   }
-  const clone = original.cloneNode(true);
-  clone.querySelectorAll('script, style, noscript, iframe, form, nav, header, footer').forEach((node) => node.remove());
-  clone.querySelectorAll('*').forEach((element) => {
-    [...element.attributes].forEach((attribute) => {
-      if (attribute.name.startsWith('on')) element.removeAttribute(attribute.name);
-    });
-    ['src', 'href', 'poster'].forEach((attribute) => {
-      if (element.hasAttribute(attribute)) element.setAttribute(attribute, new URL(element.getAttribute(attribute), sourceUrl).href);
-    });
-  });
-  content.append(...clone.childNodes);
-  return content;
+  const policy = sourceDocument.createElement('meta');
+  policy.httpEquiv = 'Content-Security-Policy';
+  policy.content = embeddedBookCsp;
+  const base = sourceDocument.createElement('base');
+  base.href = sourceUrl;
+  const fallback = sourceDocument.createElement('style');
+  const stylesheet = new URL('./reader.css?v=book-styles-3', location.href);
+  fallback.textContent = `@import url("${stylesheet}") layer(scriptahubDefaults);`;
+  head.prepend(policy, base, fallback);
+
+  const content = body.querySelector('[data-reader-content], article, main, .edition-reading') || body;
+  content.setAttribute('data-reader-book-content', '');
+  body.classList.add('reader-html-content');
+  documentElement.setAttribute('data-reader-app', '');
+  documentElement.dataset.readerBookTheme = state.preferences.theme;
+  const presentation = head.querySelector('meta[name="scriptahub-reader-presentation"]')?.content.split(/\s+/) ?? [];
+  if (presentation.includes('reflow')) body.classList.add('reader-manuscript-reflow');
+  if (presentation.includes('readable')) body.classList.add('reader-manuscript-readable');
+  for (const marker of ['data-pdf-fidelity', 'data-validatebook-root', 'data-pdf-layout']) {
+    if (content.hasAttribute(marker) && !body.hasAttribute(marker)) body.setAttribute(marker, content.getAttribute(marker));
+  }
+  return '<!doctype html>' + documentElement.outerHTML;
 }
 
 async function renderHtml(url) {
@@ -362,23 +372,61 @@ async function renderHtml(url) {
     renderLocalHtml(url);
     return;
   }
-  const response = await fetch(url);
+  const [response, {embeddedBookCsp}] = await Promise.all([
+    fetch(url), import('./book-document-policy.js')
+  ]);
   if (!response.ok) throw new Error(`The HTML edition returned ${response.status}.`);
+  const sourceUrl = response.url || url;
   const sourceDocument = new DOMParser().parseFromString(await response.text(), 'text/html');
-  stage.innerHTML = '';
-  stage.append(cleanReadableDocument(sourceDocument, url));
-  applyTheme();
-  applyTextSize();
-  const restore = Number(state.progress.htmlPosition);
-  requestAnimationFrame(() => {
-    if (Number.isFinite(restore) && restore > 0) {
-      stage.scrollTop = Math.max(0, (stage.scrollHeight - stage.clientHeight) * restore);
-      setStatus('Resumed where you left off.', `${Math.round(restore * 100)}% read`);
-    } else setStatus('Reading position is saved on this device.', 'Beginning');
-    updateHtmlProgress(Number.isFinite(restore) ? restore : 0);
-    highlightAnnotationPassage();
+  const frame = document.createElement('iframe');
+  frame.className = 'reader-html-frame';
+  frame.title = title;
+  frame.setAttribute('sandbox', 'allow-same-origin allow-popups allow-popups-to-escape-sandbox');
+  frame.setAttribute('referrerpolicy', 'no-referrer');
+  frame.srcdoc = prepareBookDocument(sourceDocument, sourceUrl, embeddedBookCsp);
+  const loaded = new Promise(resolve => frame.addEventListener('load', resolve, {once:true}));
+  state.htmlFrame = frame;
+  stage.replaceChildren(frame);
+  await loaded;
+  const book = frame.contentDocument;
+  const scrollRoot = htmlScrollRoot();
+  const content = book?.querySelector('[data-reader-book-content]');
+  if (!scrollRoot || !content) throw new Error('The HTML edition could not be displayed.');
+  book.addEventListener('click', event => {
+    const link = event.target.closest?.('a[href]');
+    if (!link) return;
+    const target = new URL(link.getAttribute('href'), sourceUrl);
+    const fragment = target.hash;
+    target.hash = '';
+    if (fragment && target.href === new URL(sourceUrl).href.split('#')[0]) {
+      event.preventDefault();
+      let id = fragment.slice(1);
+      try { id = decodeURIComponent(id); } catch { /* Use the literal identifier. */ }
+      book.getElementById(id)?.scrollIntoView();
+    }
   });
-  stage.addEventListener('scroll', scheduleHtmlSave, { passive: true });
+  for (const link of book.querySelectorAll('a[href]')) {
+    try {
+      const href = new URL(link.getAttribute('href'), sourceUrl);
+      if (['http:', 'https:', 'mailto:', 'tel:'].includes(href.protocol)) {
+        link.setAttribute('target', '_blank');
+        link.setAttribute('rel', 'noopener noreferrer');
+        continue;
+      }
+    } catch { /* Invalid author link. */ }
+    link.removeAttribute('href');
+  }
+  postHtmlFrameSettings();
+  await book.fonts.ready;
+  const restore = Number(state.progress.htmlPosition) || 0;
+  scrollRoot.scrollTop = Math.max(0, (scrollRoot.scrollHeight - scrollRoot.clientHeight) * restore);
+  setStatus(restore ? 'Resumed where you left off.' : 'Reading position is saved on this device.',
+    restore ? `${Math.round(restore * 100)}% read` : 'Beginning');
+  updateHtmlProgress(restore, scrollRoot);
+  highlightAnnotationPassage(content);
+  book.addEventListener('scroll', scheduleHtmlSave, { passive: true });
+  frame.contentWindow.addEventListener('resize', scheduleHtmlSave);
+  stage.dispatchEvent(new Event('reader-content-ready'));
   hideLoading();
 }
 
@@ -399,6 +447,13 @@ function renderLocalHtml(url) {
 
 function postHtmlFrameSettings(includePosition = false) {
   if (!state.htmlFrame?.contentWindow) return;
+  if (state.htmlFrame.hasAttribute('srcdoc')) {
+    const root = state.htmlFrame.contentDocument?.documentElement;
+    if (!root?.hasAttribute('data-reader-app')) return;
+    root.dataset.readerBookTheme = state.preferences.theme;
+    root.style.setProperty('--reader-book-scale', String(state.preferences.fontSize / defaultFontSize));
+    return;
+  }
   state.htmlFrame.contentWindow.postMessage({
     type: 'axiologic-reader-settings',
     fontSize: state.preferences.fontSize * 1.24,
@@ -408,6 +463,11 @@ function postHtmlFrameSettings(includePosition = false) {
 }
 
 function turnReadingPage(direction) {
+  const root = htmlScrollRoot();
+  if (root) {
+    root.scrollBy({top: direction * root.clientHeight * .9, behavior: 'smooth'});
+    return;
+  }
   if (state.htmlFrame?.contentWindow) {
     state.htmlFrame.contentWindow.postMessage({ type: 'axiologic-reader-page', direction }, '*');
     return;
@@ -429,6 +489,11 @@ function seekReading(position) {
     renderPdfPage(Math.max(1, Math.round(safePosition * Math.max(0, total - 1)) + 1));
     return;
   }
+  const root = htmlScrollRoot();
+  if (root) {
+    root.scrollTo({top: (root.scrollHeight - root.clientHeight) * safePosition, behavior: 'smooth'});
+    return;
+  }
   if (state.htmlFrame?.contentWindow) {
     state.htmlFrame.contentWindow.postMessage({ type: 'axiologic-reader-seek', position: safePosition }, '*');
     return;
@@ -445,10 +510,12 @@ function seekReading(position) {
 function scheduleHtmlSave() {
   window.clearTimeout(state.htmlSaveTimer);
   state.htmlSaveTimer = window.setTimeout(() => {
-    const available = stage.scrollHeight - stage.clientHeight;
-    const position = available > 0 ? stage.scrollTop / available : 0;
+    const root = htmlScrollRoot();
+    if (!root) return;
+    const available = root.scrollHeight - root.clientHeight;
+    const position = available > 0 ? root.scrollTop / available : 0;
     saveProgress({ htmlPosition: Math.max(0, Math.min(1, position)) });
-    const metrics = updateHtmlProgress(position);
+    const metrics = updateHtmlProgress(position, root);
     setStatus('Reading position saved.', `${Math.round(metrics.position * 100)}% · Page ${metrics.page} of ${metrics.total}`);
   }, 180);
 }
@@ -601,8 +668,9 @@ function resetProgress() {
   state.progress = {};
   try { window.localStorage.removeItem(progressKey); } catch { /* Storage is optional. */ }
   if (state.type === 'pdf') renderPdfPage(1);
-  if (state.type === 'html') stage.scrollTo({ top: 0, behavior: 'smooth' });
-  if (state.htmlFrame?.contentWindow) state.htmlFrame.contentWindow.postMessage({ type: 'axiologic-reader-reset' }, '*');
+  const root = htmlScrollRoot();
+  if (root) root.scrollTo({top: 0, behavior: 'smooth'});
+  else state.htmlFrame?.contentWindow?.postMessage({ type: 'axiologic-reader-reset' }, '*');
   if (state.type === 'epub') state.epub.rendition?.display();
   if (!audioPlayer.paused) audioPlayer.pause();
   audioPlayer.currentTime = 0;
@@ -707,16 +775,24 @@ if (readerAccount) {
 }
 
 // Review links keep passage context in the fragment, out of HTTP request logs.
-function highlightAnnotationPassage() {
+function highlightAnnotationPassage(content) {
   const anchor=new URLSearchParams(location.hash.slice(1)), quote=anchor.get('quote');
   if(!quote)return;
-  const text=stage.textContent,prefix=anchor.get('prefix')||'',suffix=anchor.get('suffix')||'';
+  const doc = content.ownerDocument;
+  const excluded = 'script,style,noscript,iframe,form,nav,header,footer';
+  const walker = doc.createTreeWalker(content, NodeFilter.SHOW_TEXT, node => {
+    const ignored = node.parentElement.closest(excluded);
+    return ignored && ignored !== content && content.contains(ignored) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
+  });
+  const nodes = [];
+  while (walker.nextNode()) nodes.push(walker.currentNode);
+  const text=nodes.map(node=>node.data).join(''),prefix=anchor.get('prefix')||'',suffix=anchor.get('suffix')||'';
   const matches=[];let offset=text.indexOf(quote);
   while(offset!==-1){if((!prefix||text.slice(Math.max(0,offset-prefix.length),offset)===prefix)&&(!suffix||text.slice(offset+quote.length,offset+quote.length+suffix.length)===suffix))matches.push(offset);offset=text.indexOf(quote,offset+1);}
   if(matches.length!==1){setStatus('The original passage cannot be identified uniquely in this edition. Review the saved quotation.','Passage changed');return;}
-  const walker=document.createTreeWalker(stage,NodeFilter.SHOW_TEXT),range=document.createRange();let node,total=0,started=false;
-  while((node=walker.nextNode())){const end=total+node.textContent.length;
+  const range=doc.createRange();let total=0,started=false;
+  for(const node of nodes){const end=total+node.textContent.length;
     if(!started&&matches[0]<end){range.setStart(node,matches[0]-total);started=true;}
-    if(started&&matches[0]+quote.length<=end){range.setEnd(node,matches[0]+quote.length-total);const selection=getSelection();selection.removeAllRanges();selection.addRange(range);range.startContainer.parentElement.scrollIntoView({block:'center'});setStatus('Selected passage from the proposal.','Review');return;}total=end;
+    if(started&&matches[0]+quote.length<=end){range.setEnd(node,matches[0]+quote.length-total);const selection=doc.getSelection();selection.removeAllRanges();selection.addRange(range);range.startContainer.parentElement.scrollIntoView({block:'center'});setStatus('Selected passage from the proposal.','Review');return;}total=end;
   }
 }

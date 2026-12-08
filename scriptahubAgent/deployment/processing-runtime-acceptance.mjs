@@ -76,6 +76,12 @@ PY`;
   const page=reviewUnits[0] && await fs.readFile(path.join(task,'moderation-pages',reviewUnits[0].image));
   if(page?.subarray(0,8).toString('hex')!=='89504e470d0a1a0a')throw new Error('PDF moderation produced no visual evidence');
   const html='<!doctype html><html><body><main data-reader-content><h1>Acceptance</h1><p>A small test edition.</p></main></body></html>';
+  await fs.writeFile(path.join(task,'chapters.html'),'<section><h2>Chapter</h2><p>A small test edition.</p><script>void 0</script></section>');
+  await run('book-pdf',['render-html',work+'/chapters.html','--output',work+'/rendered.html','--title=Acceptance','--language','en']);
+  const rendered = await fs.readFile(path.join(task,'rendered.html'),'utf8');
+  if (!rendered.includes('data-scriptahub-book-typography') || !rendered.includes('A small test edition.') || rendered.includes('<script>')) {
+    throw new Error('Book template did not deliver the sanitized HTML');
+  }
   await fs.writeFile(path.join(task,'baseline.html'),html);await fs.writeFile(path.join(task,'candidate.html'),html);
   await fs.writeFile(path.join(task,'print-reader.html'),html
     .replace('<body>','<head><meta charset="utf-8"><style>@media print { main { display: none; } }</style></head><body>')

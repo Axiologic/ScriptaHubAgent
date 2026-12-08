@@ -9,7 +9,7 @@ const help = `validatebook doctor --chromium FILE --pdftotext FILE --pdffonts FI
 validatebook apply-annotations BASELINE_HTML --claim CLAIM_JSON --language TAG
   --baseline-sha256 HASH --output EDITED_HTML --changes APPROVED_CHANGES_JSON
 validatebook compare-edition BASELINE_HTML --candidate EDITED_HTML [--changes APPROVED_CHANGES_JSON]
-  [--reader-css FILE --chromium FILE --job-dir DIR]
+  [--generated --reader-css FILE --chromium FILE --job-dir DIR]
 validatebook prepare BOOK_ROOT [--languages en,ro,...] [--filename full_content.html]
   [--pdf FILE --english FILE --source-language TAG --job-dir DIR] [--auto-correct]
   [--chromium FILE --pdftotext FILE --pdffonts FILE --pdfimages FILE --pdftohtml FILE]
@@ -24,7 +24,7 @@ Tool paths also accept VALIDATEBOOK_CHROMIUM/PDFTOTEXT/PDFFONTS/PDFIMAGES.`;
 try {
   const { positionals: [command, input, ...extra], values } = parseArgs({ allowPositionals: true, options: {
     claim: {type:'string'}, language: {type:'string'}, 'baseline-sha256': {type:'string'}, output: {type:'string'},
-    candidate: {type:'string'}, changes: {type:'string'}, 'reader-css': {type:'string'},
+    candidate: {type:'string'}, changes: {type:'string'}, 'reader-css': {type:'string'}, generated: {type:'boolean'},
     'restore-source-publisher': {type: 'boolean'}, pdf2html: { type: 'string' }, paginate: { type: 'boolean' }, help: { type: 'boolean', short: 'h' }, chromium: { type: 'string' }, pdftotext: { type: 'string' }, pdffonts: { type: 'string' }, pdfimages: { type: 'string' }, pdftohtml: { type: 'string' }, 'word-spacing': { type: 'string' }, filename: { type: 'string' }, languages: { type: 'string' }, pdf: { type: 'string' }, english: { type: 'string' }, 'source-language': {type:'string'}, 'job-dir': { type: 'string' }, 'auto-correct': { type: 'boolean' }, translations: { type: 'string' }, 'shared-fonts': { type: 'string' }
   } });
   if (values.help) console.log(help);

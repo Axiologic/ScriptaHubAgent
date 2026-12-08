@@ -70,11 +70,13 @@ test('public views use the active snapshot, return only the requested data and r
   const keyword = await (await get(`catalogue?view=keyword&lang=ro&keyword=history&cursor=${encodeURIComponent(firstKeyword.next)}`)).json();
   assert.equal(keyword.total, 28);
   assert.equal(keyword.books.length, 4);
-  const recommend = () => get('catalogue', { method: 'POST',
-    headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: 'dacică', language: 'ro' }) });
+  const recommend = (q = 'dacică', lang = 'ro') => get(`catalogue?${new URLSearchParams({ view: 'recommendations', lang, q })}`);
   const recommendations = await recommend();
   assert.equal(recommendations.headers.get('cache-control'), 'no-store');
   assert.equal((await recommendations.json()).results.length, 10);
+  const alternateTitle = await (await recommend('Cetate dacică 21', 'en')).json();
+  assert.equal(alternateTitle.results[0].book.id, 'bk-dacian-21');
+  assert.deepEqual(await (await recommend('qzxqzxqzx')).json(), { results: [] });
 
   const entry = async () => (await (await get('index.html')).text()).match(/src="([^"]+)"/)[1];
   const firstAsset = await entry();

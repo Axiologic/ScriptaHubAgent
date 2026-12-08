@@ -351,16 +351,27 @@ test('generated HTML is accepted without PDF only after a strict native reader/l
   await fs.writeFile('tasks/a/run-state/claimed.json',JSON.stringify({task:{type:'scriptahub.book-proposal',executionId:context.executionId,bookId:context.bookId}}));
   await saveDestination('tasks/a',2,sha);
   const readerHtml = '<!doctype html><html lang="ro"><body><main><p>Cartea generată.</p></main></body></html>';
+  const stylesheet = directory+'/book.css', css = 'p { color:#333 }';
+  const resources = [{path:reader,size:Buffer.byteLength(readerHtml),sha256:hash(readerHtml)},
+    {path:stylesheet,size:Buffer.byteLength(css),sha256:hash(css)}];
   await fs.writeFile('package/'+reader,readerHtml);
-  const staged = schemaPackage(directory,{editions:{ro:{fullContent:reader}}},[{path:reader,sha256:hash(readerHtml)}]);
+  await fs.writeFile('package/'+stylesheet,css);
+  const staged = schemaPackage(directory,{editions:{ro:{fullContent:reader}}},resources);
   for (const [file,bytes] of Object.entries(staged)) await fs.writeFile('package/'+file,bytes);
-  const files = [{path:reader,size:Buffer.byteLength(readerHtml),sha256:hash(readerHtml)},...Object.entries(staged).map(([path,bytes])=>({path,size:Buffer.byteLength(bytes),sha256:hash(bytes)}))];
+  const files = [...resources,...Object.entries(staged).map(([path,bytes])=>({path,size:Buffer.byteLength(bytes),sha256:hash(bytes)}))];
   await fs.writeFile('inventory.json',JSON.stringify({executionId:context.executionId,baseCommit:sha,files}));
   await fs.writeFile('bin/git',`#!${process.execPath}\nif(process.argv.includes('ls-remote'))process.stdout.write('${sha}\\trefs/heads/main\\n');else process.exit(99);\n`,{mode:0o700});process.env.PATH=path.join(root,'bin')+path.delimiter+savedPath;
-  const native={scope:'edition_layout_regression',status:'passed',autoCorrect:false,errorFindings:0,existingFindings:0,findings:[],candidate:{file:path.join(root,'package',reader),sha256:files[0].sha256}};
+  const auditedCss = {file:path.join(root,'package',stylesheet),sha256:hash(css)};
+  const native={scope:'edition_layout_regression',status:'passed',autoCorrect:false,errorFindings:0,existingFindings:0,findings:[],
+    generatedHtml:{resources:[auditedCss]},inputs:[auditedCss],candidate:{file:path.join(root,'package',reader),sha256:files[0].sha256}};
   const input={...context,directory:'tasks/a',packageRoot:'package',inventory:'inventory.json',audit:'audit.json',catalogue:'https://github.com/example/books/blob/main/collection.json',branch:'main'};
+  await fs.writeFile('audit.json',JSON.stringify({...native,generatedHtml:undefined}));
+  await assert.rejects(verifyPackage(input),/passive markup and CSS resource audit/);
   await fs.writeFile('audit.json',JSON.stringify(native));
   assert.equal((await verifyPackage(input)).audit.scope,'html_layout_integrity');
+  const staleCss = {...auditedCss,sha256:'f'.repeat(64)};
+  await fs.writeFile('audit.json',JSON.stringify({...native,generatedHtml:{resources:[staleCss]},inputs:[staleCss]}));
+  await assert.rejects(verifyPackage(input),/CSS resource changed/);
   await fs.writeFile('audit.json',JSON.stringify({...native,existingFindings:1,status:'passed_with_warnings'}));
   await assert.rejects(verifyPackage(input),/baseline defects/);
   await fs.writeFile('audit.json',JSON.stringify({...native,candidate:{...native.candidate,sha256:'0'.repeat(64)}}));
@@ -630,4 +641,90 @@ test('a pinned editorial source survives a partial handoff and cannot be replace
     await assert.rejects(writeHandoff({step:'review-correct',directory:'tasks/task-one',context:{...context,editorialSource:{...editorialSource,...change}}}),/source is pinned/);
     assert.deepEqual(JSON.parse(await fs.readFile(saved.path)).context.editorialSource,editorialSource);
   }
+}));
+
+test('translated readers share their original stylesheet and fonts inside the published book',
+  {skip:process.platform!=='linux'}, async () => inRun(async () => {
+  const directory = 'tasks/task-one';
+  const pkg = directory + '/package';
+  const bookDir = 'books/example';
+  const book = pkg + '/' + bookDir;
+  const languages = ['en','ro','es'];
+  const write = async (name, bytes) => {
+    await fs.mkdir(path.dirname(name), {recursive:true});
+    await fs.writeFile(name, bytes);
+    return {path:name,sha256:hash(bytes)};
+  };
+  await write(directory+'/run-state/claimed.json', JSON.stringify({
+    task:{...context,type:'scriptahub.book-proposal',values:{coverMode:'generate'}}
+  }));
+  await saveDestination(directory,2,null);
+  const metadata = {title:{en:'Example'},editions:Object.fromEntries(languages.map(lang=>[lang,{book:lang+'/book.html'}]))};
+  for (const [file, bytes] of Object.entries(schemaPackage(bookDir,metadata,[]))) await write(pkg+'/'+file, bytes);
+
+  const css = '@import "fonts.css"; p {font-family:Book,serif}';
+  const fonts = String.raw`@font-face {font-family:Book;src:u\72l(fonts/edition.woff2)}`;
+  const assets = [
+    await write(directory+'/sources/assets/book.css',css),
+    await write(directory+'/sources/assets/fonts.css',fonts),
+    await write(directory+'/sources/assets/fonts/edition.woff2','font fixture'),
+  ];
+  const summary = '<meta name="summary-generator" content="comprehensivesummary-skill"><p>Summary</p>';
+  const full = href => '<link rel="stylesheet" href="'+href+'"><main>Text of the book</main>';
+  const editions = {
+    en:{fullContent:await write(directory+'/sources/generated.html',full('assets/book.css')),
+      comprehensiveSummary:await write(directory+'/editorial/comprehensive-summary.html',summary)}
+  };
+  for (const lang of ['ro','es']) {
+    editions[lang] = {
+      fullContent:await write(directory+'/translations/'+lang+'/full.html',full('../../sources/assets/book.css')),
+      comprehensiveSummary:await write(directory+'/translations/'+lang+'/summary.html',summary)
+    };
+  }
+  const original = {...editions.en.fullContent,language:'en'};
+  const baseline = await write(directory+'/sources/layout-baseline.html',full('assets/book.css'));
+  const evidenceFile = artifact => ({file:path.resolve(artifact.path),sha256:artifact.sha256});
+  const audit = await write(directory+'/validation/source-layout/en/source/report.json',JSON.stringify({
+    scope:'edition_layout_regression',status:'passed',autoCorrect:false,
+    findings:[],existingFindings:0,errorFindings:0,approvedChanges:0,
+    baseline:evidenceFile(baseline),candidate:evidenceFile(original),
+    generatedHtml:{resources:assets.map(evidenceFile)},inputs:[original,baseline,...assets].map(evidenceFile)
+  }));
+  const handoffPath = directory+'/run-state/handoff.json';
+  const handoff = JSON.parse(await fs.readFile(handoffPath,'utf8'));
+  Object.assign(handoff.context,{sourceKind:'generated',editorialSource:original,sourceAudits:{en:audit}});
+  await write(handoffPath,JSON.stringify(handoff));
+
+  const input = {directory,executionId:context.executionId,collectionPath:'collection.json',editions};
+  const cli = fileURLToPath(new URL('../scripts/run.mjs',import.meta.url));
+  const stage = () => {
+    const result = spawnSync(process.execPath,[cli,'stage-book-readers'],{input:JSON.stringify(input),encoding:'utf8'});
+    assert.equal(result.status,0,result.stderr);
+    return JSON.parse(result.stdout);
+  };
+  const staged = stage();
+  assert.equal(staged.fileCount,9, 'the three assets should each appear once across all editions');
+  assert.deepEqual(stage(),staged);
+  const cssPath = 'reader/sources/assets/book.css';
+  for (const lang of languages) {
+    const file = staged.editions[lang].fullContent;
+    const href = (await fs.readFile(book+'/'+file,'utf8')).match(/href="([^"]+)"/)[1];
+    assert.equal(path.posix.join(path.posix.dirname(file),href), cssPath);
+    assert.equal(hash(await fs.readFile(book+'/'+file)),editions[lang].fullContent.sha256);
+    assert.equal(hash(await fs.readFile(editions[lang].fullContent.path)),editions[lang].fullContent.sha256);
+    await write(book+'/'+lang+'/cover.svg','<svg xmlns="http://www.w3.org/2000/svg"><title>Example</title></svg>');
+  }
+  assert.equal(await fs.readFile(book+'/'+cssPath,'utf8'),css);
+  assert.equal(await fs.readFile(book+'/reader/sources/assets/fonts/edition.woff2','utf8'),'font fixture');
+  const reading = {
+    ...input,editions:Object.fromEntries(languages.map(lang => [lang, {
+      ...staged.editions[lang],shortDescription:'Short description',aboutBook:['Presentation'],cover:lang+'/cover.svg'
+    }]))
+  };
+  await prepareReadingRoutes(reading);
+  const document = JSON.parse(await fs.readFile(book+'/book.json','utf8'));
+  for (const lang of languages) assert.equal(document.metadata.editions[lang].fullContent,staged.editions[lang].fullContent);
+  assert.deepEqual(Object.keys(document.resources).filter(name=>name.endsWith('.woff2')),
+    ['reader/sources/assets/fonts/edition.woff2']);
+  assert.equal(document.resourceChecksums[bookDir+'/'+cssPath],hash(css));
 }));

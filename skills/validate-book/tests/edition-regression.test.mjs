@@ -91,3 +91,101 @@ test('native edit checks accept a table change and reject lost text, images and 
   await fs.writeFile(candidate,original.replace('Retain this exact narrative.','Approved new narrative.'));
   const approved=await compareEdition(baseline,{candidate,root,readerCss,changes,chromium:process.env.VALIDATEBOOK_TEST_CHROMIUM,jobDir:path.join(root,'approved')});assert.equal(approved.errorFindings,0);
 });
+
+test('reader audit detects locked and nested vertical scrolling and accepts horizontal table scrolling',
+  {skip:!process.env.VALIDATEBOOK_TEST_CHROMIUM,timeout:30000}, async t => {
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'edition-scroll-')));
+  t.after(() => fs.rm(root, {recursive:true,force:true}));
+  const baseline = path.join(root, 'baseline.html');
+  const candidate = path.join(root, 'candidate.html');
+  const readerCss = fileURLToPath(new URL('../../../scriptahubAgent/site/reader/reader.css', import.meta.url));
+  const narrative = '<p>A chapter with enough text to exceed a fixed reading panel.</p>'.repeat(10);
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8">
+    <style>#table-scroll{overflow-x:auto} #table-scroll table{min-width:680px}</style>
+    </head><body><main data-reader-content id="chapters">
+    ${narrative}<div id="table-scroll"><table><tr><th>Title</th></tr><tr><td>June</td></tr></table></div>
+    </main></body></html>`;
+  const panel = html.replace('</head>', '<style>#chapters{height:120px;overflow-y:auto}</style></head>');
+  const run = name => compareEdition(baseline, {
+    candidate, root, readerCss, chromium:process.env.VALIDATEBOOK_TEST_CHROMIUM, jobDir:path.join(root, name)
+  });
+  const scroll = finding => finding.category === 'nested_vertical_scroll';
+  await fs.writeFile(baseline, panel);
+  await fs.writeFile(candidate, panel);
+  const generated = await run('generated');
+  assert(generated.existing.some(finding => scroll(finding) && finding.location === '#chapters'));
+
+  await fs.writeFile(baseline, html);
+  const edit = await run('edit');
+  assert(edit.findings.some(finding => scroll(finding) && finding.location === '#chapters'));
+
+  const longBook = html.replace(narrative, narrative.repeat(10));
+  const lockedBook = longBook.replace('</head>', '<style>html{overflow-y:hidden}@media(max-width:650px){html{overflow-y:visible}body{overflow:hidden}}</style></head>');
+  await fs.writeFile(baseline, lockedBook);
+  await fs.writeFile(candidate, lockedBook);
+  const locked = await run('locked');
+  const lock = finding => finding.category === 'locked_vertical_scroll';
+  assert(locked.existing.some(finding => lock(finding) && finding.location === 'html'));
+  assert(locked.existing.some(finding => lock(finding) && finding.location === 'body' && finding.width === 390));
+
+  await fs.writeFile(baseline, longBook);
+  await fs.writeFile(candidate, longBook);
+  const fixed = await run('fixed');
+  assert(![...fixed.existing,...fixed.findings].some(finding => scroll(finding) || lock(finding)));
+});
+
+test('the edition audit binds fonts loaded by imported stylesheets to their bytes',
+  {skip:!process.env.VALIDATEBOOK_TEST_CHROMIUM,timeout:30000}, async t => {
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'edition-font-')));
+  t.after(() => fs.rm(root, {recursive:true,force:true}));
+  const baseline = path.join(root, 'baseline.html'), candidate = path.join(root, 'candidate.html');
+  const font = path.join(root, 'assets/book.ttf');
+  const readerCss = fileURLToPath(new URL('../../../scriptahubAgent/site/reader/reader.css', import.meta.url));
+  await fs.mkdir(path.join(root, 'assets'));
+  await fs.copyFile(new URL('../assets/fonts/EBGaramond-Regular.ttf', import.meta.url), font);
+  await fs.writeFile(path.join(root, 'book.css'), '@import "assets/font.css"; html{font-family:EditionFont,serif}');
+  await fs.writeFile(path.join(root, 'assets/font.css'), '@font-face{font-family:EditionFont;src:url(book.ttf)}');
+  const html = '<!doctype html><html lang="en"><head><link rel="stylesheet" href="book.css"></head>' +
+    '<body><main data-reader-content><h1>Title</h1><p>The chapter text uses the book font.</p></main></body></html>';
+  await fs.writeFile(baseline, html);
+  await fs.writeFile(candidate, html);
+  const audit = await compareEdition(baseline, {
+    candidate, root, readerCss, chromium:process.env.VALIDATEBOOK_TEST_CHROMIUM, jobDir:path.join(root, 'audit')
+  });
+  assert.equal(audit.status, 'passed', JSON.stringify([...audit.findings,...audit.existing]));
+  assert(audit.inputs.some(input => input.file === path.join(root, 'assets/font.css')));
+  assert.deepEqual(audit.inputs.find(input => input.file === font), {file:font,sha256:await fileHash(font)});
+});
+
+test('generated audit requires passive HTML and every local CSS dependency',
+  {skip:!process.env.VALIDATEBOOK_TEST_CHROMIUM,timeout:30000}, async t => {
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'edition-generated-policy-')));
+  t.after(() => fs.rm(root, {recursive:true,force:true}));
+  const baseline = path.join(root, 'baseline.html'), candidate = path.join(root, 'candidate.html');
+  const css = path.join(root, 'book.css'), appendix = path.join(root, 'appendix.css');
+  const readerCss = fileURLToPath(new URL('../../../scriptahubAgent/site/reader/reader.css', import.meta.url));
+  const html = '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Book</title>' +
+    '<style data-scriptahub-book-typography>html{text-align:justify}</style><link rel="stylesheet" href="book.css"></head>' +
+    '<body><main data-reader-content><h1 class="book-title">Book</h1><p>Chapter prose.</p></main></body></html>';
+  const run = name => compareEdition(baseline, {
+    candidate, root, readerCss, generated:true, chromium:process.env.VALIDATEBOOK_TEST_CHROMIUM, jobDir:path.join(root, name)
+  });
+  await fs.writeFile(baseline, html);
+  await fs.writeFile(candidate, html.replace('</main>', '<script>void 0</script></main>'));
+  await fs.writeFile(css, 'p {color:#333}');
+  await assert.rejects(run('active'), /disallowed element: script/);
+
+  await fs.writeFile(candidate, html);
+  await fs.writeFile(css, '@import "appendix.css" (min-width:5000px);');
+  await assert.rejects(run('missing'), /missing a CSS resource:.*appendix\.css/);
+
+  await fs.writeFile(appendix, String.raw`p {background-image:u\72l("https://example.invalid/fixture.png")}`);
+  await assert.rejects(run('remote'), /requires a local resource/);
+
+  await fs.writeFile(appendix, 'p {color:#333}');
+  const audit = await run('passive');
+  assert.equal(audit.status, 'passed');
+  assert.deepEqual(audit.generatedHtml.resources, [
+    {file:css,sha256:await fileHash(css)}, {file:appendix,sha256:await fileHash(appendix)}
+  ]);
+});
