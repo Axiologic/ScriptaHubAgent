@@ -662,7 +662,7 @@
     {
       "name": "scriptahub_task_batch_settle",
       "title": "Task batch settle",
-      "description": "Release this batch reservation only after ScriptaHub has confirmed a terminal task result. Active or uncertain executions cannot be released.",
+      "description": "Release a confirmed terminal task reservation, or defer an active execution with defer, executionId and reason while retaining its reservation.",
       "command": "node",
       "args": [
         "tools/task-tool.mjs"
@@ -680,6 +680,17 @@
           },
           "runId": {
             "type": "string"
+          },
+          "defer": {
+            "type": "boolean"
+          },
+          "executionId": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
           }
         },
         "required": [
@@ -699,7 +710,7 @@
     {
       "name": "scriptahub_task_batch_close",
       "title": "Task batch close",
-      "description": "Close a batch and release its unstarted tasks. Refuses to close while a reserved task is still running.",
+      "description": "Close a batch and release its unstarted tasks. Use retainActive to preserve explicitly deferred active reservations.",
       "command": "node",
       "args": [
         "tools/task-tool.mjs"
@@ -711,6 +722,9 @@
         "properties": {
           "batchId": {
             "type": "string"
+          },
+          "retainActive": {
+            "type": "boolean"
           }
         },
         "required": [

@@ -34,6 +34,15 @@ test('every MCP tool registers with the actual Ploinky runtime schema compiler',
   assert.equal(publication.safeParse({executionId:'execution-one',action:'enqueue',
     author:{name:'Robot',email:'robot@example.test'}}).success,true);
   assert.equal(publication.safeParse({executionId:'execution-one',token:'unexpected'}).success,false);
+  const settle = schemas.get('scriptahub_task_batch_settle');
+  const reservation = {batchId:'batch-one',taskId:'task-one',runId:'run-one'};
+  const defer = {...reservation,defer:true,executionId:'execution-one',reason:'Awaiting publication'};
+  assert.deepEqual(settle.parse(reservation),reservation);
+  assert.deepEqual(settle.parse(defer),defer);
+  const close = schemas.get('scriptahub_task_batch_close');
+  const batch = {batchId:reservation.batchId};
+  assert.deepEqual(close.parse(batch),batch);
+  assert.deepEqual(close.parse({...batch,retainActive:true}),{...batch,retainActive:true});
   const prepare = schemas.get('scriptahub_task_package_prepare');
   const entry = {path:'book.html',sha256:'a'.repeat(64),size:1};
   const input = {executionId:'execution-one',catalogue:'https://github.com/example/books/blob/main/collection.json',branch:'main',files:[entry,{...entry,path:'source.pdf'}],validation:{publicationPermitted:true}};
