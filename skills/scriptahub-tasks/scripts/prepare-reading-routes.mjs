@@ -212,6 +212,7 @@ export async function prepareReadingRoutes(input) {
       .map(language => [language,metadata.editions[language].pdf]));
     const first = document.history?.editions?.find?.(edition => edition.id === currentEdition);
     const publishedAt = claim.createdAt?.slice(0,10) || first?.publishedAt;
+    if (claim.publicationLicence === 'CC0-1.0') metadata.license = claim.publicationLicence;
     metadata.currentEdition = currentEdition;
     document.history = {
       schemaVersion:1,bookId:claim.bookId,currentEdition,editions:[{

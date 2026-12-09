@@ -10,6 +10,7 @@ import { validateSourceConfig, SUMMARY_READING_MINUTES } from './settings.mjs';
 import { createPublicationTables, PublicationTransfer } from './publication-transfer.mjs';
 import {publicationTarget} from './publication-policy.mjs';
 import { createProcessingTables, requireNoActiveProcessing } from './processing-store.mjs';
+import { contributionAgreementVersion, contributionLicence } from './site/assets/submission-policy.js';
 
 const fail = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
 const identifier = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(value);
@@ -104,7 +105,9 @@ export class TaskExecution {
     return { executionId: row.id, runId: row.run_id, taskId: row.task_id, state: row.state,
       bookId: book.id, ownerId: book.owner, authorId: change.author, createdAt: change.created_at, type: `scriptahub.${row.kind}`,
       values: Object.fromEntries(Object.entries(payload.metadata.values).filter(([key]) => !['annotations','annotationDraftKey'].includes(key))), language: payload.metadata.language,
-      baseRevision:change.base_revision, ...(payload.source ? {source:payload.source} : {}), annotations:approvedAnnotations(payload),
+      baseRevision:change.base_revision, ...(payload.source ? {source:payload.source} : {}),
+      ...(payload.metadata.agreementVersion === contributionAgreementVersion && payload.metadata.agreementAccepted === true
+        && {publicationLicence:contributionLicence}), annotations:approvedAnnotations(payload),
       files: payload.files.map((file, index) => ({ index, originalName: file.originalName, sha256: file.sha256, ...(file.role ? {role:file.role} : {}) })),
       result: row.result, error: row.error };
   }

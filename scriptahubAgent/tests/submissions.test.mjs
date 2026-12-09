@@ -26,7 +26,7 @@ test('authenticated PDF intake persists one pending task', async t => {
   const id = '9fdfd120-b243-4559-bc4d-41891967f0f6';
   const makeBody = () => {
     const form = new FormData();
-    form.set('metadata', JSON.stringify({ submissionId: id, kind: 'manuscript', agreementVersion: '2026-09-10', agreementAccepted: true, values: { titles: 'Test book' }, language: 'en' }));
+    form.set('metadata', JSON.stringify({ submissionId: id, kind: 'manuscript', agreementVersion: '2026-12-09', agreementAccepted: true, values: { titles: 'Test book' }, language: 'en' }));
     form.append('documents', new Blob(['%PDF-1.7\npage'], { type: 'application/pdf' }), 'book.pdf');
     return form;
   };
@@ -55,8 +55,14 @@ test('authenticated PDF intake persists one pending task', async t => {
   const session = await fetch(`${base}/api/session`, { headers: { 'x-test-user': 'user:alice' } });
   assert.equal(session.status, 200);
   assert.equal((await session.json()).user.email, 'alice@example.test');
+  const stale = makeBody();
+  const staleMetadata = JSON.parse(stale.get('metadata'));
+  stale.set('metadata',JSON.stringify({...staleMetadata,submissionId:crypto.randomUUID(),agreementVersion:'2026-09-10'}));
+  const staleResponse = await fetch(endpoint,{method:'POST',body:stale,headers:{'x-test-user':'user:alice'}});
+  assert.equal(staleResponse.status,400);
+  assert.match((await staleResponse.json()).error,/Contribution agreement is required/);
   const forged = makeBody();
-  forged.set('metadata', JSON.stringify({ submissionId: crypto.randomUUID(), kind: 'manuscript', agreementVersion: '2026-09-10', agreementAccepted: true, values: { name: 'Impersonated', titles: 'Test book' }, language: 'en' }));
+  forged.set('metadata', JSON.stringify({ submissionId: crypto.randomUUID(), kind: 'manuscript', agreementVersion: '2026-12-09', agreementAccepted: true, values: { name: 'Impersonated', titles: 'Test book' }, language: 'en' }));
   assert.equal((await fetch(endpoint, { method: 'POST', body: forged, headers: { 'x-test-user': 'user:alice' } })).status, 400);
 });
 
@@ -73,7 +79,7 @@ test('a revision proposal saves its instructions and attachment before any editi
   function propose(feedback, cover, coverSettings = {}) {
     const body = new FormData();
     body.set('metadata', JSON.stringify({submissionId:crypto.randomUUID(),kind:'edit',bookId,
-      agreementVersion:'2026-09-10',agreementAccepted:true,language:'ro',
+      agreementVersion:'2026-12-09',agreementAccepted:true,language:'ro',
       values:{feedback,...(cover && {coverMode:'upload'}),...coverSettings}}));
     if (cover) body.append('coverImage',cover);
     else if (!coverSettings.coverMode) body.append('documents',new File(['%PDF-1.7\nReference'], 'references.pdf'));
@@ -117,7 +123,7 @@ test('a description without attachments reaches the Add book executor with its i
   const endpoint = `http://127.0.0.1:${server.address().port}/api/submissions`;
   const send = (values, withFile = false) => {
     const body = new FormData();
-    body.set('metadata', JSON.stringify({ submissionId: crypto.randomUUID(), kind: 'book-proposal', confirmedCost:defaultPoints.promptBookCost, agreementVersion: '2026-09-10', agreementAccepted: true, language: 'ro', values }));
+    body.set('metadata', JSON.stringify({ submissionId: crypto.randomUUID(), kind: 'book-proposal', confirmedCost:defaultPoints.promptBookCost, agreementVersion: '2026-12-09', agreementAccepted: true, language: 'ro', values }));
     if (withFile) body.set('documents', new File(['%PDF-1.7\npage'], 'test.pdf'));
     return fetch(endpoint, { method: 'POST', body });
   };
@@ -153,7 +159,7 @@ test('untitled requests use recognizable dashboard titles without supplying a ti
   const base = `http://127.0.0.1:${server.address().port}`;
   async function submit(kind, values, filename) {
     const body = new FormData();
-    body.set('metadata', JSON.stringify({submissionId:crypto.randomUUID(),kind,values,agreementVersion:'2026-09-10',
+    body.set('metadata', JSON.stringify({submissionId:crypto.randomUUID(),kind,values,agreementVersion:'2026-12-09',
       agreementAccepted:true,confirmedCost:defaultPoints.promptBookCost,language:'ro'}));
     if (filename) body.set('documents',new File(['%PDF-1.7'],filename));
     const response = await fetch(base+'/api/submissions',{method:'POST',body});
@@ -198,7 +204,7 @@ test('an uploaded cover stays separate from manuscripts and reaches the executor
   const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jXioAAAAASUVORK5CYII=','base64');
   const makeBody=(id=crypto.randomUUID(),{kind='book-proposal',mode='upload',image=new File([png],'cover.png'),duplicate=false}={})=>{
     const body=new FormData();
-    body.set('metadata',JSON.stringify({submissionId:id,kind,confirmedCost:defaultPoints.promptBookCost,agreementVersion:'2026-09-10',agreementAccepted:true,language:'ro',values:{...(kind==='manuscript' ? {readerTypography:'readable'} : {description:'O carte despre grădini.'}),coverMode:mode}}));
+    body.set('metadata',JSON.stringify({submissionId:id,kind,confirmedCost:defaultPoints.promptBookCost,agreementVersion:'2026-12-09',agreementAccepted:true,language:'ro',values:{...(kind==='manuscript' ? {readerTypography:'readable'} : {description:'O carte despre grădini.'}),coverMode:mode}}));
     if(image)body.append('coverImage',image);
     if(duplicate)body.append('coverImage',image);
     if(kind==='manuscript')body.append('documents',new File(['%PDF-1.7\nsource'],'source.pdf'));
@@ -239,7 +245,7 @@ test('intake enforces the configured prompt cost and limits manuscript changes t
   const send=(kind,values,confirmedCost)=>{
     const body=new FormData();
     body.set('metadata',JSON.stringify({submissionId:crypto.randomUUID(),kind,values,confirmedCost,
-      agreementVersion:'2026-09-10',agreementAccepted:true}));
+      agreementVersion:'2026-12-09',agreementAccepted:true}));
     if (kind==='manuscript') body.set('documents',new File(['%PDF-1.7'],'manuscript.pdf'));
     return fetch(base+'/api/submissions',{method:'POST',body});
   };

@@ -1,6 +1,6 @@
 (() => {
   'use strict';
-  const policy = import(new URL('submission-policy.js', document.currentScript.src));
+  const policy = import(new URL('submission-policy.js?v=cc0-1', document.currentScript.src));
   const translations = {
     en: ['Submitting your contribution…', 'Contribution received. Reference:', 'Submitting this form sends it to ScriptaHub. Selected documents are uploaded after you accept the agreement.'],
     ro: ['Se trimite contribuția…', 'Contribuția a fost primită. Referință:', 'Trimiterea formularului îl transmite către ScriptaHub. Documentele selectate sunt încărcate după acceptarea acordului.'],
@@ -124,7 +124,7 @@
     if(draft.agreementAccepted!==true)throw new Error('Contribution agreement is required');
     const submissionPolicy=await policy;
     button.dataset.submissionId ||= submissionPolicy.newSubmissionId();
-    const metadata={submissionId:button.dataset.submissionId,kind:draft.kind || contributionKind(draft,files.length),agreementVersion:'2026-09-10',agreementAccepted:true,values:draft.values,language:draft.language ?? lang(),...(bookId(draft)?{bookId:bookId(draft)}:{})};
+    const metadata={submissionId:button.dataset.submissionId,kind:draft.kind || contributionKind(draft,files.length),agreementVersion:submissionPolicy.contributionAgreementVersion,agreementAccepted:true,values:draft.values,language:draft.language ?? lang(),...(bookId(draft)?{bookId:bookId(draft)}:{})};
     if (['fork','animation'].includes(metadata.kind) || (metadata.kind === 'book-proposal' && metadata.values.confirmedCost !== undefined)) {
       metadata.values = {...metadata.values};
       metadata.confirmedCost = Number(metadata.values.confirmedCost);
@@ -134,6 +134,7 @@
   }
   globalThis.ScriptaContributionBridge = {bindFormValidity,loadDraftFiles,deleteDraftFiles:remove,submitContribution,submitDirect,
     newSubmissionId:async()=>(await policy).newSubmissionId(),
+    agreementVersion:async()=>(await policy).contributionAgreementVersion,
     note:language=>(translations[language]||translations.en)[2]};
   let account;
   let accountRequired = false;

@@ -60,7 +60,7 @@ test('animation suggestions are charged once before review and refunded on rejec
   const intake = async confirmedCost => {
     const submission = record('animation',author,{feedback:'Use a map'},'bk-source');
     const form = new FormData();
-    form.set('metadata',JSON.stringify({...submission.metadata,confirmedCost,agreementAccepted:true,agreementVersion:'2026-09-10'}));
+    form.set('metadata',JSON.stringify({...submission.metadata,confirmedCost,agreementAccepted:true,agreementVersion:'2026-12-09'}));
     const request = new Request('http://localhost/upload',{method:'POST',body:form});
     return saveSubmission({body:Buffer.from(await request.arrayBuffer()),contentType:request.headers.get('content-type'),
       user:author,dataDir:dir,store,policy});
@@ -246,11 +246,11 @@ test('a derived book retains its verified source and stays unavailable with insu
   process.env.SCRIPTA_RECORD_KEY = 'a-test-record-key-for-fork-source-approval';
   t.after(()=>{if(oldKey===undefined) delete process.env.SCRIPTA_RECORD_KEY; else process.env.SCRIPTA_RECORD_KEY=oldKey;});
   const submissionId = crypto.randomUUID();
-  const source = {bookId:'bk-source',edition:'edition-1',language:'en',title:'Original',license:'CC-BY-4.0'};
+  const source = {bookId:'bk-source',edition:'edition-1',language:'en',title:'Original',license:'CC0-1.0'};
   const form = new FormData();
   form.set('metadata',JSON.stringify({submissionId,kind:'fork',bookId:'bk-source',language:'en',confirmedCost:5,
     values:{titles:'Adapted',prompt:'Add worked examples',sourceEdition:'edition-1'},
-    agreementAccepted:true,agreementVersion:'2026-09-10'}));
+    agreementAccepted:true,agreementVersion:'2026-12-09'}));
   const request = new Request('http://localhost',{method:'POST',body:form});
   const html = '<main data-reader-content><h1>Original</h1></main>';
   const result = await saveSubmission({body:Buffer.from(await request.arrayBuffer()),contentType:request.headers.get('content-type'),

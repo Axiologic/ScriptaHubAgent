@@ -57,7 +57,7 @@ for (const language of ['en', 'ro']) test(`HTTP proposal → Git receipt → gen
   const submit = authenticated => {
     const body = new FormData();
     body.set('metadata', JSON.stringify({submissionId, kind:'book-proposal', language, confirmedCost:defaultPoints.promptBookCost,
-      agreementVersion:'2026-09-10', agreementAccepted:true,
+      agreementVersion:'2026-12-09', agreementAccepted:true,
       values:{titles:'Journey book', description:'A complete book about community gardens.', audience:'General readers'}}));
     return fetch(intake + 'api/submissions', {method:'POST', body, headers:authenticated ? {'x-test-user':'owner'} : {}});
   };
@@ -76,7 +76,7 @@ for (const language of ['en', 'ro']) test(`HTTP proposal → Git receipt → gen
   const full = '<!doctype html><html><body><h1>Journey book</h1><h2>Full chapter</h2><p>FULL-BOOK-ONLY ' + 'Detailed source material. '.repeat(150) + '</p></body></html>';
   const short = '<!doctype html><html><body><h1>In ten minutes</h1><p>SHORT-SUMMARY-ONLY</p></body></html>';
   const document = {schemaVersion:2,id:task.bookId,contentDirectory:directory,
-    metadata:{id:task.bookId,title:{[language]:'Journey book'},keywordIds:[],keywords:{[language]:[]},
+    metadata:{id:task.bookId,license:'CC0-1.0',title:{[language]:'Journey book'},keywordIds:[],keywords:{[language]:[]},
       editions:{[language]:{book:`${language}/book.html`,fullContent:reader,shortContent:summary}}},
     history:{bookId:task.bookId,currentEdition:'edition-1',editions:[{id:'edition-1'}]},
     resources:{[reader]:directory+'/'+reader,[summary]:directory+'/'+summary},

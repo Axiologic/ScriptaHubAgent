@@ -126,7 +126,7 @@ else if (!process.argv.includes('check-ref-format')) process.exitCode = 1;
   } finally { process.env.PATH = previousPath; }
 }));
 
-test('preparation writes schema 2 reading routes and checksums', {skip:process.platform!=='linux'}, async () => inRun(async () => {
+test('preparation writes schema 2 reading routes, licence and checksums', {skip:process.platform!=='linux'}, async () => inRun(async () => {
   const directory = 'tasks/task-one', bookDir = 'books/example';
   const pkg = directory + '/package', book = pkg + '/' + bookDir;
   const metadataPath = book + '/book.json';
@@ -137,7 +137,7 @@ test('preparation writes schema 2 reading routes and checksums', {skip:process.p
   await fs.mkdir(directory+'/run-state',{recursive:true});
   await fs.mkdir(book+'/en',{recursive:true});
   await fs.writeFile(directory+'/run-state/claimed.json',JSON.stringify({
-    task:{...context,type:'scriptahub.book-proposal',values:{coverMode:'generate'}}
+    task:{...context,type:'scriptahub.book-proposal',publicationLicence:'CC0-1.0',values:{coverMode:'generate'}}
   }));
   await fs.writeFile(pkg+'/collection.json',JSON.stringify({schemaVersion:2,books:[entry]}));
   await saveDestination(directory,1,null);
@@ -163,6 +163,7 @@ test('preparation writes schema 2 reading routes and checksums', {skip:process.p
   const bytes = await fs.readFile(metadataPath);
   const saved = JSON.parse(bytes);
   const finalMetadata = saved.metadata;
+  assert.equal(finalMetadata.license,'CC0-1.0');
   assert.deepEqual(finalMetadata.editions.en,{book:'en/book.html',fullContent:full,shortContent:short,pdf});
   assert.deepEqual(finalMetadata.aboutBook.en,['Presentation']);
   assert.equal(finalMetadata.coverUrl.en,cover);
@@ -404,6 +405,9 @@ test('generated HTML is accepted without PDF only after a strict native reader/l
   await assert.rejects(verifyPackage(input),/baseline defects/);
   await fs.writeFile('audit.json',JSON.stringify({...native,candidate:{...native.candidate,sha256:'0'.repeat(64)}}));
   await assert.rejects(verifyPackage(input),/HTML changed/);
+  await fs.writeFile('tasks/a/run-state/claimed.json',JSON.stringify({task:{type:'scriptahub.fork',executionId:context.executionId,bookId:context.bookId}}));
+  await fs.writeFile('audit.json',JSON.stringify(native));
+  await assert.rejects(verifyPackage(input),/Missing download PDF for ro/);
  }finally{process.env.PATH=savedPath;}
 }));
 

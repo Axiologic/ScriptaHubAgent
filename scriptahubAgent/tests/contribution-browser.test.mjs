@@ -117,7 +117,7 @@ test('single-page contributions require explicit consent and upload documents on
   assert.equal(await fixture.bridge.submitContribution(draft,[file],status,button),true);
   assert.equal(await fixture.bridge.submitContribution(draft,[file],status,button),false);
   assert.equal(fixture.requests.length,2);
-  for(const body of fixture.requests){const meta=JSON.parse(body.get('metadata'));assert.equal(meta.submissionId,id);assert.equal(meta.kind,'manuscript');assert.equal(meta.agreementAccepted,true);assert.equal(meta.agreementVersion,'2026-09-10');assert.equal(meta.values.prompt,'Instructions');assert.equal(await body.get('documents').text(),await file.text());}
+  for(const body of fixture.requests){const meta=JSON.parse(body.get('metadata'));assert.equal(meta.submissionId,id);assert.equal(meta.kind,'manuscript');assert.equal(meta.agreementAccepted,true);assert.equal(meta.agreementVersion,'2026-12-09');assert.equal(meta.values.prompt,'Instructions');assert.equal(await body.get('documents').text(),await file.text());}
   assert.equal(fixture.records.size,0,'new contributions do not require IndexedDB drafts');
 });
 

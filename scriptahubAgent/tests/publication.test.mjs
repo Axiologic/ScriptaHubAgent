@@ -379,6 +379,22 @@ test('only the owning executor can register a successful validated package for a
   assert.throws(() => publisher.prepare(agent,{...input,baseCommit:'a'.repeat(40)},config),/different package/);
 });
 
+test('a fork requires its own PDF even when the approval omits requirePdf',async t=>{
+  const f = await fixture(t,{kind:'book-proposal'});
+  const source = {bookId:'bk-source',edition:'edition-1',language:'en',title:'Original',license:'CC0-1.0'};
+  const manifest = {taskType:'scriptahub.fork',bookId:f.task.bookId,source,sourceHashes:[sha256('Original source HTML')]};
+  const target = publicationTarget(f.input.catalogue,f.input.branch);
+  const {collection,document} = readBook(f.files);
+  document.provenance = {fork:source};
+  writeBook(f.files,collection,document);
+  assert.throws(()=>checkPublicationPackage(manifest,target,f.files,f.previous),/Missing download PDF for en/);
+  const pdf = 'en/book.pdf';
+  document.metadata.editions.en.pdf = pdf;
+  putResource(f.files,document,pdf,Buffer.from('%PDF-1.7\nDerived book'));
+  writeBook(f.files,collection,document);
+  assert.doesNotThrow(()=>checkPublicationPackage(manifest,target,f.files,f.previous));
+});
+
 function readBook(files) {
   const collection = JSON.parse(files.get('collection.json'));
   return {collection,document:JSON.parse(files.get(collection.books[0].path))};

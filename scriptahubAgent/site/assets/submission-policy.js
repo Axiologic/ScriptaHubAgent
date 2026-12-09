@@ -1,4 +1,7 @@
 // Shared by the browser forms and the server. MB denotes decimal bytes.
+export const contributionAgreementVersion = '2026-12-09';
+export const contributionLicence = 'CC0-1.0';
+
 export const uploadLimits = Object.freeze({ count: 8, fileBytes: 50_000_000, totalBytes: 100_000_000 });
 export const coverImageBytes = 10_000_000;
 export const submissionBodyLimit = uploadLimits.totalBytes + coverImageBytes + 1024 * 1024;

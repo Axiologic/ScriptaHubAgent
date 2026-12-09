@@ -133,19 +133,21 @@ test('fork requests require an explicit reusable source licence before fetching 
     server.setSiteRoot(site);
     const form = new FormData();
     form.set('metadata',JSON.stringify({submissionId:crypto.randomUUID(),kind:'fork',bookId:id,language:'en',
-      confirmedCost:0,agreementVersion:'2026-09-10',agreementAccepted:true,
+      confirmedCost:0,agreementVersion:'2026-12-09',agreementAccepted:true,
       values:{titles:'Derived book',prompt:'Add a chapter',sourceEdition:'edition-1'}}));
     return fetch(`http://127.0.0.1:${server.address().port}/api/submissions`,{method:'POST',body:form});
   };
   for (const license of [undefined,'CC-BY-ND-4.0']) {
     const response = await submit(license);
     assert.equal(response.status,403);
-    assert.match((await response.json()).error,/explicit CC BY 4\.0/);
+    assert.match((await response.json()).error,/requires CC0 1\.0/);
     assert.equal(downloads,0);
   }
-  const response = await submit('https://creativecommons.org/licenses/by/4.0/');
-  assert.equal(response.status,202,await response.text());
-  assert.equal(downloads,1);
+  for (const license of ['CC0-1.0','https://creativecommons.org/publicdomain/zero/1.0/']) {
+    const response = await submit(license);
+    assert.equal(response.status,202,await response.text());
+  }
+  assert.equal(downloads,2);
 });
 
 test('Romanian-only books render and route through available languages and formats', async () => {

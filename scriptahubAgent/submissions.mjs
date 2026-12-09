@@ -6,7 +6,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { verifyRouterUser } from './identity.mjs';
 import { sealRecord, verifyRecord } from './record-integrity.mjs';
-import { hasRevisionInstructions, submissionBodyLimit, validateDocuments, validateCoverImage } from './site/assets/submission-policy.js';
+import { contributionAgreementVersion, hasRevisionInstructions, submissionBodyLimit, validateDocuments, validateCoverImage } from './site/assets/submission-policy.js';
 
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const KINDS = new Set(['manuscript', 'book-proposal', 'fork', 'edit', 'animation', 'translation', 'librarian-feedback']);
@@ -26,7 +26,7 @@ export async function readBody(req, maxBytes = submissionBodyLimit) {
 
 function validateMeta(meta) {
   if (!meta || !ID.test(meta.submissionId || '') || !KINDS.has(meta.kind)) throw new Error('Invalid submission');
-  if (meta.agreementVersion !== '2026-09-10' || meta.agreementAccepted !== true) throw new Error('Contribution agreement is required');
+  if (meta.agreementVersion !== contributionAgreementVersion || meta.agreementAccepted !== true) throw new Error('Contribution agreement is required');
   if (!meta.values || typeof meta.values !== 'object' || Array.isArray(meta.values)) throw new Error('Invalid form data');
   for (const [key, value] of Object.entries(meta.values)) {
     if (!/^[a-zA-Z][a-zA-Z0-9_-]{0,50}$/.test(key) || typeof value !== 'string' || value.length > 16000) throw new Error('Invalid form field');

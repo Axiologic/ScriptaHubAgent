@@ -128,14 +128,15 @@ async function serveContentBook(req, res, relative, route, assets) {
   await serveBookResource(req, res, relative, route, resource);
 }
 
+const cc0 = /^(?:CC0[- ]1\.0(?: Universal)?|https:\/\/creativecommons\.org\/publicdomain\/zero\/1\.0\/?)$/i;
 async function loadForkSource(catalogue, routes, bookId, language, editionId) {
   const book = catalogue.find(item => item.id === bookId);
   const route = book && routes.find(item => item.directory === book.directory);
   const currentEdition = book?.currentEdition || book?.animation?.edition || 'edition-1';
   if (!route || currentEdition !== editionId) throw Object.assign(new Error('The source edition changed. Open the book again.'), {status:409});
   const license = book.license || book.licence || route.document?.license || route.document?.licence;
-  if (!license || !/^(?:CC[- ]BY[- ]4\.0|https:\/\/creativecommons\.org\/licenses\/by\/4\.0\/?)$/i.test(license)) {
-    throw Object.assign(new Error('A derived edition requires an explicit CC BY 4.0 licence on the source book.'), {status:403});
+  if (typeof license !== 'string' || !cc0.test(license.trim())) {
+    throw Object.assign(new Error('A derived edition requires CC0 1.0 on the source book.'), {status:403});
   }
   const code = [language,'en',...Object.keys(book.editions || {})].find(key => book.editions?.[key]?.fullContent);
   const full = code && book.editions[code].fullContent;
@@ -147,7 +148,7 @@ async function loadForkSource(catalogue, routes, bookId, language, editionId) {
   const html = await responseText(upstream, 32 * 1024 * 1024);
   if (!html.trim()) throw new Error('The source edition is empty.');
   return { bytes:Buffer.from(html), source:{bookId,edition:editionId,language:code,
-    title:typeof book.title === 'string' ? book.title : book.title?.[code] || book.title?.en || bookId,license:'CC-BY-4.0'} };
+    title:typeof book.title === 'string' ? book.title : book.title?.[code] || book.title?.en || bookId,license:'CC0-1.0'} };
 }
 
 export function createSiteServer(siteRoot, { dataDir: submissionDataDir = dataDir, verifyUser = verifyRouterUser,

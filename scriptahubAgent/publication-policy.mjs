@@ -92,7 +92,7 @@ export function checkPublicationPackage(manifest, target, bytes, oldCollection, 
     const downloads = new Set();
     for (const [language, edition] of Object.entries(editions || {})) {
       if (!edition.pdf) {
-        if (manifest.validation?.requirePdf) fail('Missing download PDF for ' + language);
+        if (fork || manifest.validation?.requirePdf) fail('Missing download PDF for ' + language);
         continue;
       }
       const name = resolve(edition.pdf);
@@ -161,8 +161,14 @@ export function checkPublicationPackage(manifest, target, bytes, oldCollection, 
   try { document = validateContentBook(metadata); }
   catch (error) { fail(error.message); }
   requireForkSource(document.provenance?.fork);
+  if (!editing && manifest.publicationLicence && document.metadata.license !== manifest.publicationLicence) {
+    fail('The book must record the licence in its accepted contribution agreement');
+  }
   if (editing) {
     preserveEditionHistory(previousDocument,document,manifest.bookId);
+    if (previousDocument.metadata.license === 'CC0-1.0' && document.metadata.license !== 'CC0-1.0') {
+      fail('Publication cannot remove the book’s CC0 1.0 declaration',409);
+    }
     if (missingEditionFormat(previousDocument.metadata.editions,document.metadata.editions)) {
       fail('Publication cannot remove an existing edition language or format',409);
     }

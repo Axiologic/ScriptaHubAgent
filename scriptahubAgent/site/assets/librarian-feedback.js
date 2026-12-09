@@ -88,7 +88,7 @@
       const status = root.querySelector('[data-librarian-status]');
       try {
         form.dataset.submissionId ||= await ScriptaContributionBridge.newSubmissionId();
-        const metadata = {submissionId: form.dataset.submissionId, kind:'librarian-feedback', agreementVersion:'2026-09-10', agreementAccepted:true, values, language};
+        const metadata = {submissionId: form.dataset.submissionId, kind:'librarian-feedback', agreementVersion:await ScriptaContributionBridge.agreementVersion(), agreementAccepted:true, values, language};
         await globalThis.ScriptaContributionBridge.submitDirect(metadata, [], status, form.querySelector('button[type=submit]'));
       } catch (error) { status.textContent = error.message; }
     });

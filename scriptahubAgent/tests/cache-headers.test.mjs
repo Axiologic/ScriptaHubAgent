@@ -124,7 +124,7 @@ test('the 202 submission answer stays no-store', async t => {
   await listen(server);
   t.after(async () => { await close(server); await fs.rm(root, { recursive: true, force: true }); });
   const form = new FormData();
-  form.set('metadata', JSON.stringify({ submissionId: crypto.randomUUID(), kind: 'manuscript', agreementVersion: '2026-09-10', agreementAccepted: true, values: { titles: 'Test book' }, language: 'en' }));
+  form.set('metadata', JSON.stringify({ submissionId: crypto.randomUUID(), kind: 'manuscript', agreementVersion: '2026-12-09', agreementAccepted: true, values: { titles: 'Test book' }, language: 'en' }));
   form.append('documents', new Blob(['%PDF-1.7\npage'], { type: 'application/pdf' }), 'book.pdf');
   const response = await fetch(`http://127.0.0.1:${server.address().port}${mount}/api/submissions`, { method: 'POST', body: form, headers: { 'x-test-user': 'reader' } });
   assert.equal(response.status, 202);

@@ -416,11 +416,14 @@ export async function verifyPackage(input,{hook=async()=>{},fetchImpl=fetch}={})
     if (task?.executionId !== input.executionId || task?.bookId !== input.bookId) throw Error('Package verification belongs to another task');
   }
   const editing = task?.type === 'scriptahub.edit';
+  if (task?.publicationLicence && document.metadata.license !== task.publicationLicence) {
+    throw Error('The book must record the licence in its accepted contribution agreement');
+  }
   if (editing) {
     const {document:previous} = await readPinnedEdition(destination,input.bookId,fetchImpl);
     requireEditionFormats(previous,document);
   }
-  const requirePdf = editing || input.requirePdf === true;
+  const requirePdf = editing || task?.type === 'scriptahub.fork' || input.requirePdf === true;
   const editionPdfs = new Map();
   const artwork = task && artworkRequirement(task);
   const readers = input.finalize || input.checkReadingRoutes || requirePdf

@@ -41,6 +41,7 @@ export async function completeCreateBookPhase({directory, step}, call) {
   requireEvidence(['taskId', 'executionId', 'runId', 'bookId'].every(key => task?.[key] && task[key] === ctx?.[key])
     && directory === 'tasks/' + task.taskId, 'Claim and handoff identify different requests');
   const {executionId, processingMode} = ctx;
+  const exportsNewPdf = ['scriptahub.book-proposal','scriptahub.fork'].includes(task.type);
   const status = await call('scriptahub_task_status', {executionId});
   requireEvidence(status.executionId === executionId && status.taskId === task.taskId, 'Service status identifies a different request');
   const state = status.state;
@@ -257,11 +258,11 @@ export async function completeCreateBookPhase({directory, step}, call) {
     if (step === 'export-book-pdf') {
       const report = await json(directory + '/run-state/package-check.json', 'package verification');
       requireEvidence(report.ok && report.executionId === executionId && report.bookId === task.bookId && report.fileCount > 0
-        && report.readingRoutesChecked === true && (task.type !== 'scriptahub.book-proposal' || report.pdfRequired === true)
+        && report.readingRoutesChecked === true && (!exportsNewPdf || report.pdfRequired === true)
         && /^[a-f0-9]{64}$/.test(report.inventory?.sha256 || ''),
         'The staged publication package did not pass verification');
       const draft = await json(report.inventory.path, 'draft inventory', report.inventory.sha256);
-      if (task.type === 'scriptahub.book-proposal') {
+      if (exportsNewPdf) {
         for (const file of draft.files.filter(entry => entry.path.endsWith('/book.pdf'))) {
           await requireArtifactReview(directory + '/package/' + file.path,file.sha256);
         }
