@@ -10,6 +10,7 @@
   "dependsOn": [
     "pdf2html"
   ],
+  "sourceDependencies": ["scriptahub-tasks/shared"],
   "optionalWorkflowSkills": [],
   "outputs": [
     "report.md",

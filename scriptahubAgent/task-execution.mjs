@@ -217,10 +217,10 @@ export class TaskExecution {
   }
   status(executor, { executionId } = {}) {
     const row = this.execution(executor, executionId);
-    const saved = this.store.db.prepare('SELECT retry_at, commit_id, receipt FROM task_publications WHERE execution_id=?').get(executionId);
+    const saved = this.store.db.prepare('SELECT retry_at, commit_id, receipt, queued_at FROM task_publications WHERE execution_id=?').get(executionId);
     const pending = !row.finished_at && saved && (saved.retry_at !== null || saved.commit_id || saved.receipt);
     return { executionId: row.id, taskId: row.task_id, state: row.state, result: row.result, taskError: row.error,
-      ...(pending ? { publicationPending: true } : {}),
+      ...(pending ? { publicationPending: true, ...(saved.queued_at !== null && {publicationQueued:true}) } : {}),
       ...(row.state === 'completed' && saved?.receipt ? {publication: JSON.parse(saved.receipt)} : {}) };
   }
   moderationPassed(executionId, stage, digest = '') {
@@ -484,7 +484,7 @@ export class TaskExecution {
     if (this.execution(executor,executionId).state !== 'running') fail('Execution is not running',409);
     return {bytes,file};
   }
-  finish(executor, { executionId, state, result = '', error = '' } = {}, { publication = false, publicationOwner, rejectedChange } = {}) {
+  finish(executor, { executionId, state, result = '', error = '' } = {}, { publication = false, publicationOwner, rejectedChange, abandonQueuedPublication = false } = {}) {
     if (!['completed','failed','cancelled'].includes(state) || typeof result !== 'string' || result.length > 32768
       || typeof error !== 'string' || error.length > 16000 || (state === 'failed' && !error.trim())
       || (state === 'completed' && (!result.trim() || error))) fail('Invalid execution result');
@@ -496,16 +496,21 @@ export class TaskExecution {
         return this.status(executor, { executionId });
       }
       requireNoActiveProcessing(this.store, executionId);
-      const packageRow = this.store.db.prepare('SELECT commit_id,push_state,receipt,lease_until,lease_owner,retry_at FROM task_publications WHERE execution_id=?').get(executionId);
+      const packageRow = this.store.db.prepare('SELECT commit_id,push_state,receipt,lease_until,lease_owner,retry_at,queued_at FROM task_publications WHERE execution_id=?').get(executionId);
       if (state === 'completed' && (!publication || !packageRow?.receipt)) fail('Only ScriptaHub can complete a confirmed publication', 409);
+      const abandoning = abandonQueuedPublication && packageRow?.queued_at != null && !packageRow.receipt;
       const ownsPublication = publicationOwner && packageRow?.lease_owner === publicationOwner;
-      if (state !== 'completed' && packageRow && (packageRow.receipt
+      if (state !== 'completed' && packageRow && !abandoning && (packageRow.receipt
         || (packageRow.commit_id && packageRow.push_state !== 'prepared')
         || (!ownsPublication && (packageRow.retry_at !== null || packageRow.lease_until > Date.now())))) {
         fail('Publication must be reconciled before finishing the task', 409);
       }
       if (row.state === 'stop_requested' && state !== 'cancelled' && !publication) fail('Task has a pending stop request', 409);
       if (!['running','stop_requested'].includes(row.state) || (state === 'cancelled' && row.state !== 'stop_requested')) fail('Invalid task transition', 409);
+      if (abandoning) {
+        this.store.db.prepare('UPDATE task_publications SET retry_at=NULL,commit_id=NULL,tree_id=NULL,push_state=NULL WHERE execution_id=?')
+          .run(executionId);
+      }
       const time = timestamp();
       this.store.db.prepare('UPDATE tasks SET state=?,result=?,error=?,updated_at=? WHERE id=?').run(state,result,error || null,time,row.task_id);
       this.store.db.prepare('UPDATE task_executions SET finished_at=?,finish_digest=? WHERE id=?').run(time,digest,executionId);

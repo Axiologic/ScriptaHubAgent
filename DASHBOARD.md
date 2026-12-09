@@ -52,7 +52,7 @@ All routes run through the existing authenticated `/api/*` Router rule and signe
 | `POST /api/dashboard/cancel` | Owners, workspace administrators and edition requesters can cancel queued work or request a stop |
 | `GET /api/dashboard/files/:submissionId/:index` | Authorized private document download |
 
-Approving corrections only retains them for a future edition. It never spends points or queues generation. Explicit edition and fork requests capture the configured cost and debit the requester through UserPersisto before becoming claimable. ScriptaHub creates tasks; existing Cron jobs invoke RoboTeam workflows. ScriptaHub owns the final push and collection.json update after the workflow robot confirms readiness and independent final validation passes.
+Approving corrections only retains them for a future edition. It never spends points or queues generation. Explicit edition and fork requests capture the configured cost and debit the requester through UserPersisto before becoming claimable. ScriptaHub creates tasks; existing Cron jobs invoke RoboTeam workflows. ScriptaHub stages the catalogue update after independent validation and the scheduled RoboTeam publisher pushes the commit.
 
 ## Verification and activation
 
@@ -72,15 +72,13 @@ The executor's finish operation accepts failed or cancelled, with bounded result
 
 ## Robot publication
 
-Configure the Git author name, email and GitHub write credentials on the RoboTeam robot assigned to publication. In the ScriptaHub dashboard, open Administration → Repositories to manage catalogue URLs and refresh from the saved repositories. GitHub blob/raw catalogue URLs determine the authorized remote, branch and content root. ScriptaHub reads the public repository to validate the baseline and confirm the remote commit.
+Set the Git author name and email on the robots that submit books. Select a robot with GitHub write access for the `publish-books` workflow in the RoboTeam Cron tab. Schedule it separately from `add-books` and `edit-book`. The workspace must expose the same `content-repositories` directory to ScriptaHub for writes and to the publisher robot for reads. The existing RoboWork read-only workspace view supports this separation.
 
-The workflow submits the independently validated inventory and exact package files via the publication tools. The service checks file hashes, book identity, source manuscript, allowed paths, edition history and catalogue schema. It stages the approved Git tree against the current baseline, preserving unrelated catalogue entries. The package limit is 500 files, 50 MB per file and 512 MB total.
+The create and edit workflows send the independently validated inventory and exact package files through the existing publication tools. ScriptaHub verifies file hashes, book identity, source manuscript, allowed paths, edition history and catalogue schema. It adds the ready request to the durable publication queue and attempts to prepare the local commit.
 
-The robot fetches the baseline, reads the staged content and verifies the resulting tree hash before creating the commit using its Git identity. ScriptaHub checks the commit's tree and parent before authorizing the push. The robot uses its credential helper for a normal Git push. Only ScriptaHub can complete the task after observing that exact commit on the destination branch or in its history.
+Each configured content repository has a persistent Git object store beneath `content-repositories/<owner>/<repository>`. Pending commits are accessible at `refs/scriptahub/publications/<executionId>`. ScriptaHub holds a filesystem lock for the clone when composing the next catalogue, staging files or preparing a commit. If the cron robot is pushing, new requests can enter the queue immediately and wait for the same lock. The Git objects and refs persist across runs.
 
-Publication inventory, commit identity and the confirmed receipt are persisted for recovery. The same execution can resume an interrupted push using the retained commit. If the branch advanced concurrently, the robot retries against a newly validated tree. ScriptaHub can reconcile an already pushed commit independently. After a push that may have taken effect, reconciliation precedes terminal failure or cancellation.
-
-RoboTeam uses the `scriptahub-tasks` skill in `skills`. Its launcher sends service calls through the callback socket of the RoboTeam task runtime mounted at `/workspace/ploinky-runtime` (context version 3); the RoboTeam controller relays them with its service identity and without user delegation. The launcher downloads only into its current working directory. Add/refresh ScriptaHubAgent on the robot and enable its agent-owned skills. Activate the updated ScriptaHub manifest/MCP configuration through Ploinky, then run the manuscript workflow manually or schedule it through the existing RoboTeam Cron tab. Each run processes at most one task. The service does not create a Cron job or poll the inbox. No automatic task replay, database deletion or sample worker is installed.
+The cron robot prepares any remaining queued commits, pushes each authorized commit with its credential helper and asks ScriptaHub to check the destination branch. Pushes use the same clone lock as staging. Other commits on the destination branch can require restaging the affected package over a newer baseline. A conflict with the specific book or its resources is recorded for that request. A lost push response is reconciled by checking the exact commit before retrying. ScriptaHub marks the request complete and refreshes the catalogue after confirmation.
 
 ## Points and approval cycles
 
@@ -99,7 +97,7 @@ Deploy the updated Router, UserPersisto and ScriptaHub together. ScriptaHub decl
 
 ## Publication and paid editions
 
-The workflow robot decides when a validated edition is ready to publish. ScriptaHub verifies the package, configured content repository, pinned remote baseline and edition history. The robot commits and pushes, then ScriptaHub confirms the commit and updates collection.json. No human publication approval is required. New books and forks use a configured repository selected by the flow; revised editions retain their existing repository.
+The workflow robot decides when a validated edition is ready to publish. ScriptaHub verifies the package, configured content repository, pinned remote baseline and edition history. ScriptaHub updates collection.json and prepares the local commit. The scheduled robot pushes it and ScriptaHub confirms publication. No human publication approval is required. New books and forks use a configured repository selected by the flow; revised editions retain their existing repository.
 
 Animation suggestions, including improvements to existing animations, use the cost in Administration → Settings. The requester sees the amount before submitting. The credit cycle confirms the debit before review, supports retry after an insufficient balance, and refunds a rejected suggestion. The requester can follow its status in Changes.
 

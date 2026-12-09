@@ -57,11 +57,11 @@ export async function completeCreateBookPhase({directory, step}, call) {
   const savePackageHandoff = step === 'review-correct' && processingMode === 'process' && task.type === 'scriptahub.manuscript'
     && ['process-content', 'translate-resources'].includes(savedStep);
   if (finishing) {
-    requireEvidence(isTerminal && (state !== 'completed' || (status.publication?.executionId === executionId
-      && status.publication.bookId === task.bookId && /^[a-f0-9]{40}$/.test(status.publication.commit))), 'Publication or cancellation is still unresolved');
-    if (processingMode === 'process') requireEvidence(state === 'completed', status.taskError || 'Publication did not complete');
+    requireEvidence(status.publicationQueued || (isTerminal && (state !== 'completed' || (status.publication?.executionId === executionId
+      && status.publication.bookId === task.bookId && /^[a-f0-9]{40}$/.test(status.publication.commit)))), 'Publication queue admission or cancellation is still unresolved');
+    if (processingMode === 'process') requireEvidence(status.publicationQueued || state === 'completed', status.taskError || 'Publication was not queued');
     if (step === 'book-result') requireEvidence(savedStep === 'book-result', 'Save the single-book result in the handoff');
-    if (publishing && processingMode !== 'terminal') requireEvidence(savedStep === step, 'Save the confirmed publication or cancellation result');
+    if (publishing && processingMode !== 'terminal') requireEvidence(savedStep === step, 'Save the publication queue or terminal result');
   } else {
     requireEvidence(modeMatches, 'The saved processing mode does not match the current service state: ' + state);
     if (step === 'resume-book' || step === 'claim-edit') {

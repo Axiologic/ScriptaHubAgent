@@ -69,13 +69,13 @@
     },
     {
       "id": "submit-edit",
-      "name": "Publish the validated edition",
+      "name": "Queue the validated edition for publication",
       "executionType": "terminal",
       "effort": "high",
       "skillsets": [
         "ScriptaHubAgent/scriptahub-tasks"
       ],
-      "prompt": "Follow scriptahub-tasks SKILL.md and the operation reference for execution context, native calls, recovery, handoff, source scope and acceptance.\n\nIn process mode call retry-publication for the staged and moderated package from validate-edit. Confirm the actual service status. Keep the execution identity and exact validated bytes on any retry. Save the actual publication response and receipt paths with step=submit-edit. The parent reconciles this item independently.\n\nBefore the final response, finish the assigned work and save its artifacts and durable handoff. Run node <skill-directory>/scripts/run.mjs complete-phase with JSON {\"directory\":\"<taskDirectory>\",\"step\":\"submit-edit\"} from the flow root and wait for success. It writes <taskDirectory>/run-state/completed/submit-edit.json. Include this file and the handoff path in nextNodePrompt (or the final result for the parent). The next phase reads these saved files before working. In non-process modes preserve the handoff context and record the forwarded outcome. If completion fails, repair the reported issue in this phase or report the concrete blocker; do not report the phase as completed."
+      "prompt": "Follow scriptahub-tasks SKILL.md and the operation reference for execution context, native calls, recovery, handoff, source scope and acceptance.\n\nIn process or publication-recovery mode call queue-publication with the executionId for the staged, moderated package. Read the resulting service status. Save the queue response or terminal result in the durable handoff with step=submit-edit. Preserve this execution and its approved package. A publicationQueued status is sufficient to continue. Only publish-books sends commits to GitHub.\n\nBefore the final response, finish the assigned work and save its artifacts and durable handoff. Run node <skill-directory>/scripts/run.mjs complete-phase with JSON {\"directory\":\"<taskDirectory>\",\"step\":\"submit-edit\"} from the flow root and wait for success. It writes <taskDirectory>/run-state/completed/submit-edit.json. Include this file and the handoff path in nextNodePrompt (or the final result for the parent). The next phase reads these saved files before working. In non-process modes preserve the handoff context and record the forwarded outcome. If completion fails, repair the reported issue in this phase or report the concrete blocker; do not report the phase as completed."
     }
   ],
   "edges": [

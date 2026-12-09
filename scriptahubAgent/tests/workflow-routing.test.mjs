@@ -76,6 +76,18 @@ test('a normal edit reaches publication only after package preparation and valid
   assert.match(child.tasks.find(task=>task.id==='export-edition-pdf').prompt,/call export-edition-pdfs/);
 });
 
+test('book workflows queue publication and only the scheduled workflow pushes',async()=>{
+  const [create,edit,cron] = await Promise.all(['create-book','edit-edition','publish-books'].map(flow));
+  assert.match(create.tasks.find(task=>task.id==='publish-result').prompt,/Call queue-publication/i);
+  assert.match(edit.tasks.find(task=>task.id==='submit-edit').prompt,/call queue-publication/);
+  assert.equal(cron.tasks.length,1);
+  assert.match(cron.tasks[0].prompt,/run\.mjs publish-books with JSON/);
+  for (const name of ['add-books','edit-book']) {
+    const parent=await flow(name);
+    assert.doesNotMatch(parent.tasks.find(task=>task.id==='reconcile-task').prompt,/retry-publication/);
+  }
+});
+
 test('all distributed workflow prompts fit RoboTeam native 16000-character admission limit',async()=>{
   const directory=new URL('../../flows/',import.meta.url);
   for(const file of await fs.readdir(directory)) {

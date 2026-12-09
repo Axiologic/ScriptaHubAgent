@@ -554,8 +554,8 @@
     },
     {
       "name": "scriptahub_task_publish",
-      "title": "Prepare or verify robot publication",
-      "description": "Prepare the approved Git tree, read its content, authorize the robot commit, or verify publication on the destination branch.",
+      "title": "Queue, authorize or verify book publication",
+      "description": "Queue a validated book, prepare its workspace commit, authorize the scheduled push, or verify the remote publication.",
       "command": "node",
       "args": [
         "tools/task-tool.mjs"
@@ -575,7 +575,14 @@
               "prepare",
               "read",
               "authorize",
-              "confirm"
+              "confirm",
+              "enqueue",
+              "list",
+              "ready",
+              "begin",
+              "start-push",
+              "rejected",
+              "reconcile"
             ]
           },
           "tree": {
@@ -590,14 +597,20 @@
             "type": "string",
             "maxLength": 1024
           },
+          "author": {
+            "type": "object",
+            "properties": {
+              "name": {"type": "string"},
+              "email": {"type": "string"}
+            },
+            "required": ["name", "email"],
+            "additionalProperties": false
+          },
           "offset": {
             "type": "integer",
             "minimum": 0
           }
         },
-        "required": [
-          "executionId"
-        ],
         "additionalProperties": false
       },
       "env": {

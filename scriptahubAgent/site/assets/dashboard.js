@@ -2,7 +2,7 @@ import { catalogue } from "./catalogue-client.js";
 import { showToast } from './notifications.js';
 import './reading.js';
 import { hasRevisionInstructions, newSubmissionId } from './submission-policy.js';
-import { dashboardText } from './dashboard-copy.js?v=collaboration-invitations-1';
+import { dashboardText } from './dashboard-copy.js?v=publication-queue-1';
 import { currentChangeStatus } from './change-status.js';
 const root = new URL('../', import.meta.url);
 const t = (key, values) => dashboardText(document.documentElement.lang, key, values);
@@ -226,7 +226,8 @@ function bookCard(book, edition, editionCycle, requests) {
   const title = catalogueTitle(book.id, book.title);
   const creation = book.creation, cycle = creation?.cycle;
   const publishedBook = Boolean(book.revision || book.origin === 'catalogue');
-  const status = cycle?.phase === 'funding' ? cycleCopy.funding : states[creation?.state];
+  const status = cycle?.phase === 'funding' ? cycleCopy.funding
+    : creation?.state === 'running' && creation.publicationQueued ? 'Awaiting publication' : states[creation?.state];
   const origin = t(book.origin === 'catalogue' ? 'Imported book' : 'Created book');
   const node = card(title, null);
   node.classList.add('dashboard-book-card');
@@ -602,7 +603,10 @@ function taskCard(task) {
   const node = card(catalogueTitle(task.book_id, task.title), null, `${t(kinds[task.kind] || task.kind)} · ${date(task.created_at)}`);
   node.classList.add('dashboard-task-card');
   const header = node.querySelector('.dashboard-card-header');
-  if (states[task.state]) header.append(element('span', t(states[task.state]), 'dashboard-state'));
+  if (states[task.state]) {
+    const label = task.state === 'running' && task.publicationQueued ? 'Awaiting publication' : states[task.state];
+    header.append(element('span', t(label), 'dashboard-state'));
+  }
   if (task.state === 'queued') header.append(element('p', t('Waiting for a scheduled or manual processing run.'), 'dashboard-meta dashboard-task-note'));
   const canManage = task.owner === data.user.id || task.requester === data.user.id || data.canManageTasks;
   if (canManage && ['queued', 'running'].includes(task.state)) {
@@ -640,7 +644,9 @@ function appendEditionActions(actions, edition, cycle) {
   messages.id = `dashboard-edition-status-${edition.bookId}`;
   messages.dataset.tone = cycle?.issue ? (cycle.missing ? 'warning' : 'error') : 'info';
   if (edition.activeTask) {
-    messages.append(element('p', t('An edition is already pending or running.'), 'dashboard-meta'));
+    const label = edition.activeTask.state === 'running' && edition.activeTask.publicationQueued
+      ? 'Awaiting publication' : 'An edition is already pending or running.';
+    messages.append(element('p', t(label), 'dashboard-meta'));
   } else if (edition.pendingCount > 0) {
     messages.append(element('p', t('Approved changes awaiting publication: {count}', {count:edition.pendingCount}), 'dashboard-meta'));
   }

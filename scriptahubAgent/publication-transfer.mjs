@@ -20,7 +20,7 @@ export function createPublicationTables(store) {
     byte_offset INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY(execution_id,file_path,byte_offset));`);
   store.transaction(() => {
     const columns = new Set(store.db.prepare('PRAGMA table_info(task_publications)').all().map(column => column.name));
-    for (const [name, type] of Object.entries({ target_key: 'TEXT', retry_at: 'INTEGER', commit_base: 'TEXT', push_state: 'TEXT', tree_id: 'TEXT', commit_object: 'TEXT' })) {
+    for (const [name, type] of Object.entries({ target_key: 'TEXT', retry_at: 'INTEGER', commit_base: 'TEXT', push_state: 'TEXT', tree_id: 'TEXT', commit_object: 'TEXT', queued_at: 'INTEGER', author: 'TEXT' })) {
       if (!columns.has(name)) store.db.exec(`ALTER TABLE task_publications ADD COLUMN ${name} ${type}`);
     }
     store.db.exec('CREATE INDEX IF NOT EXISTS task_publication_target ON task_publications(target_key,lease_until)');

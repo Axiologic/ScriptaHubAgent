@@ -8,6 +8,7 @@ import { PublicationTransfer, packagePath, publicationError as fail } from './pu
 import { publicationTarget, checkPublicationPackage, previousEditionPaths, verifyCatalogueBranch } from './publication-policy.mjs';
 import { publicationGit, writePackageFile, gitObjectId as objectId } from './publication-git.mjs';
 import { requireNoActiveProcessing } from './processing-store.mjs';
+import { withContentClone, stageContentTree } from './content-clone.mjs';
 
 const leaseMs = 600000;
 const retryMs = 3000;
@@ -30,13 +31,22 @@ class BranchMoved extends Error {}
 class PublicationConflict extends Error {}
 
 export class TaskPublication extends PublicationTransfer {
-  constructor(service, { gitFactory = publicationGit } = {}) {
+  constructor(service, { gitFactory = publicationGit, workspaceRoot = process.env.WORKSPACE_PATH } = {}) {
     super(service);
     this.gitFactory = gitFactory;
+    this.workspaceRoot = workspaceRoot;
   }
-  async publish(executor, { executionId, action = 'prepare', tree: requestedTree, commitObject, file, offset }, config) {
+  async publish(executor, { executionId, action = 'prepare', tree: requestedTree, commitObject, file, offset, author }, config) {
+    if (action === 'list') return this.listQueued(executor);
+    if (['enqueue','ready','begin','start-push','rejected','reconcile'].includes(action)) {
+      return this.queuedPublication(executor,{executionId,action,commit:requestedTree,author},config);
+    }
     const execution = this.service.execution(executor, executionId);
     const row = this.row(executionId);
+    if (row?.queued_at != null) {
+      if (action === 'confirm') return this.queuedPublication(executor,{executionId,action:'reconcile'},config);
+      fail('Use the scheduled publication queue for this execution',409);
+    }
     if (action === 'read') return this.readFile(executor, executionId, row, requestedTree, file, offset, config);
     if (row?.receipt) return this.complete(executor, executionId, JSON.parse(row.receipt));
     if (execution.finished_at) return this.service.status(executor, { executionId });
@@ -62,6 +72,7 @@ export class TaskPublication extends PublicationTransfer {
       const current = this.service.execution(executor,executionId);
       const saved = this.row(executionId);
       if (current.finished_at || saved.receipt) return 'finished';
+      if (saved.queued_at !== null) return 'queued';
       requireNoActiveProcessing(this.store, executionId);
       if (!(current.state === 'stop_requested' && (saved.commit_id || saved.retry_at !== null))) this.running(executor,executionId);
       const now = Date.now();
@@ -212,6 +223,167 @@ export class TaskPublication extends PublicationTransfer {
     }
   }
 
+  queueRows(executor) {
+    return this.store.db.prepare(`SELECT p.*,e.executor_agent_id,t.state FROM task_publications p
+      JOIN task_executions e ON e.id=p.execution_id JOIN tasks t ON t.id=e.task_id
+      WHERE e.executor_agent_id=? AND e.finished_at IS NULL AND p.queued_at IS NOT NULL
+      ORDER BY p.queued_at,p.rowid`).all(executor);
+  }
+
+  listQueued(executor) {
+    const pending = this.store.db.prepare(`SELECT p.execution_id FROM task_publications p
+      JOIN task_executions e ON e.id=p.execution_id WHERE e.executor_agent_id=? AND e.finished_at IS NULL
+      AND p.queued_at IS NULL AND (p.retry_at IS NOT NULL OR p.receipt IS NOT NULL)
+      ORDER BY p.rowid`).all(executor);
+    return {executions:[...pending,...this.queueRows(executor)].map(row => row.execution_id)};
+  }
+
+  async queuedPublication(executor,{executionId,action,commit,author},config) {
+    const execution = this.service.execution(executor,executionId);
+    let row = this.row(executionId);
+    const status = () => this.service.status(executor,{executionId});
+    if (row?.receipt) return this.complete(executor,executionId,JSON.parse(row.receipt));
+    if (execution.finished_at) return status();
+    if (!row) fail('No validated package has been registered',409);
+    const manifest = JSON.parse(row.manifest);
+    const target = publicationTarget(manifest.catalogue,manifest.branch);
+    const authorized = config.repositories.includes(manifest.catalogue);
+    const db = this.store.db;
+    if (author && (typeof author.name !== 'string' || typeof author.email !== 'string'
+      || !author.name.trim() || !author.email.trim() || /[<>\r\n\0]/.test(author.name + author.email))) fail('Configure the robot Git name and email',409);
+    if ((action === 'enqueue' || (action === 'ready' && row.retry_at !== null)) && row.queued_at === null) {
+      this.store.transaction(() => {
+        if (!(row.retry_at !== null && execution.state === 'stop_requested')) this.running(executor,executionId);
+        if (this.row(executionId).lease_until > Date.now()) return;
+        requireNoActiveProcessing(this.store,executionId);
+        if (!authorized) fail('Publication destination is no longer authorized',403);
+        if (!this.service.moderationPassed(executionId,'submission') || !this.service.moderationPassed(executionId,'package',row.digest)) {
+          fail('Complete moderation of the submitted request and exact uploaded package before queueing',409);
+        }
+        for (const entry of manifest.files) this.bytes(executionId,entry);
+        const time = Math.max(Date.now(),(db.prepare('SELECT max(queued_at) AS time FROM task_publications').get().time ?? 0)+1);
+        db.prepare(`UPDATE task_publications SET queued_at=?,retry_at=?,target_key=?,author=? WHERE execution_id=? AND queued_at IS NULL`)
+          .run(time,time,JSON.stringify([target.remote.toLowerCase(),target.branch]),author ? JSON.stringify(author) : null,executionId);
+      });
+      row = this.row(executionId);
+      if (row.queued_at === null) return status();
+    }
+    if (row.queued_at === null) fail('Publication has not been queued',409);
+    const queue = () => this.queueRows(executor).filter(item => item.target_key === row.target_key);
+    if (action === 'rejected') {
+      db.prepare(`UPDATE task_publications SET push_state='prepared' WHERE execution_id=? AND commit_id=?
+        AND push_state='attempting' AND receipt IS NULL`).run(executionId,commit);
+      return status();
+    }
+    if (action === 'begin' || action === 'start-push') {
+      return this.store.transaction(() => {
+        const first = queue().find(item => !item.receipt && item.state === 'running'
+          && config.repositories.includes(JSON.parse(item.manifest).catalogue));
+        if (!authorized || first?.execution_id !== executionId || first.commit_id !== commit) return status();
+        requireNoActiveProcessing(this.store,executionId);
+        if (action === 'start-push') {
+          db.prepare("UPDATE task_publications SET push_state='attempting' WHERE execution_id=?").run(executionId);
+        }
+        return {...status(),authorizedCommit:commit,wasAttempting:first.push_state === 'attempting'};
+      });
+    }
+
+    try {
+      const result = await withContentClone(this.workspaceRoot,target.remote,this.gitFactory,async clone => {
+        const {git} = clone;
+        const refs = await git('ls-remote','origin');
+        const head = remoteHead(refs,target.branch);
+        if (head) {
+          const local = await git('cat-file','-t',head).catch(error => {if (error.gitExitCode === 128) return ''; throw error;});
+          if (local !== 'commit') {
+            await git('fetch','--no-tags','origin',refName(target.branch));
+            if (await git('rev-parse','FETCH_HEAD') !== head) return status();
+          }
+        }
+        const rows = queue();
+        let parent = head;
+        for (const item of rows) {
+          const id = item.execution_id;
+          const previous = JSON.parse(item.manifest);
+          const targetRef = 'refs/scriptahub/publications/'+id;
+          const commitFound = item.commit_id && head && (item.commit_id === head ||
+            (await git('cat-file','-t',item.commit_id).catch(error => {if (error.gitExitCode === 128) return ''; throw error;})) === 'commit'
+            && await ancestor(git,item.commit_id,head));
+          if (item.receipt || (item.push_state === 'attempting' && commitFound)) {
+            const receipt = item.receipt ? JSON.parse(item.receipt) : {executionId:id,bookId:previous.bookId,
+              repository:target.remote,branch:target.branch,commit:item.commit_id,packageDigest:item.digest,publishedAt:new Date().toISOString()};
+            db.prepare('UPDATE task_publications SET receipt=? WHERE execution_id=?').run(JSON.stringify(receipt),id);
+            await this.complete(executor,id,receipt);
+            await clone.writePublicationRef(id);
+            continue;
+          }
+          const mayStillPublish = item.push_state === 'attempting' && !(head && head !== item.commit_base
+            && (item.commit_base === null || await ancestor(git,item.commit_base,head)));
+          const withdrawn = item.state === 'stop_requested' || !config.repositories.includes(previous.catalogue);
+          // Keep the uncertain receipt check, but let a later normal push compete on the
+          // original parent. Only one can advance it; the next remote read settles the stop.
+          if (mayStillPublish && withdrawn) continue;
+          if (mayStillPublish && item.commit_base !== head) break;
+          const abandon = async message => {
+            const outcome = item.state === 'stop_requested'
+              ? {state:'cancelled',result:'Cancelled before publication.'}
+              : {state:'failed',error:message};
+            this.service.finish(executor,{executionId:id,...outcome},{abandonQueuedPublication:true});
+            await clone.writePublicationRef(id);
+          };
+          if (withdrawn) {
+            await abandon('Publication destination is no longer authorized');
+            continue;
+          }
+          if (action === 'reconcile') break;
+          if (!head && refs) {
+            await abandon('The destination branch disappeared or does not exist');
+            continue;
+          }
+          verifyCatalogueBranch(previous.catalogue,previous.branch,refs);
+          let staged = item.commit_id && item.commit_base === parent
+            && await git('rev-parse','--verify',targetRef).catch(error => {if (error.gitExitCode === 128) return ''; throw error;}) === item.commit_id
+            ? {commit:item.commit_id,tree:item.tree_id} : null;
+          if (!staged) {
+            if (mayStillPublish && !item.commit_object) throw Error('The possibly pushed commit is missing from the workspace clone');
+            const identity = item.author ? JSON.parse(item.author) : author;
+            if (!identity) return {...status(),preparationError:'Configure the robot Git name and email in RoboTeam.'};
+            try {
+              const packageBytes = new Map(previous.files.map(entry => [entry.path,this.bytes(id,entry)]));
+              const {bytes,editable} = await this.verifiedTreeInputs(git,previous,publicationTarget(previous.catalogue,previous.branch),packageBytes,parent);
+              const retained = mayStillPublish && item.commit_object
+                ? {commit:item.commit_id,object:item.commit_object} : null;
+              staged = await stageContentTree(clone,bytes,editable,parent,identity,id,retained);
+              if (!staged) throw new PublicationConflict('The publication does not contain any changes');
+              // The ref keeps the committed bytes reachable across restarts.
+              await clone.writePublicationRef(id,staged.commit);
+              db.prepare(`UPDATE task_publications SET commit_id=?,tree_id=?,commit_base=?,commit_object=NULL,push_state=?,author=COALESCE(author,?)
+                WHERE execution_id=?`).run(staged.commit,staged.tree,parent,retained ? 'attempting' : 'prepared',JSON.stringify(identity),id);
+            } catch (error) {
+              if (!(error instanceof PublicationConflict) && !error.status) throw error;
+              if (error.status >= 500) throw error;
+              await abandon(error.message);
+              continue;
+            }
+          }
+          if (action === 'ready') {
+            if (id !== executionId || parent !== head) return status();
+            return {...status(),push:{repository:target.remote,branch:target.branch,commit:staged.commit,
+              checkout:clone.directory,relativeCheckout:clone.relative}};
+          }
+          parent = staged.commit;
+          if (id === executionId) break;
+        }
+        return status();
+      });
+      return result ?? status();
+    } catch (error) {
+      if (action !== 'enqueue') throw error;
+      // Queue admission has committed. The publisher will retry local preparation.
+      return {...status(),preparationError:error.message};
+    }
+  }
+
   async readFile(executor, executionId, row, tree, name, offset, config) {
     this.running(executor, executionId);
     if (!row || !tree || row.tree_id !== tree || row.receipt) fail('Publication tree is unavailable',409);
@@ -255,6 +427,41 @@ export class TaskPublication extends PublicationTransfer {
       }
     }
 
+    const {bytes,editable} = await this.verifiedTreeInputs(git,manifest,target,packageBytes,head);
+    const paths = [...bytes.keys()];
+    if (head) {
+      // Keep the index, but materialize only the files in the validated package.
+      await git('sparse-checkout','init','--no-cone');
+      const patterns = paths.map(name => '/' + name.replace(/[\\*?\[\]!#]/g,'\\$&')).join('\n') + '\n';
+      await fs.writeFile(path.join(directory,'.git','info','sparse-checkout'),patterns);
+      await git('checkout','-B',target.branch,head);
+    }
+    for (const [name,content] of bytes) {
+      requireRunning();
+      if (!editable.has(name)) {
+        const existing = await fs.lstat(path.join(directory,name)).catch(error => { if (error.code === 'ENOENT') return null; throw error; });
+        if (existing && (!existing.isFile() || !(await fs.readFile(path.join(directory,name))).equals(content))) fail('Publication would overwrite an existing resource: ' + name,409);
+      }
+      await writePackageFile(directory,name,content);
+    }
+    await git('--literal-pathspecs','add','--',...paths);
+    const changed = (await git('diff','--cached','--name-only','-z')).split('\0').filter(Boolean);
+    if (changed.some(name => !bytes.has(name))) fail('Publication diff contains unauthorized files');
+    if (!changed.length) throw new PublicationConflict('The publication does not contain any changes');
+    const tree = await git('write-tree');
+    for (const [name,content] of bytes) {
+      if (await git('rev-parse',tree + ':' + name) !== objectId('blob', content)) fail('Git attributes changed a validated file: ' + name,409);
+    }
+    return { tree, head };
+  }
+  async verifiedTreeInputs(git,manifest,target,packageBytes,head) {
+    const base = manifest.baseCommit;
+    if (base && base !== head) {
+      const type = await git('cat-file','-t',base).catch(error => {if (error.gitExitCode === 128) return ''; throw error;});
+      if (!head || type !== 'commit' || !await ancestor(git,base,head)) {
+        throw new PublicationConflict('The destination branch no longer contains the validated baseline');
+      }
+    }
     const read = async (commit, name) => {
       const item = await git('--literal-pathspecs','ls-tree',commit,'--',name);
       if (!/^100[67][0-7]{2} blob /.test(item)) throw new PublicationConflict('Missing or invalid publication metadata: ' + name);
@@ -267,7 +474,7 @@ export class TaskPublication extends PublicationTransfer {
       throw new PublicationConflict('The validated baseline catalogue is invalid');
     }
     const originalBook = original?.books.find(book => book.id === manifest.bookId);
-    const editable = new Set();
+    const editable = new Set([target.collection]);
     let previousDocument;
     if (manifest.taskType === 'scriptahub.edit' && originalBook) {
       const metadata = target.root + packagePath(originalBook.path);
@@ -322,30 +529,7 @@ export class TaskPublication extends PublicationTransfer {
         throw new PublicationConflict('The updated catalogue is incompatible with the validated publication: ' + error.message);
       }
     }
-    if (head) {
-      // Keep the index, but materialize only the files in the validated package.
-      await git('sparse-checkout','init','--no-cone');
-      const patterns = paths.map(name => '/' + name.replace(/[\\*?\[\]!#]/g,'\\$&')).join('\n') + '\n';
-      await fs.writeFile(path.join(directory,'.git','info','sparse-checkout'),patterns);
-      await git('checkout','-B',target.branch,head);
-    }
-    for (const [name,content] of bytes) {
-      requireRunning();
-      if (name !== target.collection && !editable.has(name)) {
-        const existing = await fs.lstat(path.join(directory,name)).catch(error => { if (error.code === 'ENOENT') return null; throw error; });
-        if (existing && (!existing.isFile() || !(await fs.readFile(path.join(directory,name))).equals(content))) fail('Publication would overwrite an existing resource: ' + name,409);
-      }
-      await writePackageFile(directory,name,content);
-    }
-    await git('--literal-pathspecs','add','--',...paths);
-    const changed = (await git('diff','--cached','--name-only','-z')).split('\0').filter(Boolean);
-    if (changed.some(name => !bytes.has(name))) fail('Publication diff contains unauthorized files');
-    if (!changed.length) throw new PublicationConflict('The publication does not contain any changes');
-    const tree = await git('write-tree');
-    for (const [name,content] of bytes) {
-      if (await git('rev-parse',tree + ':' + name) !== objectId('blob', content)) fail('Git attributes changed a validated file: ' + name,409);
-    }
-    return { tree, head };
+    return {bytes,editable};
   }
 
   async complete(executor, executionId, receipt) {
@@ -371,7 +555,7 @@ export class TaskPublication extends PublicationTransfer {
 
   async resume(loadConfig, report = console.error) {
     const rows = this.store.db.prepare(`SELECT p.execution_id,e.executor_agent_id,p.target_key,p.receipt FROM task_publications p
-      JOIN task_executions e ON e.id=p.execution_id WHERE e.finished_at IS NULL
+      JOIN task_executions e ON e.id=p.execution_id WHERE e.finished_at IS NULL AND p.queued_at IS NULL
       AND (p.receipt IS NOT NULL OR p.retry_at<=? OR (p.retry_at IS NULL AND p.commit_id IS NOT NULL)) AND p.lease_until<=?
       ORDER BY p.retry_at,p.execution_id`).all(Date.now(),Date.now());
     if (!rows.length) return;

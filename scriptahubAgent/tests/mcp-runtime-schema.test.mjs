@@ -30,6 +30,9 @@ test('every MCP tool registers with the actual Ploinky runtime schema compiler',
   const publication = schemas.get('scriptahub_task_publish');
   assert.equal(publication.safeParse({executionId:'execution-one',action:'read',tree:'a'.repeat(40),file:'book.html',offset:0}).success,true);
   assert.equal(publication.safeParse({executionId:'execution-one',action:'authorize',tree:'a'.repeat(40),commitObject:'blob'}).success,true);
+  assert.equal(publication.safeParse({action:'list'}).success,true);
+  assert.equal(publication.safeParse({executionId:'execution-one',action:'enqueue',
+    author:{name:'Robot',email:'robot@example.test'}}).success,true);
   assert.equal(publication.safeParse({executionId:'execution-one',token:'unexpected'}).success,false);
   const prepare = schemas.get('scriptahub_task_package_prepare');
   const entry = {path:'book.html',sha256:'a'.repeat(64),size:1};

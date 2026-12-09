@@ -45,10 +45,12 @@ test('image dependency discovery accepts callable skills without optional descri
   const {skillDependencies}=await import('../deployment/skill-source.mjs');
   const config=JSON.parse(await fs.readFile(path.join(root,'scriptahubAgent/deployment/skills-runtime.json')));
   const dependencies=await skillDependencies(path.join(root,'skills'),config.skills,{
-    'scriptahub-tasks/shared/batch-io.mjs':'a'.repeat(64), 'validate-book/src/browser.mjs':'b'.repeat(64)
+    'scriptahub-tasks/shared/batch-io.mjs':'a'.repeat(64),
+    'scriptahub-tasks/shared/css-references.mjs':'c'.repeat(64), 'validate-book/src/browser.mjs':'b'.repeat(64)
   });
-  assert.deepEqual(Object.keys(dependencies).sort(),[...skills,'book-pdf'].sort());
+  assert.deepEqual(Object.keys(dependencies).sort(),[...skills,'book-pdf','validate-book'].sort());
   assert.deepEqual(dependencies['book-pdf'],['validate-book/src']);
+  assert.deepEqual(dependencies['validate-book'],['scriptahub-tasks/shared']);
   assert.equal(Object.hasOwn(dependencies,'shf-presentation-creator'),false);
 });
 

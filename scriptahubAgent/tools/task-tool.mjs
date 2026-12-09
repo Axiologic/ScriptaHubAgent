@@ -30,7 +30,7 @@ try {
   const publisher = new TaskPublication(service);
   const confirmed = tool === 'scriptahub_task_publish' && args.action !== 'read'
     && typeof args.executionId === 'string' && publisher.row(args.executionId)?.receipt;
-  const config = configuredTools.has(tool) && !confirmed ? await loadPublicationConfig({ dataDir }) : null;
+  const config = configuredTools.has(tool) && !confirmed && args.action !== 'list' ? await loadPublicationConfig({ dataDir }) : null;
   let result;
   if (tool === 'scriptahub_task_claim') {
     let receipt;

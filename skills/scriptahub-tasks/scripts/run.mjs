@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import {runBatchOperation} from './task-batch.mjs';
 import {sharedEditorial} from './shared-editorial.mjs';
 import {prepareReadingRoutes,stageBookReaders} from './prepare-reading-routes.mjs';
-import {publishFromRobot} from './robot-publication.mjs';
+import {queuePublication,publishQueuedBooks} from './robot-publication.mjs';
 import {runRemoteSkill,runRemoteSequence,releaseIncompleteRemote,discardTranslationJob,guardRemoteBackups} from './remote-skill.mjs';
 import {localRenderingFiles} from './publication-files.mjs';
 import {insideRun,preflight,preparedPackage,writeHandoff,verifyPackage,requirePreflight} from './workflow-checks.mjs';
@@ -112,7 +112,7 @@ export async function downloadDocument(call, input) {
 }
 
 // Transfer validated bytes, never a server-side filesystem path or Git credential.
-export async function publishPackage(call, input, {hook=async()=>{},stageOnly=false}={}) {
+export async function publishPackage(call, input, {hook=async()=>{},stageOnly=false, enqueue=queuePublication}={}) {
     return withExecutionLock(process.cwd(),input.executionId,async base=>{
     await guardRemoteBackups(base,input.executionId);
     await hook('guarded');
@@ -173,7 +173,7 @@ export async function publishPackage(call, input, {hook=async()=>{},stageOnly=fa
             }
         } finally { await handle.close(); }
     }
-    return stageOnly ? {status:'staged'} : publishFromRobot(call,input.executionId);
+    return stageOnly ? {status:'staged'} : enqueue(call,input.executionId);
     });
 }
 
@@ -312,14 +312,14 @@ export async function retryPublication(call,input,{root=process.cwd(),stderr=pro
       stderr.write('Local processing conflict remains: '+error.message+'\n');
       return call('scriptahub_task_publish',{executionId:input.executionId,action:'confirm'});
     }
-    return withExecutionLock(root,input.executionId,()=>publishFromRobot(call,input.executionId));
+    return withExecutionLock(root,input.executionId,()=>queuePublication(call,input.executionId));
 }
 
 async function main() {
   let client;
   try {
     const operation = process.argv[2];
-    if (process.argv.length !== 3 || (!operations[operation] && !['batch-start', 'batch-status', 'batch-next', 'batch-close', 'batch-defer', 'exec', 'exec-sequence', 'release-incomplete', 'discard-translation-job', 'download', 'choose', 'moderate-content', 'stage-publication', 'publish', 'retry-publication', 'preflight', 'handoff', 'verify-package', 'prepare-reading-routes', 'stage-book-readers', 'shared-editorial', 'complete-phase', 'export-edition-pdfs'].includes(operation))) throw new Error('Use batch-start, batch-status, batch-next, batch-close, batch-defer, exec, exec-sequence, preflight, claim, status, moderate-content, download, choose, handoff, shared-editorial, prepare-reading-routes, stage-book-readers, export-edition-pdfs, verify-package, complete-phase, stage-publication, publish, retry-publication or finish');
+    if (process.argv.length !== 3 || (!operations[operation] && !['batch-start', 'batch-status', 'batch-next', 'batch-close', 'batch-defer', 'exec', 'exec-sequence', 'release-incomplete', 'discard-translation-job', 'download', 'choose', 'moderate-content', 'stage-publication', 'publish', 'retry-publication', 'queue-publication', 'publish-books', 'preflight', 'handoff', 'verify-package', 'prepare-reading-routes', 'stage-book-readers', 'shared-editorial', 'complete-phase', 'export-edition-pdfs'].includes(operation))) throw new Error('Use batch-start, batch-status, batch-next, batch-close, batch-defer, exec, exec-sequence, preflight, claim, status, moderate-content, download, choose, handoff, shared-editorial, prepare-reading-routes, stage-book-readers, export-edition-pdfs, verify-package, complete-phase, stage-publication, publish, retry-publication or finish. Use queue-publication to queue a moderated package and publish-books in the scheduled workflow.');
     const chunks = [];
     let size = 0;
     for await (const chunk of process.stdin) {
@@ -366,7 +366,8 @@ async function main() {
       : operation === 'moderate-content' ? await moderateContent(call,input)
       : operation === 'stage-publication' ? await publishPackage(call,input,{stageOnly:true})
       : operation === 'publish' ? await publishPackage(call,input)
-      : operation === 'retry-publication' ? await retryPublication(call,input)
+      : operation === 'publish-books' ? await publishQueuedBooks(call)
+      : ['retry-publication','queue-publication'].includes(operation) ? await retryPublication(call,input)
       : await call(operations[operation],input);
     process.stdout.write(JSON.stringify(result) + '\n');
   } catch (error) {

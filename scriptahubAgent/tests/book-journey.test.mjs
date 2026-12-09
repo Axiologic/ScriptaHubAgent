@@ -12,7 +12,7 @@ import {promisify} from 'node:util';
 import {DashboardStore} from '../dashboard-store.mjs';
 import {TaskExecution} from '../task-execution.mjs';
 import {TaskPublication} from '../task-publication.mjs';
-import {publishFromRobot} from '../../skills/scriptahub-tasks/scripts/robot-publication.mjs';
+import {publishFromRobot} from './legacy-publication-fixture.mjs';
 import {publicationGit} from '../publication-git.mjs';
 import {sha256} from '../publication-transfer.mjs';
 import {createSiteServer} from '../server.mjs';

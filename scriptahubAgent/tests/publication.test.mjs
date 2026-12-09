@@ -11,7 +11,8 @@ import { TaskExecution } from '../task-execution.mjs';
 import { TaskPublication, catalogueRefreshFile } from '../task-publication.mjs';
 import { ProcessingStore } from '../processing-store.mjs';
 import { gitObjectId, publicationGit } from '../publication-git.mjs';
-import { publishFromRobot } from '../../skills/scriptahub-tasks/scripts/robot-publication.mjs';
+import { publishQueuedBooks } from '../../skills/scriptahub-tasks/scripts/robot-publication.mjs';
+import { publishFromRobot } from './legacy-publication-fixture.mjs';
 import { publicationTarget, checkPublicationPackage, verifyCatalogueBranch } from '../publication-policy.mjs';
 import { sha256 } from '../publication-transfer.mjs';
 import { sealRecord } from '../record-integrity.mjs';
@@ -39,10 +40,13 @@ async function fixture(t, { kind = 'manuscript', manageApprovals = false, coverM
   const catalogue = 'https://github.com/example/books/blob/main/collection.json';
   const config = {repositories:[catalogue]};
   let pushes = 0, losePushResponse = false, beforeGit, afterGit;
-  const publisher = new TaskPublication(service,{gitFactory:async (...args) => {
+  const publisher = new TaskPublication(service,{workspaceRoot:root,gitFactory:async (...args) => {
     const run = await publicationGit(...args);
     return async (...command) => {
       if (command[0] === 'remote' && command[1] === 'add') command[3] = remote;
+      if (command.join(' ') === 'config --local --get remote.origin.url' && await run(...command) === remote) {
+        return 'https://github.com/example/books.git';
+      }
       assert.notEqual(command[0], 'push');
       assert.notEqual(command[0], 'commit');
       await beforeGit?.(command);
@@ -99,6 +103,243 @@ async function fixture(t, { kind = 'manuscript', manageApprovals = false, coverM
   };
   return {root,remote,seed,git,directory,service,store,publisher,task,config,files,input,upload,submitted,previous, before: hook => { beforeGit = hook; }, after: hook => { afterGit = hook; }, pushes:() => pushes, loseNextPushResponse:() => { losePushResponse = true; }};
 }
+
+function queueSecondBook(f) {
+  const second = f.store.submit(sealRecord({id:crypto.randomUUID(),owner:'user:owner',contact:{email:'owner@example.test'},
+    metadata:{kind:'book-proposal',language:'en',values:{description:'A different book about forests'}},
+    files:[],createdAt:new Date().toISOString(),state:'received',task:null}));
+  const next = f.service.claim(agent,{runId:'second-publication',taskType:'book-proposal'}).task;
+  assert.equal(next.bookId,second.bookId);
+  const directory = 'books/test-'+next.bookId;
+  const book = {schemaVersion:2,id:next.bookId,contentDirectory:directory,metadata:{id:next.bookId,
+    editions:{en:{book:'en/book.html',fullContent:'en/full.html'}}},
+    history:{bookId:next.bookId,editions:[{id:'edition-1'}]},resources:{}};
+  const files = new Map();
+  putResource(files,book,'en/full.html',Buffer.from('<p>Different book</p>'));
+  writeBook(files,{schemaVersion:2,bookCount:1,books:[{id:next.bookId,path:directory+'/book.json'}]},book);
+  f.publisher.prepare(agent,{...f.input,executionId:next.executionId,
+    validation:{...f.input.validation,executionId:next.executionId,runId:next.runId,bookId:next.bookId},
+    files:[...files].map(([path,bytes])=>({path,size:bytes.length,sha256:sha256(bytes)}))},f.config);
+  for (const [file,bytes] of files) f.publisher.upload(agent,{executionId:next.executionId,file,offset:0,data:bytes.toString('base64')});
+  return next;
+}
+
+test('the scheduled publisher serializes one clone and preserves both validated catalogue entries across retries',async t=>{
+  const f = await fixture(t,{kind:'book-proposal'});
+  f.upload();
+  const next = queueSecondBook(f);
+  const call = (_tool,args) => f.publisher.publish(agent,args,f.config);
+  const author = {name:'Robot',email:'robot@example.test'};
+  const enqueue = executionId => call(null,{action:'enqueue',executionId,author});
+  assert.equal((await enqueue(f.task.executionId)).publicationQueued,true);
+  const firstCommit = f.publisher.row(f.task.executionId).commit_id;
+  assert.match(firstCommit,/^[a-f0-9]{40}$/);
+  assert.equal(await f.git(f.remote,'rev-parse','main'),f.input.baseCommit);
+  let entered, unblock;
+  const readyToPush = new Promise(resolve=>{entered=resolve;});
+  const continuePush = new Promise(resolve=>{unblock=resolve;});
+  const executeGit = async () => ({stdout:'Robot <robot@example.test> 0 +0000'});
+  let rejectCredential = true, loseResponse = false, pushCount = 0;
+  const pushGit = async args => {
+    pushCount++;
+    if (rejectCredential) {
+      entered();
+      await continuePush;
+      throw Object.assign(Error('rejected'),{stderr:'401 Bad credentials'});
+    }
+    await f.git(f.root,...args.map(arg=>arg==='https://github.com/example/books.git'? f.remote : arg));
+    if (loseResponse) {loseResponse=false;throw Error('Transport closed after push');}
+  };
+  const publish = () => publishQueuedBooks(call,{pushGit,executeGit});
+  const firstRun = publish();
+  await Promise.race([readyToPush,firstRun.then(result=>{assert.fail(JSON.stringify(result));})]);
+  try {
+    assert.equal((await enqueue(next.executionId)).publicationQueued,true);
+    assert.equal(f.publisher.row(next.executionId).commit_id,null);
+    assert.equal((await publish()).results.length,2);
+    assert.equal(pushCount,1);
+  } finally {unblock();}
+  const refused = await firstRun;
+  assert.match(refused.results[0].error,/rejected the publishing robot credential/);
+  assert.equal(f.publisher.row(f.task.executionId).commit_id,firstCommit);
+  assert.equal(await f.git(f.remote,'rev-parse','main'),f.input.baseCommit);
+
+  await enqueue(next.executionId);
+  const stagedSecond = f.publisher.row(next.executionId);
+  const clone = path.join(f.root,'content-repositories/example/books');
+  assert.equal(stagedSecond.commit_base,firstCommit);
+  assert.deepEqual(JSON.parse(await f.git(clone,'show',stagedSecond.commit_id+':collection.json')).books.map(item=>item.id),
+    [f.task.bookId,next.bookId]);
+  const external = {id:'bk-external',path:'books/external/book.json'};
+  await fs.writeFile(path.join(f.seed,'collection.json'),JSON.stringify({
+    schemaVersion:2,bookCount:1,books:[external],
+  }));
+  await f.git(f.seed,'add','collection.json');
+  await f.git(f.seed,'commit','-m','Add unrelated catalogue entry');
+  await f.git(f.seed,'push','origin','main');
+  rejectCredential=false;
+  loseResponse=true;
+  const published = await publish();
+  assert.deepEqual(published.results.map(result=>result.state),['completed','completed']);
+  assert.deepEqual(JSON.parse(await f.git(f.remote,'show','main:collection.json')).books.map(item=>item.id),
+    [external.id,f.task.bookId,next.bookId]);
+  assert.equal((await publish()).results.length,0);
+  assert.equal(pushCount,3);
+});
+
+test('the cron adopts an already prepared publication without re-uploading its package',async t=>{
+  const f = await fixture(t);
+  const old = f.upload();
+  const executionId = f.task.executionId;
+  assert.ok((await f.publisher.publish(agent,{action:'prepare',executionId},f.config)).push);
+  const call = (_tool,args) => f.publisher.publish(agent,args,f.config);
+  const result = await publishQueuedBooks(call,{
+    executeGit:async()=>({stdout:'Robot <robot@example.test> 0 +0000'}),
+    pushGit:async args=>{await f.git(f.root,...args.map(arg=>arg==='https://github.com/example/books.git'? f.remote : arg));},
+  });
+  assert.equal(result.results[0].state,'completed');
+  assert.equal(result.results[0].publication.packageDigest,old.packageDigest);
+  assert.equal(await f.git(f.remote,'rev-parse','main'),result.results[0].publication.commit);
+});
+
+test('the cron confirms cancellation of a locally committed request before push',async t=>{
+  const f = await fixture(t);
+  f.upload();
+  const executionId = f.task.executionId;
+  const call = (_tool,args) => f.publisher.publish(agent,args,f.config);
+  const enqueued = await call(null,{action:'enqueue',executionId,author:{name:'Robot',email:'robot@example.test'}});
+  assert.equal(enqueued.publicationQueued,true);
+  assert.ok(f.publisher.row(executionId).commit_id);
+  f.store.cancel({id:'user:owner'},f.task.taskId);
+  const result = await publishQueuedBooks(call,{pushGit:()=>assert.fail('cancelled request must not push')});
+  assert.equal(result.results[0].state,'cancelled',JSON.stringify(result));
+  assert.equal(await f.git(f.remote,'rev-parse','main'),f.input.baseCommit);
+});
+
+test('authorization without starting Git leaves the request safe to cancel',async t=>{
+  const f = await fixture(t);
+  f.upload();
+  const executionId = f.task.executionId;
+  const call = (_tool,args) => f.publisher.publish(agent,args,f.config);
+  await call(null,{action:'enqueue',executionId,author:{name:'Robot',email:'robot@example.test'}});
+  const ready = await call(null,{action:'ready',executionId});
+  assert.equal((await call(null,{action:'begin',executionId,tree:ready.push.commit})).authorizedCommit,ready.push.commit);
+  assert.equal(f.publisher.row(executionId).push_state,'prepared');
+  f.store.cancel({id:'user:owner'},f.task.taskId);
+  assert.equal((await call(null,{action:'start-push',executionId,tree:ready.push.commit})).authorizedCommit,undefined);
+  const {results} = await publishQueuedBooks(call,{pushGit:()=>assert.fail('cancelled request must not push')});
+  assert.equal(results[0].state,'cancelled');
+  assert.equal(await f.git(f.remote,'rev-parse','main'),f.input.baseCommit);
+});
+
+test('a stopped uncertain push does not hold later books in the same repository',async t=>{
+  const f = await fixture(t,{kind:'book-proposal'});
+  f.upload();
+  const next = queueSecondBook(f);
+  const executionId = f.task.executionId;
+  const call = (_tool,args) => f.publisher.publish(agent,args,f.config);
+  const author = {name:'Robot',email:'robot@example.test'};
+  await call(null,{action:'enqueue',executionId,author});
+  await call(null,{action:'enqueue',executionId:next.executionId,author});
+  const ready = await call(null,{action:'ready',executionId});
+  assert.equal(f.publisher.row(next.executionId).commit_base,ready.push.commit);
+  assert.equal((await call(null,{action:'start-push',executionId,tree:ready.push.commit})).authorizedCommit,ready.push.commit);
+  f.store.cancel({id:'user:owner'},f.task.taskId);
+  await call(null,{action:'reconcile',executionId});
+  assert.equal(f.service.status(agent,{executionId}).state,'stop_requested');
+
+  const {results} = await publishQueuedBooks(call,{
+    pushGit:async args=>{await f.git(f.root,...args.map(arg=>arg==='https://github.com/example/books.git' ? f.remote : arg));},
+  });
+  assert.equal(results.find(result=>result.executionId===next.executionId).state,'completed');
+  assert.equal(f.service.status(agent,{executionId}).state,'cancelled');
+  const catalogue=JSON.parse(await f.git(f.remote,'show','main:collection.json'));
+  assert.deepEqual(catalogue.books.map(item=>item.id),[next.bookId]);
+});
+
+test('an abandoned repository index lock does not block a new publication index',async t=>{
+  const f = await fixture(t);
+  f.upload();
+  const directory = path.join(f.root,'content-repositories/example/books');
+  await fs.mkdir(directory,{recursive:true});
+  await f.git(directory,'init','--bare');
+  const staleLock = path.join(directory,'index.lock');
+  await fs.writeFile(staleLock,'abandoned');
+  const call = (_tool,args) => f.publisher.publish(agent,args,f.config);
+  const executionId = f.task.executionId;
+  const queued = await call(null,{action:'enqueue',executionId,author:{name:'Robot',email:'robot@example.test'}});
+  assert.equal(queued.preparationError,undefined);
+  assert.ok(f.publisher.row(executionId).commit_id);
+  assert.equal(await fs.readFile(staleLock,'utf8'),'abandoned');
+});
+
+test('an interrupted publication ref write is recovered without touching other Git locks',async t=>{
+  const f = await fixture(t,{kind:'book-proposal'});
+  f.upload();
+  const next = queueSecondBook(f);
+  const clone = path.join(f.root,'content-repositories/example/books');
+  await fs.mkdir(clone,{recursive:true});
+  await f.git(clone,'init','--bare');
+  const stale = path.join(clone,'refs/scriptahub/publications',f.task.executionId+'.lock');
+  const unrelated = path.join(clone,'refs/heads/main.lock');
+  await fs.mkdir(path.dirname(stale),{recursive:true});
+  await fs.writeFile(stale,'interrupted');
+  await fs.writeFile(unrelated,'other git lock');
+
+  const call = (_tool,args) => f.publisher.publish(agent,args,f.config);
+  const author = {name:'Robot',email:'robot@example.test'};
+  for (const executionId of [f.task.executionId,next.executionId]) {
+    const queued = await call(null,{action:'enqueue',executionId,author});
+    assert.equal(queued.preparationError,undefined);
+    assert.ok(f.publisher.row(executionId).commit_id);
+  }
+  await assert.rejects(fs.stat(stale),{code:'ENOENT'});
+  assert.equal(await fs.readFile(unrelated,'utf8'),'other git lock');
+  const {results} = await publishQueuedBooks(call,{pushGit:async args=>{
+    await f.git(f.root,...args.map(arg=>arg==='https://github.com/example/books.git' ? f.remote : arg));
+  }});
+  assert.deepEqual(results.map(item=>item.state),['completed','completed']);
+  assert.equal(await fs.readFile(unrelated,'utf8'),'other git lock');
+});
+
+test('the cron cannot overwrite a concurrent ordinary push that removes a book',async t=>{
+  const f = await fixture(t,{kind:'book-proposal'});
+  f.upload();
+  const catalogPath = path.join(f.seed,'collection.json');
+  const existing = {id:'bk-removed',path:'books/removed/book.json'};
+  await fs.writeFile(catalogPath,JSON.stringify({schemaVersion:2,bookCount:1,books:[existing]}));
+  await f.git(f.seed,'add','collection.json');
+  await f.git(f.seed,'commit','-m','Add an unrelated book');
+  await f.git(f.seed,'push','origin','main');
+  const call = (_tool,args) => f.publisher.publish(agent,args,f.config);
+  const executionId = f.task.executionId;
+  await call(null,{action:'enqueue',executionId,author:{name:'Robot',email:'robot@example.test'}});
+  const firstCommit = f.publisher.row(executionId).commit_id;
+  let deletion;
+  const pushGit = async args => {
+    assert.ok(args.includes('--no-force'));
+    assert.ok(args.includes('--no-mirror'));
+    assert.ok(args.includes('--no-follow-tags'));
+    assert.equal(args.at(-1),f.publisher.row(executionId).commit_id+':refs/heads/main');
+    if (!deletion) {
+      await fs.writeFile(catalogPath,JSON.stringify(f.previous));
+      await f.git(f.seed,'add','collection.json');
+      await f.git(f.seed,'commit','-m','Delete the unrelated book');
+      deletion = await f.git(f.seed,'rev-parse','HEAD');
+      await f.git(f.seed,'push','origin','main');
+    }
+    await f.git(f.root,...args.map(arg=>arg==='https://github.com/example/books.git' ? f.remote : arg));
+  };
+  const failed = await publishQueuedBooks(call,{pushGit});
+  assert.equal(failed.results[0].state,'running');
+  assert.match(failed.results[0].error,/will be retried/);
+  assert.equal(await f.git(f.remote,'rev-parse','main'),deletion);
+  const retried = await publishQueuedBooks(call,{pushGit});
+  assert.equal(retried.results[0].state,'completed');
+  assert.notEqual(retried.results[0].publication.commit,firstCommit);
+  assert.equal(await f.git(f.remote,'rev-parse','main^'),deletion);
+  assert.deepEqual(JSON.parse(await f.git(f.remote,'show','main:collection.json')).books.map(item=>item.id),[f.task.bookId]);
+});
 
 test('a prompt-based book publishes its declared PDF download alongside HTML', async t => {
   const f = await fixture(t, { kind: 'book-proposal' });

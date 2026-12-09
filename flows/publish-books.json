@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 2,
+  "name": "ScriptaHub – Publish books",
+  "description": "Push queued ScriptaHub books and editions and confirm publication.",
+  "entryTaskId": "push-queued-books",
+  "tasks": [
+    {
+      "id": "push-queued-books",
+      "name": "Publish queued books",
+      "executionType": "terminal",
+      "effort": "low",
+      "skillsets": [
+        "ScriptaHubAgent/scriptahub-tasks"
+      ],
+      "prompt": "Run node <skill-directory>/scripts/run.mjs publish-books with JSON {} on stdin. Wait for the command to finish. Report confirmed publications, pending requests and concrete errors from the returned results. The command owns all Git operations and publication decisions."
+    }
+  ],
+  "edges": [],
+  "layout": {
+    "push-queued-books": {
+      "x": 0,
+      "y": 0
+    }
+  },
+  "defaultObjective": "Publish the queued ScriptaHub books and editions."
+}

@@ -500,9 +500,13 @@ export class DashboardStore {
     });
   }
   overview(user) {
+    const publicationQueued = this.db.prepare("SELECT 1 FROM sqlite_schema WHERE name='task_publications'").get()
+      ? "EXISTS (SELECT 1 FROM task_executions e JOIN task_publications pub ON pub.execution_id=e.id WHERE e.task_id=t.id AND e.finished_at IS NULL AND pub.queued_at IS NOT NULL)"
+      : '0';
     const canManageTasks = Array.isArray(user.roles) && user.roles.includes('admin');
     const books = this.db.prepare(`SELECT b.*, c.id AS creation_id, c.kind AS creation_kind,
-      t.state AS creation_state, t.error AS creation_error
+      t.state AS creation_state, t.error AS creation_error,
+      ${publicationQueued} AS creation_publication_queued
       FROM books b LEFT JOIN changes c ON c.id=(SELECT initial.id FROM changes initial
         WHERE initial.book_id=b.id AND initial.kind IN ('book-proposal','manuscript','fork')
         AND json_extract(initial.payload,'$.metadata.targetBookId') IS NULL ORDER BY initial.rowid LIMIT 1)
@@ -510,9 +514,9 @@ export class DashboardStore {
         ORDER BY recent.rowid DESC LIMIT 1)
       WHERE ? OR b.owner=? OR EXISTS (SELECT 1 FROM collaborators member WHERE member.book_id=b.id AND member.user_id=?)
       ORDER BY b.created_at DESC,b.rowid DESC`).all(Number(canManageTasks), user.id, user.id)
-      .map(({creation_id,creation_kind,creation_state,creation_error,...book})=>({
+      .map(({creation_id,creation_kind,creation_state,creation_error,creation_publication_queued,...book})=>({
         ...book,
-        ...(creation_id && {creation:{kind:creation_kind,state:creation_state,error:creation_error,
+        ...(creation_id && {creation:{kind:creation_kind,state:creation_state,error:creation_error,publicationQueued:Boolean(creation_publication_queued),
           cycle:this.canManageBook(book,user) ? this.cycles.present(this.cycles.read(creation_id)) : null}})
       }));
     const changes = this.db.prepare(`SELECT c.*,b.title,b.owner,b.revision AS book_revision,t.state AS processing_state,t.updated_at AS processing_updated_at, t.error AS processing_error,
@@ -521,7 +525,8 @@ export class DashboardStore {
       (SELECT 1 FROM collaborators a WHERE a.book_id=b.id AND a.user_id=?)
       OR ?=1)
       ORDER BY c.created_at DESC`).all(user.id, user.id, user.id, Number(canManageTasks));
-    const tasks = canManageTasks ? this.db.prepare(`SELECT t.*,c.book_id,c.author,b.title,b.owner,(SELECT ac.owner FROM approval_cycles ac WHERE ac.task_id=t.id) AS requester FROM tasks t JOIN changes c ON c.id=t.change_id
+    const tasks = canManageTasks ? this.db.prepare(`SELECT t.*,c.book_id,c.author,b.title,b.owner,
+      ${publicationQueued} AS publicationQueued,(SELECT ac.owner FROM approval_cycles ac WHERE ac.task_id=t.id) AS requester FROM tasks t JOIN changes c ON c.id=t.change_id
       JOIN books b ON b.id=c.book_id ORDER BY t.created_at DESC`).all() : [];
     const editionBooks = this.db.prepare(`SELECT b.* FROM books b WHERE ? OR owner=? OR EXISTS
       (SELECT 1 FROM changes c WHERE c.book_id=b.id AND c.author=? AND c.state='accepted' AND c.kind<>'edition-request')`).all(Number(canManageTasks),user.id,user.id);
@@ -532,7 +537,7 @@ export class DashboardStore {
         const ids = request.items.filter(item => !this.currentAnnotation(request,item,book.revision)).map(item => item.id);
         if (ids.length) needsRecheck.set(request.change.id,ids);
       }
-      const activeTask = this.db.prepare(`SELECT t.id,t.state FROM tasks t JOIN changes c ON c.id=t.change_id WHERE c.book_id=?
+      const activeTask = this.db.prepare(`SELECT t.id,t.state, ${publicationQueued} AS publicationQueued FROM tasks t JOIN changes c ON c.id=t.change_id WHERE c.book_id=?
         AND t.state IN ('queued','running','stop_requested') ORDER BY t.rowid DESC LIMIT 1`).get(book.id) || null;
       return {bookId:book.id,title:book.title,pendingCount:pending.length,activeTask};
     });

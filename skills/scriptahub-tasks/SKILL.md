@@ -23,7 +23,7 @@ Check service status on entry and before external effects/submission. The Create
 | --- | --- | --- |
 | process | Perform the assigned work and reuse matching accepted artifacts. | Submit the exact independently approved package. |
 | terminal | Forward the preserved context along the existing edges. | Report the saved service result. |
-| publication-recovery | Forward the preserved context along the existing edges. | Reconcile the registered package through retry-publication. |
+| publication-recovery | Forward the preserved context along the existing edges. | Preserve the registered package and queue state for publish-books. |
 | cancel | Forward the preserved context along the existing edges. | Reconcile pending publication, then acknowledge the stop through finish when safe. |
 
 Content stages finish their assigned work and hand off to their outgoing edge. An observed stop request or genuine blocker goes through report-task-blocked with retained evidence. The parent reconciles that item and continues its batch.
@@ -136,9 +136,11 @@ Store the book's keywordIds and label arrays in book.json metadata. Keep existin
 
 Use verify-package with finalize=true, the native audit evidence and the exact draft inventory for final approval. Save its returned approval paths. The helper writes the final report and approved inventory, binds their hashes, and uses the actual native findings and report hashes. A changed package requires fresh independent approval.
 
-### Commit and publish the approved package from the robot
+### Queue the approved package
 
-Check service status immediately before publication. A terminal status is forwarded as saved. For a confirmed pending publication, use retry-publication on the same execution. For a confirmed stop with no pending publication, acknowledge it with finish state=cancelled. A processing item needs this execution's approved inventory and final validation. Call retry-publication for the package staged and moderated during final validation. The helper prepares the approved tree through ScriptaHub, creates the commit with the robot's configured Git identity and uses its GitHub credential helper to push. Keep credential material out of prompts, artifacts and task callbacks. If publication or upload is interrupted, check status. When pending is confirmed, reconcile it; if the task is still running with no pending publication, repeat publish with the same approved files to resume an interrupted upload. Preserve uncertainty for parent reconciliation. ScriptaHub confirms success with a completed state and publication receipt. Save the actual service response to run-state/publication-result.json under the task.
+After final validation, upload and moderate the exact approved package. Call queue-publication with the execution ID and save the response in run-state/publication-result.json. A publicationQueued status completes the handoff to the parent. A terminal status is forwarded as saved. For a confirmed stop with no pending publication, acknowledge it with finish state=cancelled. Preserve the existing package and execution on a retry.
+
+The separate scheduled publish-books workflow calls the helper with {}. The helper uses the shared workspace Git clone, the scheduled robot's Git credentials, and the service's commit authorization. Save only publication outcomes. Keep credential material out of prompts and artifacts.
 
 Owners/admins review correction proposals. UserPersisto manages balances and debits before paid edition/fork processing. ScriptaHub grants rewards after confirmed publication, once per new-book request or contributor/book/published edition. Workflow steps leave points accounting to those services.
 

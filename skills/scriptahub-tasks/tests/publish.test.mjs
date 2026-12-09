@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
+import { queuePublication } from '../scripts/robot-publication.mjs';
 import { publishPackage } from '../scripts/run.mjs';
 import { atomicJson } from '../scripts/workflow-checks.mjs';
 
@@ -20,7 +21,7 @@ test('package submission uses exact inventoried bytes and refuses modification o
     await atomicJson('run-state/package-check.json',{ok:true,executionId:inventory.executionId,bookId:'book-one',packageRoot:'package',
       inventory:draft,approval:{inventory:approved.path,validation:validation.path}});
     const input = {executionId:'execution-one',catalogue:'https://github.com/example/books/blob/main/collection.json',branch:'main',packageRoot:'package',inventory:'inventory.json',validation:'validation.json'};
-    let prepared = false, published = false; const received = [];
+    let prepared = false, queued = false; const received = [];
     const call = async (tool,args) => {
       assert.ok(Buffer.byteLength(JSON.stringify({agent:'scriptahubAgent',tool,payload:args}))<=65536,'complete base64 upload request must fit RoboWork callback limit');
       if (tool === 'scriptahub_task_package_prepare') { assert.deepEqual(args.files,inventory.files); prepared = true; return {}; }
@@ -30,9 +31,12 @@ test('package submission uses exact inventoried bytes and refuses modification o
         return {nextOffset:args.offset+chunk.length};
       }
       assert.equal(tool,'scriptahub_task_publish'); assert.equal(args.executionId,input.executionId);
-      assert.deepEqual(Buffer.concat(received),source); published = true; return {state:'completed',publication:{commit:'b'.repeat(40)}};
+      assert.deepEqual(Buffer.concat(received),source); assert.equal(args.action,'enqueue');
+      assert.deepEqual(args.author,{name:'Robot',email:'robot@example.test'});
+      queued = true; return {state:'running',publicationQueued:true};
     };
-    assert.equal((await publishPackage(call,input)).state,'completed'); assert.equal(published,true);
+    const options = {enqueue:(...args)=>queuePublication(...args,{executeGit:async()=>({stdout:'Robot <robot@example.test> 0 +0000'})})};
+    assert.equal((await publishPackage(call,input,options)).publicationQueued,true); assert.equal(queued,true);
     await fs.writeFile('package/book.pdf',Buffer.alloc(source.length));
     await assert.rejects(publishPackage(call,input),/checksum mismatch/);
     await fs.symlink('package','linked');
