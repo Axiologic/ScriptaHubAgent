@@ -7,7 +7,7 @@ import {execFile} from 'node:child_process';
 import {openBrowser} from '../../validate-book/src/browser.mjs';
 import {navigate} from '../../validate-book/src/layout-browser.mjs';
 import {parsePdfGeometry} from '../../validate-book/src/layout-checks.mjs';
-import {renderModeration} from './moderation-render.mjs';
+import {moderationRenderExitCode,renderModeration} from './moderation-render.mjs';
 import {hasReaderWords, readerWords} from './pdf-text.mjs';
 import {bookTypography} from './book-typography.mjs';
 import {renderBookFile} from './render-book-html.mjs';
@@ -198,10 +198,10 @@ try {
     console.log(JSON.stringify({status:'rendered',output:values.output}));
   } else if (command === 'moderation-render' && input && !extra.length && values.output) {
     try {
-      await renderModeration(input,values.output);
+      await renderModeration(input,values.output,() => process.stdout.write('moderation-progress\n'));
     } catch (error) {
       console.error('Moderation rendering: ' + error.message);
-      process.exitCode = /unavailable|ENOENT|timed out/i.test(error.message) ? 1 : 42;
+      process.exitCode = moderationRenderExitCode(error);
     }
   } else {
     if (command !== 'export' || !input || extra.length || !values.output || !values.language) {

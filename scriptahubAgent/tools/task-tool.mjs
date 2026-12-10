@@ -41,6 +41,10 @@ try {
   } else if (tool === 'scriptahub_task_package_prepare') result = publisher.prepare(executor,args,config);
   else if (tool === 'scriptahub_task_package_upload') result = publisher.upload(executor,args);
   else if (tool === 'scriptahub_task_publish') result = await publisher.publish(executor,args,config);
+  else if (tool === 'scriptahub_task_moderate' && (args.action ?? 'next') === 'next') {
+    try { result = await invokeSupervisor(dataDir,{tool,executor,input:args}); }
+    catch { throw Object.assign(new Error('Content moderation is temporarily unavailable.'),{status:503}); }
+  }
   else result = await service[methods[tool]](executor,args);
   process.stdout.write(JSON.stringify(result));
 } catch (error) {

@@ -4,8 +4,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import net from 'node:net';
 import { spawn } from 'node:child_process';
+import { createInterface } from 'node:readline';
 import { DashboardStore } from './dashboard-store.mjs';
 import { TaskExecution } from './task-execution.mjs';
+import { prepareReviewUnits } from './content-moderation.mjs';
 import { ProcessingStore } from './processing-store.mjs';
 import { processingRuntime } from './processing-runtime.mjs';
 import { pruneSnapshots } from './processing-source.mjs';
@@ -124,15 +126,30 @@ export class ProcessingService {
     fs.mkdirSync(this.root,{recursive:true,mode:0o700}); fs.chmodSync(this.root,0o700);
     const rootStat=fs.lstatSync(this.root);if(!rootStat.isDirectory()||rootStat.isSymbolicLink())fail('Invalid processing storage',503);
     this.rootIdentity={dev:rootStat.dev,ino:rootStat.ino};
-    this.store=new DashboardStore(dataDir); this.tasks=new TaskExecution(this.store,dataDir); this.jobs=new ProcessingStore(this.tasks);
-    this.children=new Map(); this.renders=new Map(); this.logMetadata=new Map(); this.draining=false; this.receipt=null;
-    this.available=freeBytes;this.durationMs=2*60*60*1000;this.renderMs=180000;
+    this.moderationRoot=path.resolve(dataDir,'moderation');
+    fs.mkdirSync(this.moderationRoot,{recursive:true,mode:0o700});
+    const moderationStat=fs.lstatSync(this.moderationRoot);
+    if(!moderationStat.isDirectory()||moderationStat.uid!==(process.getuid?.()??0)||(moderationStat.mode&0o777)!==0o700) {
+      fail('Invalid moderation storage',503);
+    }
+    this.store=new DashboardStore(dataDir);
+    this.tasks=new TaskExecution(this.store,dataDir,{prepareModeration:(context,files)=>prepareReviewUnits(context,files,{
+      prepare:async (directory,taskId,filename,output)=>{
+        const result=await this.dispatch('scriptahub_moderation_render',null,{directory,taskId,filename,output},context.signal);
+        return result.rendered;
+      },
+    })});
+    this.jobs=new ProcessingStore(this.tasks);
+    this.children=new Map(); this.renders=new Map(); this.moderationPreparations=new Map();
+    this.logMetadata=new Map(); this.draining=false; this.receipt=null;
+    this.available=freeBytes;this.durationMs=2*60*60*1000;this.renderIdleMs=180000;
     this.owner=processIdentity(process.pid);
     this.store.db.exec('CREATE TABLE IF NOT EXISTS processing_supervisor (id INTEGER PRIMARY KEY CHECK(id=1), pid INTEGER NOT NULL, identity TEXT NOT NULL)');
     try {this.store.transaction(()=>{
       const old=this.store.db.prepare('SELECT pid,identity FROM processing_supervisor WHERE id=1').get();
       if(old && processIdentity(old.pid)===old.identity) fail('Processing supervisor is already running',503);
       this.store.db.prepare('INSERT OR REPLACE INTO processing_supervisor(id,pid,identity) VALUES(1,?,?)').run(process.pid,this.owner);
+      this.store.db.exec('DROP TABLE IF EXISTS task_moderation_prepared_units;');
     });} catch(error) {this.store.close();throw error;}
     try {this.cache=new ProcessingInputCache(dataDir,this.store.db);this.store.transaction(()=>{
       const rows=this.store.db.prepare('SELECT * FROM task_processing_jobs').all();
@@ -160,8 +177,15 @@ export class ProcessingService {
     }
     // This supervisor owns the store now and has no children yet, so no earlier snapshot is in use.
     pruneSnapshots(snapshotRoot);
+    // Sandboxed children die with the previous supervisor. The active rows still fence cancellation during cleanup.
+    this.abandonedModeration=new Set(this.store.db.prepare('SELECT execution_id FROM task_moderation_active').all().map(row=>row.execution_id));
+    this.recoverModerationWorkspaces(true);
     this.cleanupTimer=setInterval(()=>{try{this.expireUploads();this.resumeCleanup();this.withInputCache(()=>this.cache.prune());}catch{console.error('Processing cleanup retry failed');}},60000);this.cleanupTimer.unref();
-    this.uploadMonitor=setInterval(()=>this.cancelStoppedUploads(),250);this.uploadMonitor.unref();
+    this.uploadMonitor=setInterval(()=>{
+      this.cancelStoppedUploads();
+      this.cancelStoppedModeration();
+      this.recoverModerationWorkspaces();
+    },250);this.uploadMonitor.unref();
   }
   // Measures a retained job directory. A directory that stays unreadable after repair must not stop other jobs or startup:
   // the job is charged at least its stored reservation and what was measured, and flagged in the log.
@@ -604,22 +628,29 @@ export class ProcessingService {
     const virtualCwd='/workspace/moderation',prefix=virtualCwd+'/tasks/'+taskId+'/';
     // Nothing awaits between the capture and this pin, so no other capture can prune the snapshot first.
     this.pin(runtime.runtimeId);
-    let result;
+    let result, stalled = false;
     try {
       const plan=this.launchPlan({virtualCwd,taskId,jobDirectory:directory,skill:'book-pdf',args:['moderation-render',prefix+filename,'--output',prefix+output],input:''},runtime.view);
-      const child=spawn(plan.command,plan.args,{detached:true,stdio:'ignore',env:{PATH:'/usr/local/bin:/usr/bin:/bin'}});
+      const child=spawn(plan.command,plan.args,{detached:true,stdio:['ignore','pipe','ignore'],env:{PATH:'/usr/local/bin:/usr/bin:/bin'}});
       const kill=()=>{try {process.kill(-child.pid,'SIGKILL');} catch {}};
       const done=new Promise(resolve=>{child.once('error',()=>resolve({code:null}));child.once('close',(code,childSignal)=>resolve({code,childSignal}));});
       this.renders.set(child,{kill,done});
-      const timer=setTimeout(kill,this.renderMs);signal?.addEventListener('abort',kill,{once:true});
+      const timer=setTimeout(()=>{stalled=true;kill();},this.renderIdleMs);
+      const progress=createInterface({input:child.stdout});
+      progress.on('line',line=>{if(line==='moderation-progress'&&!stalled)timer.refresh();});
+      signal?.addEventListener('abort',kill,{once:true});
       try {result=await done;}
-      finally {clearTimeout(timer);signal?.removeEventListener('abort',kill);this.renders.delete(child);}
+      finally {clearTimeout(timer);progress.close();signal?.removeEventListener('abort',kill);this.renders.delete(child);}
     } finally {this.unpin(runtime.runtimeId);}
+    if(stalled)fail('Moderation render stopped making progress',503);
     if(result.code===0)return {rendered:true};
     if(result.code===42)return {rendered:false};
     fail(`Moderation render failed (${result.childSignal||(result.code===null?'not started':'exit '+result.code)})`,503);
   }
   async dispatch(tool,executor,input,signal) {
+    if(tool==='scriptahub_task_moderate' && (input.action ?? 'next')==='next') {
+      return this.nextModeration(executor,input);
+    }
     if(tool==='scriptahub_moderation_render') {
       // Callers see one generic message; the cause stays in the service log.
       try {return await this.renderModeration(input,signal);}
@@ -635,6 +666,77 @@ export class ProcessingService {
     if(tool==='scriptahub_skill_job_cancel')return this.cancel(executor,input);
     if(tool==='scriptahub_skill_job_release')return this.release(executor,input);
     fail('Invalid processing operation');
+  }
+  async nextModeration(executor,input) {
+    if(this.draining)fail('Processing supervisor is draining',503);
+    const executionId=input.executionId;
+    const row=this.tasks.execution(executor,executionId);
+    const stage=input.stage ?? 'submission';
+    const scope=JSON.stringify([stage,stage==='artifact' ? input.artifactId : null]);
+    let preparation=this.moderationPreparations.get(executionId);
+    if(row.state!=='running'||row.finished_at) {
+      preparation?.controller.abort();
+      if(preparation?.outcome)this.moderationPreparations.delete(executionId);
+      return this.tasks.status(executor,{executionId});
+    }
+    if(this.abandonedModeration.has(executionId))return {status:'preparing'};
+    if(preparation?.scope!==scope) {
+      if(preparation&&!preparation.outcome)return {status:'preparing'};
+      const admitted=this.store.transaction(()=>{
+        const current=this.tasks.execution(executor,executionId);
+        if(current.state!=='running'||current.finished_at)return false;
+        this.store.db.prepare('INSERT INTO task_moderation_active VALUES(?)').run(executionId);
+        return true;
+      });
+      if(!admitted)return this.tasks.status(executor,{executionId});
+      preparation={scope,controller:new AbortController()};
+      const current=preparation;
+      this.moderationPreparations.set(executionId,current);
+      // Short-lived tool calls can join this promise after the original request has returned.
+      current.done=this.tasks.moderateTask(executor,input,{
+        signal:current.controller.signal,directory:this.moderationDirectory(executionId),
+      })
+        .then(result=>({result}),error=>({error})).then(outcome=>{
+          this.store.db.prepare('DELETE FROM task_moderation_active WHERE execution_id=?').run(executionId);
+          current.outcome=outcome;
+        });
+    }
+    let timer;
+    try {
+      await Promise.race([preparation.done,new Promise(resolve=>{timer=setTimeout(resolve,1000);})]);
+    } finally {clearTimeout(timer);}
+    if(!preparation.outcome)return {status:'preparing'};
+    if(this.moderationPreparations.get(executionId)===preparation)this.moderationPreparations.delete(executionId);
+    if(preparation.controller.signal.aborted)return this.tasks.status(executor,{executionId});
+    const {result,error}=preparation.outcome;
+    if(error)throw error;
+    // Review units are stored already. Read them using the caller's requested group size.
+    if(result.status==='review')return this.tasks.moderateTask(executor,input,{readPreparedOnly:true});
+    return result;
+  }
+  moderationDirectory(executionId) {
+    return path.join(this.moderationRoot,'scripta-moderation-'+hash(executionId));
+  }
+  recoverModerationWorkspaces(report=false) {
+    for(const executionId of this.abandonedModeration) {
+      try {
+        fs.rmSync(this.moderationDirectory(executionId),{recursive:true,force:true});
+        this.store.db.prepare('DELETE FROM task_moderation_active WHERE execution_id=?').run(executionId);
+        this.abandonedModeration.delete(executionId);
+      } catch(error) {
+        if(report)console.error('Moderation workspace recovery will retry:',error.code || error.message);
+      }
+    }
+  }
+  cancelStoppedModeration() {
+    try {
+      const state=this.store.db.prepare('SELECT t.state FROM task_executions e JOIN tasks t ON t.id=e.task_id WHERE e.id=?');
+      for(const [executionId,preparation] of this.moderationPreparations) {
+        if(state.get(executionId)?.state==='running')continue;
+        if(preparation.outcome)this.moderationPreparations.delete(executionId);
+        else preparation.controller.abort();
+      }
+    } catch(error) {console.error('Stopped moderation cleanup failed:',error.message);}
   }
   cancelStoppedUploads() {
     try {
@@ -660,6 +762,7 @@ export class ProcessingService {
       Promise.resolve().then(()=>{let request;try{request=JSON.parse(buffer.slice(0,end));}catch{fail('Invalid processing request');}const {tool,executor,input}=request;
       // A paused socket never reports that its peer left. Renders have no job to cancel, so they watch the connection.
       if(tool!=='scriptahub_moderation_render')return this.dispatch(tool,executor,input);
+      connection.setTimeout(0);
       const gone=new AbortController();connection.once('close',()=>gone.abort());connection.removeAllListeners('data');connection.resume();
       return this.dispatch(tool,executor,input,gone.signal);}).then(value=>connection.end(JSON.stringify(value)),error=>connection.end(JSON.stringify({error:error.status?error.message:'Processing operation failed',status:error.status||503,code:error.status===404?'not_found':error.status===409?'conflict':error.status===400?'invalid':error.status===410?'gone':'unavailable',...(error.admissionRejected===true?{admissionRejected:true}:{})})));
     });});
@@ -690,10 +793,12 @@ export class ProcessingService {
     this.draining=true;clearInterval(this.cleanupTimer);clearInterval(this.uploadMonitor);
     if(this.preflightChild) {try{process.kill(-this.preflightChild.pid,'SIGKILL');}catch{} try{await this.preflightPromise;}catch{}}
     for(const connection of this.connections || [])connection.destroy();
+    for(const preparation of this.moderationPreparations.values())preparation.controller.abort();
     for(const record of this.children.values())this.stop(record,'Supervisor draining');
     for(const render of this.renders.values())render.kill();
     await Promise.all([...this.children.values()].map(record=>new Promise(resolve=>record.child.once('close',resolve))));
     await Promise.all([...this.renders.values()].map(render=>render.done));
+    await Promise.all([...this.moderationPreparations.values()].map(preparation=>preparation.done));
     await new Promise(resolve=>this.server?.close(resolve) ?? resolve());
     this.store.db.prepare('DELETE FROM processing_supervisor WHERE id=1 AND pid=? AND identity=?').run(process.pid,this.owner);this.store.close();this.closedStore=true;
   }

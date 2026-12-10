@@ -37,12 +37,13 @@ test('a moderation group fetches visual files only for units that have an image'
   const calls = [];
   const result = await moderateContent(async (_tool, payload) => {
     calls.push(payload.action);
+    if (calls.length === 1) return {status:'preparing'};
     if (payload.action === 'next') return {status:'review',units:[{position:0,text:'Text only'},visual]};
     assert.equal(payload.position,visual.position);
     assert.equal(payload.digest,visual.digest);
     return {size:3,nextOffset:3,data:Buffer.from('png').toString('base64')};
   },{executionId:context.executionId,stage:'submission',action:'next',batchSize:4,taskDirectory});
-  assert.deepEqual(calls,['next','image']);
+  assert.deepEqual(calls,['next','next','image']);
   assert.equal(result.units[0].image,undefined);
   assert.equal(await fs.readFile(result.units[1].image,'utf8'),'png');
 }));

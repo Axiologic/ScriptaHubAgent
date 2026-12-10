@@ -61,7 +61,9 @@ export class TaskExecution {
       execution_id TEXT NOT NULL REFERENCES task_executions(id), stage TEXT NOT NULL,
       package_digest TEXT NOT NULL, policy_version INTEGER NOT NULL, position INTEGER NOT NULL,
       digest TEXT NOT NULL, change_id TEXT, file TEXT NOT NULL, text TEXT NOT NULL, image BLOB,
-      approved INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(execution_id,stage,position));`);
+      approved INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(execution_id,stage,position));
+      CREATE TABLE IF NOT EXISTS task_moderation_active (
+      execution_id TEXT PRIMARY KEY REFERENCES task_executions(id));`);
     createModerationArtifactTables(store);
     createPublicationTables(store);
     createProcessingTables(store);
@@ -270,7 +272,7 @@ export class TaskExecution {
     }
     return files;
   }
-  async moderateTask(executor,{executionId,stage='submission',action='next',position,digest,verdict,category,offset=0,batchSize,verdicts,...artifact} = {}) {
+  async moderateTask(executor,{executionId,stage='submission',action='next',position,digest,verdict,category,offset=0,batchSize,verdicts,...artifact} = {},{signal,directory,readPreparedOnly=false}={}) {
     const preview = stage === 'artifact';
     if (!['submission','package','artifact'].includes(stage)
       || !['status','next','image','record','record-batch',...(preview ? ['prepare','upload','discard'] : [])].includes(action)) fail('Invalid moderation operation');
@@ -350,38 +352,47 @@ export class TaskExecution {
     if (action === 'next') {
       let review = nextReview();
       if (review) return review;
+      if (readPreparedOnly) return {status:'preparing'};
       const files = preview ? moderationArtifact(db,executionId,action,artifact)
         : await this.moderationFiles(executor,row,stage,publication);
-      const prepared = await this.prepareModeration({taskId:row.task_id,stage,dataDir:this.dataDir},files);
-      const current = this.execution(executor,executionId);
-      if (current.state !== 'running' || current.finished_at) return this.status(executor,{executionId});
-      if (this.moderationPassed(executionId,stage,packageDigest)) return {status:'passed'};
-      review = nextReview();
-      if (review) return review;
-      if (prepared.finding) return rejectUnit(prepared.finding.category,prepared.finding.changeId);
-      if (!prepared.units.length) fail('No material was prepared for moderation',409);
-      const fingerprints = new Set();
-      const pending = prepared.units.filter(({fingerprint}) => {
-        if (!fingerprint) return true;
-        if (fingerprints.has(fingerprint) || seen.get(executionId,policyVersion,fingerprint)) return false;
-        fingerprints.add(fingerprint);
-        return true;
-      });
-      return this.store.transaction(() => {
+      const consumeUnits = units => this.store.transaction(() => {
         const current = this.execution(executor,executionId);
         if (current.state !== 'running' || current.finished_at) return this.status(executor,{executionId});
+        signal?.throwIfAborted();
         if (this.moderationPassed(executionId,stage,packageDigest)) return {status:'passed'};
         if (preview) activeModerationArtifact(db,executionId,artifact.artifactId);
         const saved = nextReview();
         if (saved) return saved;
-        if (!pending.length) return savePassed();
+        const fingerprints = new Set();
+        let preparedCount = 0, pendingCount = 0;
         db.prepare('DELETE FROM task_moderation_units WHERE execution_id=? AND stage=?').run(executionId,stage);
         const insert = db.prepare(`INSERT INTO task_moderation_units
           (execution_id,stage,package_digest,policy_version,position,digest,change_id,file,text,image,fingerprint)
           VALUES(?,?,?,?,?,?,?,?,?,?,?)`);
-        pending.forEach((item,index) => insert.run(...key,index,item.digest,item.changeId,item.file,item.text,item.image,item.fingerprint ?? null));
-        return nextReview();
+        // The iterable reads one image at a time. A read or insert error rolls back the entire review.
+        for (const {fingerprint,digest,changeId,file,text,image} of units) {
+          signal?.throwIfAborted();
+          preparedCount++;
+          if (fingerprint) {
+            if (fingerprints.has(fingerprint) || seen.get(executionId,policyVersion,fingerprint)) continue;
+            fingerprints.add(fingerprint);
+          }
+          insert.run(...key,pendingCount++,digest,changeId,file,text,image,fingerprint ?? null);
+        }
+        if (!preparedCount) fail('No material was prepared for moderation',409);
+        return pendingCount ? nextReview() : savePassed();
       });
+      signal?.throwIfAborted();
+      const prepared = await this.prepareModeration({taskId:row.task_id,stage,dataDir:this.dataDir,signal,directory,consumeUnits},files);
+      const current = this.execution(executor,executionId);
+      if (current.state !== 'running' || current.finished_at) return this.status(executor,{executionId});
+      signal?.throwIfAborted();
+      if (prepared.review) return prepared.review;
+      if (this.moderationPassed(executionId,stage,packageDigest)) return {status:'passed'};
+      review = nextReview();
+      if (review) return review;
+      if (prepared.finding) return rejectUnit(prepared.finding.category,prepared.finding.changeId);
+      return consumeUnits(prepared.units);
     }
     const approve = unit => {
       db.prepare(`UPDATE task_moderation_units SET approved=1,image=NULL,text='' WHERE ${scope} AND position=?`).run(...key,unit.position);
@@ -499,6 +510,9 @@ export class TaskExecution {
         return this.status(executor, { executionId });
       }
       requireNoActiveProcessing(this.store, executionId);
+      if (state === 'cancelled' && this.store.db.prepare('SELECT 1 FROM task_moderation_active WHERE execution_id=?').get(executionId)) {
+        fail('Moderation must stop before cancelling the task',409);
+      }
       const packageRow = this.store.db.prepare('SELECT commit_id,push_state,receipt,lease_until,lease_owner,retry_at,queued_at FROM task_publications WHERE execution_id=?').get(executionId);
       if (state === 'completed' && (!publication || !packageRow?.receipt)) fail('Only ScriptaHub can complete a confirmed publication', 409);
       const abandoning = abandonQueuedPublication && packageRow?.queued_at != null && !packageRow.receipt;

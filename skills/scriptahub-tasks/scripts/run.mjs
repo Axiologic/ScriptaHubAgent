@@ -14,6 +14,7 @@ import { constants } from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import http from 'node:http';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
 const operations = { claim: 'scriptahub_task_claim', status: 'scriptahub_task_status', finish: 'scriptahub_task_finish' };
@@ -223,8 +224,17 @@ async function uploadModerationArtifact(call, {executionId, taskDirectory, file,
                 if (response.nextOffset !== offset) throw new Error('Invalid moderation upload acknowledgement');
             }
         }
-        return {artifactId,...await call(tool,{...payload,action:'next',artifactId,batchSize})};
+        return {artifactId,...await nextModeration(call,{...payload,action:'next',artifactId,batchSize})};
     });
+}
+
+async function nextModeration(call,payload) {
+    let result = await call('scriptahub_task_moderate',payload);
+    while (result.status === 'preparing') {
+        await delay(250);
+        result = await call('scriptahub_task_moderate',payload);
+    }
+    return result;
 }
 
 export async function moderateContent(call,input) {
@@ -233,7 +243,7 @@ export async function moderateContent(call,input) {
     if (action !== 'image') {
         const result = stage === 'artifact' && action === 'prepare'
             ? await uploadModerationArtifact(call,input)
-            : await call('scriptahub_task_moderate',payload);
+            : (action ?? 'next') === 'next' ? await nextModeration(call,payload) : await call('scriptahub_task_moderate',payload);
         if (result.status !== 'review' || !Array.isArray(result.units)) return result;
         for (const unit of result.units) {
             if (!unit.imageSize) continue;
@@ -352,7 +362,9 @@ async function main() {
     }
     if (operation === 'claim' || operation === 'batch-next') await requirePreflight();
     client = await loadClient();
-    const call = async (tool, args) => unwrap(await client.callTool(tool, args, { timeoutMs: ['scriptahub_task_publish','scriptahub_task_moderate'].includes(tool) ? 600000 : 90000 }));
+    const call = async (tool, args) => unwrap(await client.callTool(tool, args, {
+        timeoutMs: ['scriptahub_task_publish','scriptahub_task_moderate'].includes(tool) ? 600000 : 90000
+    }));
     if (operation === 'claim' || operation === 'batch-next') await preflight(await call('scriptahub_skills_preflight',{}));
     if (operation === 'exec') { process.exitCode = await runRemoteSkill(input,call); return; }
     if (operation === 'exec-sequence') { process.exitCode = await runRemoteSequence(input,call); return; }

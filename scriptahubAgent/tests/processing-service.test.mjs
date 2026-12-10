@@ -800,12 +800,180 @@ test('a task artifact review reaches the supervisor renderer through moderateTas
   assert.equal((await tasks.moderateTask(owner,{...artifact,artifactId,action:'record',position:unit.position,digest:unit.digest,verdict:'passed'})).status,'passed');
 });
 
-test('a moderation render that exceeds its time limit is killed, and a cancelled request never starts one',async t=>{
-  const f=await moderation(t,'setInterval(()=>{},1000)'),{invokeSupervisor}=await import('../processing-ipc.mjs');f.service.renderMs=100;
+test('moderation imports individual images in one transaction and rolls back an incomplete review',async t=>{
+  const f=await moderation(t,RENDERED+`
+    fs.writeFileSync(out+'/second.png','second');
+    fs.writeFileSync(out+'/units.json',JSON.stringify([{image:'page.png'},{image:'second.png'}]));
+  `);
+  const tasks=f.service.tasks,db=f.service.store.db;
+  const file='sources/book.html',bytes=Buffer.from('<p>Book</p>');
+  tasks.saveModeration('execution','submission');
+  const artifact={executionId:'execution',stage:'artifact'};
+  const {artifactId}=await tasks.moderateTask(owner,{...artifact,action:'prepare',file,
+    files:[{path:file,sha256:hash(bytes),size:bytes.length}]});
+  await tasks.moderateTask(owner,{...artifact,artifactId,action:'upload',file,offset:0,data:bytes.toString('base64')});
+  const next=()=>f.service.nextModeration(owner,{...artifact,artifactId,action:'next',batchSize:2});
+  const published=db.prepare('SELECT count(*) AS count FROM task_moderation_units');
+  const prepare=tasks.prepareModeration;
+  let interrupt=true,delivered=0;
+  tasks.prepareModeration=(context,files)=>prepare({...context,consumeUnits:units=>context.consumeUnits((function*(){
+    for (const unit of units) {
+      yield unit;
+      assert.equal(published.get().count,++delivered);
+      if(interrupt)throw Error('Interrupted after first image');
+    }
+  })())},files);
+  await assert.rejects(next(),/Interrupted after first image/);
+  assert.equal(published.get().count,0);
+  await assert.rejects(fs.access(f.seen[0].input.jobDirectory),{code:'ENOENT'});
+  interrupt=false;
+  delivered=0;
+  const result=await next();
+  assert.equal(result.status,'review');
+  assert.deepEqual(result.units.map(unit=>unit.imageSize),[5,6]);
+  assert.equal(published.get().count,2);
+  assert.equal(delivered,2);
+  await assert.rejects(fs.access(f.seen[1].input.jobDirectory),{code:'ENOENT'});
+});
+
+test('short moderation requests share one renderer and return its review after a retry',async t=>{
+  const f=await moderation(t,`
+    const timer=setInterval(()=>{
+      if(!require('fs').existsSync(process.argv[1]+'/resume-test'))return;
+      clearInterval(timer);
+      ${RENDERED}
+    },20);
+  `);
+  const {invokeSupervisor}=await import('../processing-ipc.mjs'),tasks=f.service.tasks;
+  const bytes=Buffer.from('<p>Book</p>'),file='sources/book.html';
+  tasks.saveModeration('execution','submission');
+  const artifact={executionId:'execution',stage:'artifact'};
+  const {artifactId}=await tasks.moderateTask(owner,{...artifact,action:'prepare',file,
+    files:[{path:file,sha256:hash(bytes),size:bytes.length}]});
+  await tasks.moderateTask(owner,{...artifact,artifactId,action:'upload',file,offset:0,data:bytes.toString('base64')});
+  const next=options=>invokeSupervisor(f.source.dataDir,{tool:'scriptahub_task_moderate',executor:owner,
+    input:{...artifact,artifactId,action:'next',...options}});
+  const prepare=f.service.tasks.prepareModeration;
+  f.service.tasks.prepareModeration=async ()=>{
+    throw Object.assign(new Error('Content moderation is temporarily unavailable.'),{status:503});
+  };
+  assert.equal((await next()).status,503);
+  assert.equal(tasks.status(owner,{executionId:'execution'}).state,'running');
+  f.service.tasks.prepareModeration=prepare;
+  const replies=await Promise.all([next(),next({batchSize:2})]);
+  assert.deepEqual(replies,[{status:'preparing'},{status:'preparing'}]);
+  assert.equal(f.seen.length,1);
+  assert.equal(f.service.renders.size,1);
+  await fs.writeFile(path.join(f.seen[0].input.jobDirectory,'resume-test'),'');
+  const [single,group]=await Promise.all([next(),next({batchSize:2})]);
+  assert.equal(single.status,'review');
+  assert.equal(group.units[0].digest,single.digest);
+  assert.equal(f.seen.length,1);
+  assert.equal(f.service.renders.size,0);
+});
+
+test('a moderation render that stops making progress is killed, and a cancelled request never starts one',async t=>{
+  const f=await moderation(t,'setInterval(()=>console.log("diagnostic"),25)'),{invokeSupervisor}=await import('../processing-ipc.mjs');
+  f.service.renderIdleMs=300;
   await assert.rejects(f.review('book.html'),{status:503,code:'MODERATION_UNAVAILABLE'});
   assert.equal(f.service.pins.size,0);assert.equal(f.service.renders.size,0);
   await assert.rejects(invokeSupervisor(f.source.dataDir,{tool:'scriptahub_moderation_render',input:{}},{signal:AbortSignal.abort()}),{name:'AbortError'});
   assert.equal(f.seen.length,1);
+});
+
+test('Stop task waits for the renderer and retries failed moderation cleanup',async t=>{
+  const f=await moderation(t,"require('fs').writeFileSync(process.argv[1]+'/pid',String(process.pid));setInterval(()=>{},1000)");
+  const {invokeSupervisor}=await import('../processing-ipc.mjs'),tasks=f.service.tasks;
+  const bytes=Buffer.from('<p>Book</p>'),file='sources/book.html';
+  tasks.saveModeration('execution','submission');
+  const artifact={executionId:'execution',stage:'artifact'};
+  const {artifactId}=await tasks.moderateTask(owner,{...artifact,action:'prepare',file,
+    files:[{path:file,sha256:hash(bytes),size:bytes.length}]});
+  await tasks.moderateTask(owner,{...artifact,artifactId,action:'upload',file,offset:0,data:bytes.toString('base64')});
+  const remove=fs.rm;
+  let attempts=0;
+  t.mock.method(fs,'rm',async (target,options)=>{
+    if(target===f.seen[0]?.input.jobDirectory && ++attempts===1) {
+      throw Object.assign(Error('Temporary cleanup failure'),{code:'EBUSY'});
+    }
+    return remove(target,options);
+  });
+  const next=()=>invokeSupervisor(f.source.dataDir,{tool:'scriptahub_task_moderate',executor:owner,
+    input:{...artifact,artifactId,action:'next'}});
+  assert.deepEqual(await next(),{status:'preparing'});
+  const directory=f.seen[0].input.jobDirectory;
+  let pid;
+  await until(async()=>(pid=Number(await fs.readFile(path.join(directory,'pid'),'utf8').catch(()=>''))));
+  const row=tasks.execution(owner,'execution');
+  f.service.store.db.prepare("UPDATE tasks SET state='stop_requested' WHERE id=?").run(row.task_id);
+  tasks.reconcileStops();
+  assert.equal(tasks.status(owner,artifact).state,'stop_requested');
+  f.service.cancelStoppedModeration();
+  await until(()=>f.service.renders.size===0 && attempts>=1);
+  assert.throws(()=>process.kill(pid,0),{code:'ESRCH'});
+  tasks.reconcileStops();
+  assert.equal(tasks.status(owner,artifact).state,'stop_requested');
+  await fs.access(directory);
+  await until(()=>!f.service.store.db.prepare('SELECT 1 FROM task_moderation_active').get());
+  assert.equal(attempts,2);
+  await assert.rejects(fs.access(directory),{code:'ENOENT'});
+  tasks.reconcileStops();
+  assert.equal((await next()).state,'cancelled');
+  assert.equal(f.seen.length,1);
+});
+
+test('moderation can exceed the idle window when the same renderer keeps making progress',async t=>{
+  const f=await moderation(t,`
+    let completed = 0;
+    const timer = setInterval(() => {
+      console.log('moderation-progress');
+      if (++completed === 10) {
+        clearInterval(timer);
+        ${RENDERED}
+      }
+    }, 75);
+  `);
+  f.service.renderIdleMs=500;
+  assert.equal((await f.review('book.html')).units[0].text,'Readable page');
+  assert.equal(f.seen.length,1);
+  assert.equal(f.service.renders.size,0);
+});
+
+test('supervisor restart recovers abandoned captures before cancelling a stopped task',async t=>{
+  const f=await fixture(t,'process.exit(0)');
+  const directory=f.service.moderationDirectory('execution');
+  const capture=path.join(directory,'moderation-output','0','partial.png');
+  const unrelated=path.join(f.service.moderationRoot,'unrelated.png');
+  const db=f.service.store.db;
+  db.prepare('INSERT INTO task_moderation_active VALUES(?)').run('execution');
+  await fs.mkdir(path.dirname(capture),{recursive:true,mode:0o700});
+  await fs.writeFile(capture,'unfinished capture');
+  await fs.writeFile(unrelated,'keep');
+  // The persisted row and partial files are the state left behind by a killed supervisor.
+  await f.service.drain();
+
+  const fsSync=(await import('node:fs')).default;
+  const remove=fsSync.rmSync;
+  let blocked=true;
+  t.mock.method(fsSync,'rmSync',(target,options)=>{
+    if(target===directory && blocked)throw Object.assign(Error('Temporary cleanup failure'),{code:'EBUSY'});
+    return remove(target,options);
+  });
+  const reopened=new ProcessingService(f.source.dataDir,f.options);
+  try {
+    assert.deepEqual(await reopened.nextModeration(owner,{executionId:'execution'}),{status:'preparing'});
+    assert.equal(reopened.renders.size,0);
+    reopened.store.db.prepare("UPDATE tasks SET state='stop_requested' WHERE id=?").run('task');
+    reopened.tasks.reconcileStops();
+    assert.equal(reopened.tasks.status(owner,{executionId:'execution'}).state,'stop_requested');
+    assert.equal(await fs.readFile(capture,'utf8'),'unfinished capture');
+    blocked=false;
+    await until(()=>!reopened.store.db.prepare('SELECT 1 FROM task_moderation_active').get());
+    await assert.rejects(fs.access(directory),{code:'ENOENT'});
+    assert.equal(await fs.readFile(unrelated,'utf8'),'keep');
+    reopened.tasks.reconcileStops();
+    assert.equal(reopened.tasks.status(owner,{executionId:'execution'}).state,'cancelled');
+  } finally {await reopened.drain();}
 });
 
 test('moderation separates unreviewable material from an unavailable renderer',async t=>{

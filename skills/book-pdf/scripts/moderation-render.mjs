@@ -7,7 +7,11 @@ import {openBrowser} from '../../validate-book/src/browser.mjs';
 import {navigate} from '../../validate-book/src/layout-browser.mjs';
 
 const execute = promisify(execFile);
-const maxPages = 500;
+export function moderationRenderExitCode(error) {
+  const unavailable = error.killed || /unavailable|ENOENT|timed out|CDP timeout:|Font\/image loading did not finish/i.test(error.message);
+  return unavailable ? 1 : 42;
+}
+
 const captureOverlap = 100;
 const captureCount = (length, size) => Math.ceil(Math.max(1, length - captureOverlap) / (size - captureOverlap));
 export function captureOffsets(length, size) {
@@ -86,42 +90,46 @@ function* captureTiles({x=0,y=0,width,height}) {
   }
 }
 
-async function renderPdf(input, output, units) {
+async function renderPdf(input, output, units, onProgress) {
   const {stdout} = await execute('pdfinfo',[input],{timeout:12000});
   const pages = Number(/^Pages:\s+(\d+)/m.exec(stdout)?.[1]);
-  if (!pages || pages > maxPages) throw Error('Unsupported PDF page count');
+  if (!Number.isSafeInteger(pages) || pages < 1) throw Error('Invalid PDF page count');
+  onProgress();
   for (let page=1;page<=pages;page++) {
     const range = ['-f',String(page),'-l',String(page)];
     const image = 'page-' + page;
     await execute('pdftoppm',[...range,'-singlefile','-scale-to','1700','-png',input,path.join(output,image)],{timeout:15000});
     const {stdout:text} = await execute('pdftotext',[...range,input,'-'],{timeout:12000,maxBuffer:1024*1024});
     units.push({image:image+'.png',text});
+    onProgress();
   }
 }
 
-async function renderVisual(input, output, units) {
+async function renderVisual(input, output, units, onProgress) {
   const html = /\.x?html?$/i.test(input);
   const browser = await openBrowser(process.env.VALIDATEBOOK_CHROMIUM || 'chromium-browser');
   try {
     await browser.send('Emulation.setDeviceMetricsOverride',{width:1200,height:1000,deviceScaleFactor:1,mobile:false});
     await navigate(browser,input);
+    onProgress();
     const info = await browser.evaluate(`(${inspectModerationDocument.toString()})(${html})`);
     if (info.missing || !info.width || !info.height) throw Error('Unrenderable image');
     let regions = info.regions && (info.regions.length || info.text.trim()) ? info.regions : [info];
     const tileCount = boxes => boxes.reduce((count,box) => count + captureCount(box.height,1000) * captureCount(box.width,1200),0);
     if (info.regions && tileCount(regions) > tileCount([info])) regions = [info];
-    if (tileCount(regions) > maxPages) throw Error('Too many visual tiles');
+    onProgress();
     for (const region of regions) for (const clip of captureTiles(region)) {
       const image = 'tile-' + units.length + '.png';
       const {data} = await browser.send('Page.captureScreenshot',{format:'png',captureBeyondViewport:true,clip});
       await fs.writeFile(path.join(output,image),Buffer.from(data,'base64'));
       units.push({image,text:''});
+      onProgress();
     }
     if ((html || /\.svg$/i.test(input)) && info.text.trim()) units.push({text:info.text});
   } finally { await browser.close(); }
 }
 
-export async function renderModeration(input, output) {
+export async function renderModeration(input, output, onProgress) {
   const root = await fs.realpath(process.cwd());
   input = await fs.realpath(input);
   output = path.resolve(output);
@@ -136,8 +144,9 @@ export async function renderModeration(input, output) {
     await execute(process.execPath,[fileURLToPath(new URL('../../doc2pdf/scripts/doc2pdf.mjs',import.meta.url)),
       'convert',input,'--output',pdf],{timeout:90000,maxBuffer:65536});
     input = pdf;
+    onProgress();
   }
-  if (/\.pdf$/i.test(input)) await renderPdf(input,output,units);
+  if (/\.pdf$/i.test(input)) await renderPdf(input,output,units,onProgress);
   else if (/\.(?:html?|xhtml|svg|png|jpe?g|webp|bmp|ico)$/i.test(input)) {
     if (/\.(?:png|webp|svg)$/i.test(input)) {
       const bytes = await fs.readFile(input);
@@ -146,7 +155,7 @@ export async function renderModeration(input, output) {
         throw Error('Animated artwork requires a frame-by-frame review');
       }
     }
-    await renderVisual(input,output,units);
+    await renderVisual(input,output,units,onProgress);
   }
   else throw Error('Unsupported moderation format');
   await fs.writeFile(path.join(output,'units.json'),JSON.stringify(units));

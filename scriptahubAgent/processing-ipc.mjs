@@ -17,7 +17,9 @@ export async function invokeSupervisor(dataDir,request,{signal}={}) {
   signal?.throwIfAborted();
   return new Promise((resolve,reject)=>{
     const socket=net.createConnection({path:processingSocketPath(dataDir),signal});let response='';
-    socket.setTimeout(610000,()=>socket.destroy(new Error('Processing supervisor timeout')));
+    if (request.tool !== 'scriptahub_moderation_render') {
+      socket.setTimeout(610000,()=>socket.destroy(new Error('Processing supervisor timeout')));
+    }
     socket.once('connect',()=>socket.write(JSON.stringify(request)+'\n'));
     socket.on('data',bytes=>{response+=bytes.toString('utf8');if(Buffer.byteLength(response)>300000)socket.destroy(new Error('Processing response too large'));});
     socket.once('error',reject);
