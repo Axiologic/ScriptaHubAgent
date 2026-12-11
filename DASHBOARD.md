@@ -2,7 +2,7 @@
 
 The authenticated `/account/dashboard.html` page owns My books, Change requests, Tasks and History. Account security remains on `/account/index.html` in UserPersisto. The catalogue and reader remain public.
 
-The manifest declares `routerAccess.entryPath` as the public server entry. Ploinky validates that declaration against the agent's enabled HTTP routes and uses it when the application is selected for the Router root. The embedded account's sign-out link derives its return destination from the deployed application root and retains the current account page separately for Cancel. Agent-port mounts include their auth selector; dedicated hosts retain the Router's host-bound context. Authentication and logout mutation proofs remain Router-owned.
+The manifest declares `routerAccess.entryPath` as the public server entry. Ploinky validates that declaration against the agent's enabled HTTP routes and uses it when the application is selected for the Router root. The embedded account's sign-out link derives its return destination from the deployed application root and retains the current account page separately for Cancel. Login and logout links carry no `agent` selector: ScriptaHub uses the Router's SSO session, which is the same for every agent on a host, and a host bound to another agent (such as an Explorer host serving ScriptaHub's agent-port mount) refuses a different selector with `auth_route_context_mismatch`. Authentication and logout mutation proofs remain Router-owned.
 
 ## Ownership and access
 
