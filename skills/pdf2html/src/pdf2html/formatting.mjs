@@ -16,9 +16,13 @@ const max = (words, key) => Math.max(...words.map(word => word[key]));
 export function formatBlocks($, section, page, aligned, profile, fonts) {
   $(section).find('h1,h2,h3,h4,h5,h6').each((_, block) => {
     const words = blockWords(block, page, aligned);
-    if (!words.length) { block.name = 'p'; return; }
+    const wordHeading = block.attribs['data-docx-block'] !== undefined;
+    if (!words.length) {
+      if (!wordHeading) block.name = 'p';
+      return;
+    }
     const size = median(words.map(word => word.size_pt)), ratio = profile.body_size_pt ? size / profile.body_size_pt : 1;
-    block.name = ratio >= 1.8 ? 'h1' : ratio >= 1.35 ? 'h2' : ratio >= 1.12 ? 'h3' : 'p';
+    if (!wordHeading) block.name = ratio >= 1.8 ? 'h1' : ratio >= 1.35 ? 'h2' : ratio >= 1.12 ? 'h3' : 'p';
     setStyle(block, 'font-size', relativeSize(size, profile.body_size_pt));
   });
   const faces = new Map(fonts.map(font => [font.source_name, font]));

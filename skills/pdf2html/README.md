@@ -104,3 +104,5 @@ When PDF2HTML_RUNTIME_ROOT is set, convert and check verify readiness and never 
 ## Source punctuation alignment
 
 Restore source punctuation on exactly aligned text. If a damaged or cross-page opening interrupts alignment, resume only at a unique exact six-token context in both streams within 32 tokens; preserve unmatched words. Restore a dropped internal compound hyphen to its exact source spelling. A lone numeric folio uses explicit extractor page provenance rather than ambiguous neighbouring text votes. These conversion operations do not certify manuscript fidelity.
+
+For DOCX converted through doc2pdf, reflow conversion accepts `--word-structure FILE` with `--output` and one PDF. The PDF hash must match the private evidence. The renderer restores Word paragraph boundaries and heading levels where the ordered text matches. It retains PDF page boundaries, inline markup and assets, and reports unmatched blocks without adding or replacing text.

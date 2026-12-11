@@ -221,6 +221,9 @@ export async function prepare(root, options = {}) {
     // shared reader stylesheet), or bundled per-book when none is configured.
     const sharedFontsDir = options['shared-fonts'] || process.env.VALIDATEBOOK_SHARED_FONTS;
     const unresolved = [];
+    if(pagePresentation&&!pagePresentation.margins){
+      unresolved.push(issue('en','source_page_padding_unmeasurable','document','Source text does not establish page padding. Page dimensions, content and rendering are still audited.',{severity:'warning',...pagePresentation.evidence}));
+    }
     const expectedCurrent = new Map(initialInputs.map(i => [i.file, i.sha256]));
     async function backupOriginal(item) {
       if (backups.some(b => b.file === item.file)) return;

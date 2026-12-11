@@ -418,17 +418,25 @@ export function sourcePagePresentation(xml) {
   for(const p of pages)for(const key of new Set(p.rows.filter(r=>r.top>p.height*.88).map(r=>runningMatterKey(r.text)).filter(Boolean)))runningFooters.set(key,(runningFooters.get(key)||0)+1);
   for(const p of pages)p.rows=p.rows.filter(r=>!(r.top<p.height*.06&&runningHeaders.get(r.text)>=3)&&!(r.top>p.height*.88&&runningFooters.get(runningMatterKey(r.text))>=3));
   const dense=pages.filter(p=>p.rows.length>=12),wide=dense.flatMap(p=>p.rows.filter(r=>r.width>p.width*.6));
-  if(dense.length<2||wide.length<20)throw Error('Insufficient recurring source bounds for page padding');
-  const width=pages[0].width,height=pages[0].height;
+  const width=pages[0]?.width,height=pages[0]?.height;
+  if(!Number.isFinite(width)||!Number.isFinite(height)||width<=0||height<=0)throw Error('Invalid source PDF page dimensions');
   if(pages.some(p=>p.width!==width||p.height!==height))throw Error('Mixed PDF page sizes require an explicit page geometry plan');
-  // Paragraph first lines can be more numerous than continuation lines. Use each
-  // dense page's left envelope, not the most frequent row indent.
-  const left=mode(dense.map(p=>Math.min(...p.rows.filter(r=>r.width>p.width*.6).map(r=>r.left))).filter(Number.isFinite)),right=width-mode(wide.map(r=>r.left+r.width));
-  const top=mode(dense.map(p=>Math.min(...p.rows.map(r=>r.top))));
-  const bottoms=dense.map(p=>Math.max(...p.rows.map(r=>r.top+r.height))).sort((a,b)=>a-b);
-  const bottom=height-bottoms[Math.floor((bottoms.length-1)*.95)];
-  const margins={top,right,bottom,left};
-  if(Object.values(margins).some(n=>!Number.isFinite(n)||n<0)||left+right>width*.5||top+bottom>height*.4)throw Error('Ambiguous source page margins');
+  let margins=null;
+  let marginEvidence='insufficient_recurring_text';
+  if(dense.length>=2&&wide.length>=20){
+    // Use each dense page's left envelope rather than its most frequent indent.
+    const left=mode(dense.map(p=>Math.min(...p.rows.filter(r=>r.width>p.width*.6).map(r=>r.left))).filter(Number.isFinite));
+    const right=width-mode(wide.map(r=>r.left+r.width));
+    const top=mode(dense.map(p=>Math.min(...p.rows.map(r=>r.top))));
+    const bottoms=dense.map(p=>Math.max(...p.rows.map(r=>r.top+r.height))).sort((a,b)=>a-b);
+    const bottom=height-bottoms[Math.floor((bottoms.length-1)*.95)];
+    const candidate={top,right,bottom,left};
+    if(Object.values(candidate).every(n=>Number.isFinite(n)&&n>=0)&&left+right<=width*.5&&top+bottom<=height*.4){
+      margins=candidate;
+      marginEvidence='recurring_text';
+    }else marginEvidence='ambiguous_text_bounds';
+  }
+  const left=margins?.left??pages.reduce((edge,page)=>page.rows.reduce((value,row)=>Number.isFinite(row.left)?Math.min(value,row.left):value,edge),width);
   const contents=[];
   let contentsNote='';
   const compactExact=value=>value.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,'');
@@ -503,7 +511,7 @@ export function sourcePagePresentation(xml) {
   const contentsFontSize=mode(entries.map(r=>r.size));
   const contentsLineHeight=mode(entries.flatMap(row=>row.lineAdvances||[]))||contentsFontSize*1.45;
   const images=pages.flatMap(page=>page.images.map(image=>({...image,page:page.number}))).filter(image=>image.width>0&&image.height>0);
-  return {width,height,margins,evidence:{densePages:dense.length,wideRows:wide.length},contents,contentsNote,contentsLineHeight,contentsFontSize,images};
+  return {width,height,margins,evidence:{densePages:dense.length,wideRows:wide.length,marginEvidence},contents,contentsNote,contentsLineHeight,contentsFontSize,images};
 }
 
 // Scale source images with the page instead of leaving converted pixel widths
@@ -750,7 +758,7 @@ export function applyContentsPresentation({profile,language='en',mapping=[]}) {
 }
 
 export function pagePaddingDifferences(layout,profile,language='en') {
-  if(!profile||language!=='en')return [];
+  if(!profile?.margins||language!=='en')return [];
   return (layout.pagination?.pages||[]).filter(page=>!page.padding||page.padding.some((value,i)=>Math.abs(value/page.width-(page.cover?0:profile.margins[['top','right','bottom','left'][i]]/profile.width))>.002)).map(page=>({page:page.number,width:layout.width,padding:page.padding,expected:profile.margins}));
 }
 
@@ -782,12 +790,12 @@ ${[...new Set(contents.map(r=>r.indent))].sort((a,b)=>a-b).map((indent,i)=>`[dat
 
 export function paginationCss({width,height,margins,contents=[],contentsLineHeight,contentsFontSize}) {
   if(!Number.isFinite(width)||!Number.isFinite(height)||width<=0||height<=0)throw Error('Source PDF page dimensions required');
-  const padding=margins?['top','right','bottom','left'].map(k=>(margins[k]/width*100)+'cqw').join(' '):'0';
+  const padding=margins?'padding:'+['top','right','bottom','left'].map(k=>(margins[k]/width*100)+'cqw').join(' ')+';':'';
   const toc=contentsCss({contents,contentsLineHeight,contentsFontSize});
   return `/* validateBook source pagination */
 @property --validatebook-page-scale{syntax:"<number>";inherits:true;initial-value:1}
 [data-validatebook-root]:has(> .pdf-source-page){container-type:inline-size;background:var(--reader-surround,var(--standalone-surround,#e3e6e4));box-shadow:none;border-color:transparent}
-[data-validatebook-root] > .pdf-source-page{container-type:inline-size;--validatebook-page-scale:clamp(1,calc(100cqw / ${width*4/3}px),1.2);font-size:calc(1em * var(--validatebook-page-scale));display:flow-root;box-sizing:border-box;min-height:${height/width*100}cqw;margin:0 0 32px;padding:${padding};background:var(--reader-paper,var(--standalone-paper,#fff));border:1px solid var(--reader-paper-line,var(--standalone-paper-line,#d7dcda));box-shadow:0 2px 8px #0002;break-after:page}
+[data-validatebook-root] > .pdf-source-page{container-type:inline-size;--validatebook-page-scale:clamp(1,calc(100cqw / ${width*4/3}px),1.2);font-size:calc(1em * var(--validatebook-page-scale));display:flow-root;box-sizing:border-box;min-height:${height/width*100}cqw;margin:0 0 32px;${padding}background:var(--reader-paper,var(--standalone-paper,#fff));border:1px solid var(--reader-paper-line,var(--standalone-paper-line,#d7dcda));box-shadow:0 2px 8px #0002;break-after:page}
 [data-validatebook-root] > .pdf-source-page:last-of-type{margin-bottom:0;break-after:auto}
 [data-validatebook-root] > .pdf-source-page:has(figure#page_1){padding:0}
 .pdf-source-page figure#page_1{margin:0}

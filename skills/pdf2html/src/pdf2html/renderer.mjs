@@ -14,9 +14,10 @@ import { applyParagraphBorders } from './decorations.mjs';
 import { sourceLists, recoverSourceLists } from './lists.mjs';
 import { applyFixedLayout, fixedStyles } from './fixed-layout.mjs';
 import { sourceVocabulary } from './text-fidelity.mjs';
+import { restoreWordStructure } from './word-structure.mjs';
 import { restoreSourcePunctuation } from './source-punctuation.mjs';
 
-export function renderHtml(input, evidence, { title, language, content_pages = [], originalRoot = '.', layout = 'reflow' }) {
+export function renderHtml(input, evidence, { title, language, content_pages = [], originalRoot = '.', layout = 'reflow', structure }) {
   let $ = parseHtml(input);
   if (!$('html').length) $ = parseHtml(`<!doctype html><html><head></head><body>${input}</body></html>`);
   if (!$('head').length) $('html').prepend('<head></head>');
@@ -42,8 +43,10 @@ export function renderHtml(input, evidence, { title, language, content_pages = [
   const geometry = documentGeometry(evidence);
   const grids = layout === 'reflow' && $('table').length ? sourceTables(evidence) : [];
   const vocabulary = sourceVocabulary(evidence.pages.map(page => page.source_text ?? page.lines.map(line => line.text).join('\n')));
+  const sections = new Map($(main).find('section[data-source-page]').toArray()
+    .map(section => [String(section.attribs['data-source-page']), section]));
   for (const page of evidence.pages) {
-    const section = $(main).find(`section[data-source-page="${page.page_number}"]`).first()[0];
+    const section = sections.get(String(page.page_number));
     if (!section) continue;
     recoverSourceHeading($, section, page, evidence);
     $(section).find('strong,b,em,i').each((_, node) => $(node).replaceWith($(node).contents()));
@@ -54,6 +57,11 @@ export function renderHtml(input, evidence, { title, language, content_pages = [
     recoverSourceLists($, section, sourceLists({pages:[page]}), evidence.typography.body_size_pt);
     repairParagraphs($, section, page, geometry.right);
     restoreSourcePunctuation(section, page, vocabulary);
+  }
+  const structureReport = structure ? restoreWordStructure($, main, structure) : null;
+  for (const page of evidence.pages) {
+    const section = sections.get(String(page.page_number));
+    if (!section) continue;
     const aligned = alignment(page, section);
     formatBlocks($, section, page, aligned, evidence.typography, evidence.fonts);
     tableGeometry($, section, page, aligned);
@@ -85,11 +93,12 @@ export function renderHtml(input, evidence, { title, language, content_pages = [
   });
   $('a[href]').each((_, anchor) => { if (/^https?:\/\//u.test(anchor.attribs.href)) $(anchor).attr('rel', 'noopener noreferrer'); });
   if (layout === 'fixed') applyFixedLayout($, main, evidence);
-  return { html: `<!doctype html>\n${$.html().replace(/<!doctype[^>]*>\s*/ig, '')}`, css: buildStyles(evidence) + (layout === 'fixed' ? fixedStyles : '') };
+  return { structureReport, html: `<!doctype html>\n${$.html().replace(/<!doctype[^>]*>\s*/ig, '')}`, css: buildStyles(evidence) + (layout === 'fixed' ? fixedStyles : '') };
 }
 
 export async function enhanceHtml(htmlPath, stylesheetPath, evidence, options) {
   const output = renderHtml(await readFile(htmlPath, 'utf8'), evidence, { ...options, originalRoot: dirname(htmlPath) });
   await mkdir(dirname(stylesheetPath), { recursive: true });
   await writeFile(stylesheetPath, output.css); await writeFile(htmlPath, output.html);
+  return output.structureReport;
 }

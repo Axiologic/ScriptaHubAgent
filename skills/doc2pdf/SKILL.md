@@ -69,3 +69,5 @@ The normal persistent artifact is the requested PDF. Commands emit JSON containi
 ## Completion
 
 Do not deliver a failed candidate. State which profile was used and whether lossy optimization fell back to `fidelity`. Report missing or non-embedded fonts and potential substitutions honestly.
+
+For DOCX-to-reader conversion, `doc2pdf structure INPUT.docx --pdf MANUSCRIPT.pdf --output word-structure.json` extracts ordered visible body paragraphs and heading levels from WordprocessingML. The private evidence includes both source hashes. Existing PDF files are read only. A retry may reuse byte-identical evidence.

@@ -9,3 +9,5 @@ The renderer may restore punctuation and ambiguous hyphenated spelling from exac
 ## Source punctuation alignment
 
 Restore source punctuation on exactly aligned text. If a damaged or cross-page opening interrupts alignment, resume only at a unique exact six-token context in both streams within 32 tokens; preserve unmatched words. Restore a dropped internal compound hyphen to its exact source spelling. A lone numeric folio uses explicit extractor page provenance rather than ambiguous neighbouring text votes. These conversion operations do not certify manuscript fidelity.
+
+In DOCX reflow, Word structure is applied before the same technical checks. The converter records matched and unmatched Word blocks, checks that restoring the structure leaves the PDF-derived character sequence intact, and keeps independent manuscript and reader acceptance in validate-book.

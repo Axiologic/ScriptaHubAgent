@@ -12,3 +12,5 @@ node --test tests/*.test.mjs
 ```
 
 See [SKILL.md](SKILL.md) for options, output contracts and handling warnings. Sources remain immutable. Existing outputs require --overwrite and the skill ownership marker.
+
+For DOCX-to-reader conversion, `doc2pdf structure INPUT.docx --pdf MANUSCRIPT.pdf --output word-structure.json` extracts ordered visible body paragraphs and heading levels from WordprocessingML. The private evidence includes both source hashes. Existing PDF files are read only. A retry may reuse byte-identical evidence.

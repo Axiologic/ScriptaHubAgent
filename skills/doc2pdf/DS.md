@@ -9,3 +9,5 @@ The raw LibreOffice PDF is the reference. Fidelity uses QPDF stream compression,
 Poppler extracts text and fonts and renders every page at 96 DPI. QPDF inventories page geometry, links and outlines. QA checks text coverage, token order, page counts and dimensions, annotations, outline counts, blank pages, embedded fonts, text overflow and normalized pixel differences. Requested source fonts and source hyperlink counts produce advisory findings where the renderer cannot reproduce them exactly.
 
 Publication is atomic and requires an ownership marker when overwriting. Optional --keep-qa-artifacts retains PDFs, RGB PPM page rasters and qa.json in a hidden sibling directory. Native installation is an explicit operation, separate from conversion. install-deps returns reviewable package-manager commands; --yes executes them after authorization.
+
+For DOCX-to-reader conversion, `doc2pdf structure INPUT.docx --pdf MANUSCRIPT.pdf --output word-structure.json` extracts ordered visible body paragraphs and heading levels from WordprocessingML. The private evidence includes both source hashes. Existing PDF files are read only. A retry may reuse byte-identical evidence.

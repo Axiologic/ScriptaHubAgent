@@ -7,7 +7,7 @@ export function repairFalseHeadings(xml,repair=true) {
   const changes=[];
   for(const heading of document.querySelectorAll('h1,h2,h3,h4,h5,h6')){
     const previous=heading.previousElementSibling,next=heading.nextElementSibling;
-    if(previous?.tagName!=='P'||next?.tagName!=='P'||heading.hasAttribute('data-source-display-group'))continue;
+    if(previous?.tagName!=='P'||next?.tagName!=='P'||heading.hasAttribute('data-source-display-group')||heading.hasAttribute('data-docx-block'))continue;
     const page=heading.closest('.pdf-source-page')?.getAttribute('data-reader-page'),lines=pages.get(page);
     if(!lines)continue;
     const candidates=lines.map((line,i)=>compact(line.text)===compact(heading.textContent)?i:-1).filter(i=>i>0);

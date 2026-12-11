@@ -11,7 +11,7 @@ export function restoreReferenceBoundaries(pages) {
     const current=document.querySelector(`.pdf-source-page[data-reader-page="${pages[i].page}"]`);
     const following=document.querySelector(`.pdf-source-page[data-reader-page="${pages[i+1].page}"]`);
     if(!current||!following)continue;
-    const matches=[...current.querySelectorAll('p')].filter(p=>p.textContent.trim().endsWith(next));
+    const matches=[...current.querySelectorAll('p:not([data-docx-block])')].filter(p=>p.textContent.trim().endsWith(next));
     if(matches.length!==1)continue;
     const p=matches[0],text=p.textContent,offset=text.lastIndexOf(next),prefix=text.slice(0,offset).trim();
     if(!prefix||!compact(rows.slice(0,-1).join(' ')).endsWith(compact(prefix)))continue;
@@ -39,6 +39,7 @@ export function restoreSplitSourcePhrases(xml) {
     const blocks=[...page.querySelectorAll(':scope > p')];
     for(let i=0;i<blocks.length-1;i++){
       const current=blocks[i],next=blocks[i+1];
+      if(current.hasAttribute('data-docx-block')||next.hasAttribute('data-docx-block'))continue;
       if(current.querySelector('a,img,table')||next.querySelector('a,img,table')||next.id)continue;
       const a=current.textContent.trim(),b=next.textContent.trim();
       if(a.split(/\s+/).length>12||!a||!b)continue;
@@ -116,7 +117,7 @@ export function restoreSourceLineBreaks(xml) {
       const before=block.outerHTML;
       const groups=[];for(const line of runLines){const current=groups.at(-1);if(current&&current.role===role(line))current.lines.push(line);else groups.push({role:role(line),lines:[line]});}
       const isMono=family=>/mono|courier|consol|menlo|typewriter/i.test(String(family).replace(/^[A-Z]{6}\+/,''));
-      if(groups.length>1){
+      if(groups.length>1&&!block.hasAttribute('data-docx-block')){
         const wrapper=[...block.children].length===1?block.children[0]:null;
         if(wrapper&&wrapper.tagName==='CODE'&&!wrapper.querySelector('*')){while(wrapper.firstChild)block.insertBefore(wrapper.firstChild,wrapper);wrapper.remove();}
         const simple=[...block.childNodes].every(node=>node.nodeType===3||(node.nodeType===1&&node.tagName==='BR'));

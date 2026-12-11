@@ -3,7 +3,7 @@ import path from 'node:path';
 const commands = Object.freeze({
   'book-pdf':['export','moderation-render','render-html'],
   'comprehensive-summary':['doctor','batch-contract','submit-batch','prepare','status','build','validate'],
-  doc2pdf:['doctor','convert','validate'], html2doc:['doctor','convert','validate'],
+  doc2pdf:['doctor','convert','validate','structure'], html2doc:['doctor','convert','validate'],
   'humanise-html':['doctor','prepare','status','build','validate','repair'],
   'marketing-summary':['doctor','batch-contract','submit-batch','prepare','status','build','validate'],
   pdf2html:['doctor','convert','check','decorations','fonts'], 'relevant-keywords':['doctor','batch-contract','submit-batch','analyze','status','build'],

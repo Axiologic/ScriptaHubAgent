@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {openBrowser} from '../src/browser.mjs';
-import {restoreSourceLineBreaks} from '../src/source-boundaries.mjs';
+import {restoreSourceLineBreaks,restoreSplitSourcePhrases} from '../src/source-boundaries.mjs';
+import {repairFalseHeadings} from '../src/false-headings.mjs';
 
 test('merged ragged source lines receive PDF line breaks without changing text', {skip:!process.env.VALIDATEBOOK_INTEGRATION}, async t=>{
   const browser=await openBrowser(process.env.VALIDATEBOOK_CHROMIUM);t.after(()=>browser.close());
@@ -38,4 +39,15 @@ test('a dialogue preformatted block mixed with the system voice splits by font r
   assert.equal(changes[0].kind,'source_font_runs');
   assert.deepEqual(await browser.evaluate('[...document.querySelectorAll(".pdf-source-page > p, .pdf-source-page > pre")].map(n=>n.tagName)'),['P','PRE']);
   assert.equal(await browser.evaluate('document.querySelector(".pdf-source-page > pre > code").textContent.trim()'),'NO. KILLING IS OFTEN WASTEFUL.');
+});
+
+
+test('repairs preserve DOCX paragraph boundaries and heading levels', {skip:!process.env.VALIDATEBOOK_INTEGRATION}, async t=>{
+  const browser=await openBrowser(process.env.VALIDATEBOOK_CHROMIUM);t.after(()=>browser.close());
+  const html='<section class="pdf-source-page" data-source-page="1" data-reader-page="1"><p data-docx-block="1">Start.</p><h2 data-docx-block="2">Heading.</h2><p data-docx-block="3">Continue.</p><p data-docx-block="4">End.</p></section>';
+  await browser.evaluate('document.body.innerHTML='+JSON.stringify(html));
+  const xml='<pdf2xml><page number="1" width="600" height="800"><fontspec id="0" size="12"/><text top="40" left="40" font="0">Start.</text><text top="56" left="40" font="0">Heading.</text><text top="72" left="40" font="0">Continue.</text><text top="88" left="40" font="0">End.</text></page></pdf2xml>';
+  assert.deepEqual(await browser.evaluate(`(${repairFalseHeadings.toString()})(${JSON.stringify(xml)})`),[]);
+  assert.deepEqual(await browser.evaluate(`(${restoreSplitSourcePhrases.toString()})(${JSON.stringify(xml)})`),[]);
+  assert.equal(await browser.evaluate('document.body.innerHTML'),html);
 });
