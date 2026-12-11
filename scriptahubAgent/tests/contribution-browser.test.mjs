@@ -15,7 +15,9 @@ test('upload contract accepts its advertised boundaries and rejects excess befor
   assert.throws(() => validateDocuments([file(uploadLimits.fileBytes), file(uploadLimits.fileBytes), file(1)]), /100 MB/);
   assert.throws(() => validateDocuments(Array.from({ length: 9 }, () => file(1))), /8 documents/);
   assert.throws(() => validateDocuments([file(0)]), /contain data/);
-  assert.throws(() => validateDocuments([{ name: 'book.html', size: 100 }]), /PDF, DOC and DOCX/);
+  assert.throws(() => validateDocuments([{ name: 'book.html', size: 100 }]), /PDF and DOCX/);
+  assert.throws(() => validateDocuments([{ name: 'book.doc', size: 100 }]), /PDF and DOCX/);
+  assert.doesNotThrow(() => validateDocuments([{ name: 'book.DOCX', size: 100 }]));
   assert.ok(submissionBodyLimit > uploadLimits.totalBytes, 'multipart metadata has a bounded allowance');
 });
 
@@ -30,7 +32,7 @@ test('cover uploads have their own formats and size limit without weakening manu
   for(const name of ['cover.png','cover.JPG','cover.jpeg','cover.webp']) assert.doesNotThrow(()=>validateCoverImage({name,size:coverImageBytes}));
   for(const size of [0,coverImageBytes+1])assert.throws(()=>validateCoverImage({name:'cover.png',size}),/10 MB/);
   assert.throws(()=>validateCoverImage({name:'cover.svg',size:100}),/PNG, JPG or WebP/);
-  assert.throws(()=>validateDocuments([{name:'cover.png',size:100}]),/PDF, DOC and DOCX/);
+  assert.throws(()=>validateDocuments([{name:'cover.png',size:100}]),/PDF and DOCX/);
 });
 
 test('dashboard copy is complete for all supported languages and preserves template fields', () => {
@@ -81,7 +83,8 @@ async function bridgeFixture({language='en'} = {}) {
 test('the cover is uploaded separately and does not turn a book proposal into a manuscript', async () => {
   for (const withManuscript of [false,true]) {
     const fixture=await bridgeFixture(),button={disabled:false,dataset:{}},status={textContent:''};
-    const coverImage=new File(['image bytes'],'cover.png',{type:'image/png'});
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jXioAAAAASUVORK5CYII=', 'base64');
+    const coverImage=new File([png],'cover.png',{type:'image/png'});
     const documents=withManuscript?[new File(['%PDF-1.7\nsource'],'book.pdf')]:[];
     const draft={returnUrl:'https://deployment.example/create/index.html',lines:[],values:{description:'Gardens',coverMode:'upload'},agreementAccepted:true,coverImage};
     fixture.respond({ok:true,status:202,value:{submissionId:'received'}});
@@ -90,7 +93,7 @@ test('the cover is uploaded separately and does not turn a book proposal into a 
     assert.equal(JSON.parse(body.get('metadata')).kind,withManuscript?'manuscript':'book-proposal');
     assert.equal(body.getAll('documents').length,documents.length);
     assert.equal(body.getAll('coverImage').length,1);
-    assert.equal(await body.get('coverImage').text(),'image bytes');
+    assert.deepEqual(Buffer.from(await body.get('coverImage').arrayBuffer()),png);
   }
 });
 

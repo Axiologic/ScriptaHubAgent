@@ -3,6 +3,7 @@ import { loadPointsPolicy, savePointsPolicy } from './points-policy.mjs';
 import { describePointsLedger } from './points-ledger.mjs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { decideQuarantine, previewQuarantine, quarantineOverview } from './submission-quarantine.mjs';
 import { readBody } from './submissions.mjs';
 import { verifyRecord } from './record-integrity.mjs';
 import { publishedEditionReaders } from './edition-recheck.mjs';
@@ -158,13 +159,20 @@ export async function handleDashboard({ req, res, url, pathname, verifyUser, get
         if (!cycle.missing) cycle.issue = null;
       }
     }
-    result = { ...overview, pointsPolicy: policy, isBetaVersion };
+    result = { ...overview, intake: await quarantineOverview(dataDir, user, store), pointsPolicy: policy, isBetaVersion };
   }
   else if (req.method === 'GET' && pathname === '/api/dashboard/recheck-annotation') {
     const {book,item} = store.annotationForRecheck(user,url.searchParams.get('changeId'),url.searchParams.get('annotationId'));
     result = {bookId:book.id,item};
   }
   else if (req.method === 'GET' && pathname === '/api/dashboard/points-policy') result = policy;
+  else if (req.method === 'GET' && pathname === '/api/dashboard/intake-preview') {
+    const { searchParams } = url;
+    const index = searchParams.get('index');
+    result = await previewQuarantine({ dataDir, user, submissionId: searchParams.get('submissionId'),
+      field: searchParams.get('field'), index: index === null ? NaN : Number(index), unit: Number(searchParams.get('unit') || 0) });
+    if (!result) throw Object.assign(Error('The preview is no longer available.'), { status: 404 });
+  }
   else if (req.method === 'GET' && /^\/api\/dashboard\/files\/[0-9a-f-]{36}\/\d+$/.test(pathname)) {
     const [, submissionId, index] = pathname.match(/files\/([^/]+)\/(\d+)$/);
     const change = store.db.prepare('SELECT * FROM changes WHERE id=?').get(submissionId);
@@ -181,7 +189,9 @@ export async function handleDashboard({ req, res, url, pathname, verifyUser, get
     res.end(bytes); return;
   } else if (req.method === 'POST') {
     const input = JSON.parse(body.toString());
-    if (pathname === '/api/dashboard/review') result = store.decide(user, input.changeId, input.decision, input.note, input.annotationDecisions, input.attempt);
+    if (pathname === '/api/dashboard/intake-review') {
+      result = await decideQuarantine({ dataDir, store, policy, user, submissionId: input.submissionId, decision: input.decision });
+    } else if (pathname === '/api/dashboard/review') result = store.decide(user, input.changeId, input.decision, input.note, input.annotationDecisions, input.attempt);
     else if (pathname === '/api/dashboard/editions') {
       const {editionCost} = policy;
       if (!store.cycles.read(input.submissionId ?? '') && (input.confirmedCost ?? 0) !== editionCost) throw Object.assign(new Error('The points cost has changed. Review it before continuing.'), {status:409});

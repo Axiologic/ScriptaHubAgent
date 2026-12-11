@@ -1,6 +1,15 @@
 export const dashboardLanguages = ['en', 'ro', 'fr', 'de', 'es', 'pt', 'it', 'pl'];
+export const contributionFieldLabels = {
+  instructions:'Instructions', prompt:'Instructions', description:'Description',
+  titles:'Title', title:'Title', target:'Target language', format:'Format', note:'Notes',
+  request:'Request', expectations:'Expectations', audience:'Audience', purpose:'Purpose',
+  scope:'Scope', structure:'Structure', viewpoints:'Viewpoints to include', qualityCriteria:'Quality criteria',
+  sourceEdition:'Source edition', coverStyle:'Cover style', coverPalette:'Cover colors',
+  coverComposition:'Cover composition', coverDescription:'Cover description',
+};
 // Columns follow dashboardLanguages. Templates are rendered as text, never HTML.
 export const dashboardMessages = [
+  ['Submission checks','Verificarea cererilor','Vérification des demandes','Anfragen prüfen','Verificación de solicitudes','Verificação de pedidos','Verifica delle richieste','Weryfikacja zgłoszeń'],
   ['Needs recheck','Necesită reverificare','À revérifier','Erneut prüfen','Requiere revisión','Requer nova revisão','Da ricontrollare','Wymaga ponownego sprawdzenia'],
   ['Select passage in current edition','Selectează pasajul din ediția curentă','Sélectionner le passage dans l’édition actuelle','Textstelle in aktueller Ausgabe auswählen','Selecciona el pasaje en la edición actual','Selecionar passagem na edição atual','Seleziona il passaggio nell’edizione corrente','Wybierz fragment w aktualnym wydaniu'],
   ['Confirm correction','Confirmă corectura','Confirmer la correction','Korrektur bestätigen','Confirmar corrección','Confirmar correção','Conferma correzione','Potwierdź poprawkę'],
@@ -106,7 +115,7 @@ export const dashboardMessages = [
   ['Close change editor','Închide editorul','Fermer l’éditeur','Editor schließen','Cerrar editor','Fechar editor','Chiudi editor','Zamknij edytor'],
   ['Instructions','Instrucțiuni','Instructions','Anweisungen','Instrucciones','Instruções','Istruzioni','Instrukcje'],
   ['Documents','Documente','Documents','Dokumente','Documentos','Documentos','Documenti','Dokumenty'],
-  ['Up to 8 PDF, DOC or DOCX files, 50 MB each; 100 MB total.','Maximum 8 fișiere PDF, DOC sau DOCX, 50 MB fiecare; 100 MB în total.','Jusqu’à 8 fichiers PDF, DOC ou DOCX, 50 Mo chacun ; 100 Mo au total.','Bis zu 8 PDF-, DOC- oder DOCX-Dateien, je 50 MB; insgesamt 100 MB.','Hasta 8 archivos PDF, DOC o DOCX, 50 MB cada uno; 100 MB en total.','Até 8 ficheiros PDF, DOC ou DOCX, 50 MB cada; 100 MB no total.','Fino a 8 file PDF, DOC o DOCX, 50 MB ciascuno; 100 MB totali.','Do 8 plików PDF, DOC lub DOCX, po 50 MB; łącznie 100 MB.'],
+  ['Up to 8 PDF or DOCX files, 50 MB each; 100 MB total.','Maximum 8 fișiere PDF sau DOCX, 50 MB fiecare; 100 MB în total.','Jusqu’à 8 fichiers PDF ou DOCX, 50 Mo chacun ; 100 Mo au total.','Bis zu 8 PDF- oder DOCX-Dateien, je 50 MB; insgesamt 100 MB.','Hasta 8 archivos PDF o DOCX, 50 MB cada uno; 100 MB en total.','Até 8 ficheiros PDF ou DOCX, 50 MB cada; 100 MB no total.','Fino a 8 file PDF o DOCX, 50 MB ciascuno; 100 MB totali.','Do 8 plików PDF lub DOCX, po 50 MB; łącznie 100 MB.'],
   ['I accept the','Accept','J’accepte','Ich akzeptiere die','Acepto el','Aceito o','Accetto l’','Akceptuję'],
   ['contribution agreement','acordul de contribuție','l’accord de contribution','Beitragsvereinbarung','acuerdo de contribución','acordo de contribuição','accordo di contribuzione','umowę dotyczącą wkładu'],
   ['Saved.','Salvat.','Enregistré.','Gespeichert.','Guardado.','Guardado.','Salvato.','Zapisano.'],
@@ -186,7 +195,7 @@ export const dashboardMessages = [
   ['Up to 8 documents are allowed.','Sunt permise maximum 8 documente.','Jusqu’à 8 documents sont autorisés.','Bis zu 8 Dokumente sind erlaubt.','Se permiten hasta 8 documentos.','São permitidos até 8 documentos.','Sono consentiti fino a 8 documenti.','Dozwolonych jest maksymalnie 8 dokumentów.'],
   ['Each document must contain data and be no larger than 50 MB.','Fiecare document trebuie să conțină date și să nu depășească 50 MB.','Chaque document doit contenir des données et ne pas dépasser 50 Mo.','Jedes Dokument muss Daten enthalten und darf höchstens 50 MB groß sein.','Cada documento debe contener datos y no superar los 50 MB.','Cada documento tem de conter dados e não exceder 50 MB.','Ogni documento deve contenere dati e non superare 50 MB.','Każdy dokument musi zawierać dane i nie przekraczać 50 MB.'],
   ['Documents must not exceed 100 MB in total.','Documentele nu pot depăși 100 MB în total.','Les documents ne doivent pas dépasser 100 Mo au total.','Dokumente dürfen insgesamt höchstens 100 MB groß sein.','Los documentos no deben superar los 100 MB en total.','Os documentos não podem exceder 100 MB no total.','I documenti non devono superare 100 MB in totale.','Dokumenty nie mogą przekraczać łącznie 100 MB.'],
-  ['Only PDF, DOC and DOCX manuscripts are accepted','Sunt acceptate doar documente PDF, DOC și DOCX','Seuls les documents PDF, DOC et DOCX sont acceptés','Nur PDF-, DOC- und DOCX-Dokumente werden akzeptiert','Solo se aceptan documentos PDF, DOC y DOCX','Só são aceites documentos PDF, DOC e DOCX','Sono accettati solo documenti PDF, DOC e DOCX','Akceptowane są tylko dokumenty PDF, DOC i DOCX'],
+  ['Only PDF and DOCX manuscripts are accepted','Sunt acceptate doar documente PDF și DOCX','Seuls les documents PDF et DOCX sont acceptés','Nur PDF- und DOCX-Dokumente werden akzeptiert','Solo se aceptan documentos PDF y DOCX','Só são aceites documentos PDF e DOCX','Sono accettati solo documenti PDF e DOCX','Akceptowane są tylko dokumenty PDF i DOCX'],
   ['Title','Titlu','Titre','Titel','Título','Título','Titolo','Tytuł'],
   ['Target language','Limba țintă','Langue cible','Zielsprache','Idioma de destino','Idioma de destino','Lingua di destinazione','Język docelowy'],
   ['Format','Format','Format','Format','Formato','Formato','Formato','Format'],

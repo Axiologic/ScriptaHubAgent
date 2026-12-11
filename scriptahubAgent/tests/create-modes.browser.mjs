@@ -61,7 +61,7 @@ try {
   assert.equal(await manuscript.locator('[name="description"], [data-instruction-picker="audience"]').count(),0);
   const documents=manuscript.locator('.create-book-brief > .form-file-field [name="documents"]');
   assert.equal(await documents.count(),1);
-  assert.equal(await documents.getAttribute('accept'),'.pdf,.doc,.docx');
+  assert.equal(await documents.getAttribute('accept'),'.pdf,.docx');
   assert.equal(await documents.evaluate(input=>input.required),true);
   const fileField=manuscript.locator('.create-book-brief > .form-file-field');
   const title=manuscript.locator('[name="titles"]');

@@ -293,6 +293,14 @@ export class DashboardStore {
     this.event(actor, 'task.queued', change.book_id, change.id, taskId);
     return this.db.prepare('SELECT * FROM tasks WHERE id=?').get(taskId);
   }
+  matchingContribution(record) {
+    const { kind, targetBookId } = record.metadata;
+    if (!this.manageApprovals || !(['edit','animation'].includes(kind) || !targetBookId && ['manuscript','book-proposal','fork'].includes(kind))) return null;
+    const duplicate = this.cycles.findContribution(record);
+    if (!duplicate) return null;
+    const change = this.db.prepare('SELECT * FROM changes WHERE id=? AND author=?').get(duplicate.change_id,record.owner);
+    return change ? this.receipt(change) : null;
+  }
   submit(record, policy = {}, user = {id:record.owner}) {
     if (user.id !== record.owner) fail('Submission belongs to another account', 403);
     return this.transaction(() => {
@@ -302,10 +310,8 @@ export class DashboardStore {
       const isNewBook = ['manuscript','book-proposal','fork'].includes(meta.kind) && !meta.targetBookId;
       const managed = this.manageApprovals && (isNewBook || ['edit','animation'].includes(meta.kind));
       const cost = submissionCreditCost(meta.kind,policy) ?? 0;
-      if (managed) {
-        const duplicate = this.cycles.findContribution(record);
-        if (duplicate) return this.receipt(this.db.prepare('SELECT * FROM changes WHERE id=?').get(duplicate.change_id));
-      }
+      const duplicate = this.matchingContribution(record);
+      if (duplicate) return duplicate;
       this.validateSubmission(user, meta);
       let book, state = 'open';
       if (isNewBook) {

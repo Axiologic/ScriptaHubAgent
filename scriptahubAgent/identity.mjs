@@ -59,9 +59,22 @@ export async function verifyRouterUser(req, url, body, { verifier, createClient 
   finally { await client?.close(); }
 }
 
-export async function callAgent(agent, tool, args) {
+export async function callAgent(agent, tool, args, { timeoutMs = 30000 } = {}) {
   const [, clientModule] = await agentModules();
   const client = await clientModule.createAgentClient(agent);
-  try { return parseToolResult(await client.callTool(tool, args, { timeoutMs: 30000 })); }
+  try { return parseToolResult(await client.callTool(tool, args, { timeoutMs })); }
   finally { await client.close(); }
+}
+
+export async function resolveSubmissionActor(id, call = callAgent) {
+  if (!id.startsWith('user:') || id.length === 'user:'.length) return null;
+  const decision = await call('userPersistoAgent', 'userpersisto_authorize_capability', {
+    userId: id.slice('user:'.length), capability: 'admin.users.manage',
+  });
+  if (decision.allowed === true && Array.isArray(decision.roles)) return { id, roles: decision.roles };
+  if (decision.allowed === false) {
+    if (decision.reason === 'capability_not_granted') return { id, roles: [] };
+    if (decision.reason === 'unknown_user' || decision.reason?.startsWith('user_')) return null;
+  }
+  throw Error('Could not verify the submission author');
 }

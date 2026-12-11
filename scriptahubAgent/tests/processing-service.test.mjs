@@ -357,7 +357,12 @@ test('cleanup cannot target a replaced parent directory',async t=>{
   const f=await fixture(t,'process.exit(0)');await f.prepare();await f.service.start(owner,{executionId:'execution',jobId:'job'});assert.equal(await terminal(f.service),'succeeded');
   const row=f.service.jobs.row(owner,'execution','job'),args={executionId:'execution',jobId:'job',resultDigest:row.result_digest};
   const original=f.service.root,moved=original+'-moved';await fs.rename(original,moved);await fs.mkdir(original);
-  try {assert.equal(f.service.release(owner,args).cleanupPending,true);assert.ok((await fs.readdir(moved)).some(name=>name.startsWith('job-')));}
+  try {
+    const pinned=(await import('node:fs')).fstatSync(f.service.rootFd);
+    assert.equal(pinned.ino,(await fs.stat(moved)).ino);
+    assert.equal(f.service.release(owner,args).cleanupPending,true);
+    assert.ok((await fs.readdir(moved)).some(name=>name.startsWith('job-')));
+  }
   finally {await fs.rmdir(original);await fs.rename(moved,original);}
   assert.equal(f.service.release(owner,args).artifactsReleased,true);
 });

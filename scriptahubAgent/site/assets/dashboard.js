@@ -1,10 +1,12 @@
 import { catalogue } from "./catalogue-client.js";
 import { showToast } from './notifications.js';
 import './reading.js';
-import { hasRevisionInstructions, newSubmissionId } from './submission-policy.js';
-import { dashboardText } from './dashboard-copy.js?v=publication-queue-1';
+import { duplicateContributionMessage, hasRevisionInstructions, newSubmissionId } from './submission-policy.js?v=duplicate-receipt-1';
+import { contributionFieldLabels, dashboardText } from './dashboard-copy.js?v=securityFirewall-context-1';
+import { renderSecurityFirewall } from './securityFirewall-review.js?v=preview-1';
 import { currentChangeStatus } from './change-status.js';
 const root = new URL('../', import.meta.url);
+const seenDuplicateNotices = new Set();
 const t = (key, values) => dashboardText(document.documentElement.lang, key, values);
 const content = document.querySelector('#dashboard-content');
 const adminPanel = document.querySelector('#dashboard-admin-panel');
@@ -151,6 +153,16 @@ async function load({ background = false } = {}) {
   data = overview;
   if (summaries) publishedBooks = summaries.flatMap(page => page.books);
   render();
+  for (const { duplicateNoticeId } of overview.intake ?? []) {
+    if (!duplicateNoticeId || seenDuplicateNotices.has(duplicateNoticeId)) continue;
+    seenDuplicateNotices.add(duplicateNoticeId);
+    try {
+      const notice = 'scriptahub:duplicate:' + duplicateNoticeId;
+      if (sessionStorage.getItem(notice)) continue;
+      sessionStorage.setItem(notice, '1');
+    } catch { /* The in-memory record still prevents repeated notifications on this page. */ }
+    showToast(duplicateContributionMessage(document.documentElement.lang), 'info');
+  }
   if (!initialViewApplied) {
     initialViewApplied = true;
     const query = new URL(location.href).searchParams;
@@ -522,17 +534,10 @@ function changeCard(change, {showBookLink, showStatus, openDetails}) {
   const facts = element('dl',undefined,'dashboard-contribution-facts');
   const narrative = element('div',undefined,'dashboard-contribution-story');
   const instructionNames = new Set(['audience','purpose','scope','structure','viewpoints','qualityCriteria']);
-  const fields = {
-    instructions:'Instructions', prompt:'Instructions', description:'Description',
-    titles:'Title', title:'Title', target:'Target language', format:'Format', note:'Notes',
-    request:'Request', expectations:'Expectations', audience:'Audience', purpose:'Purpose',
-    scope:'Scope', structure:'Structure', viewpoints:'Viewpoints to include', qualityCriteria:'Quality criteria',
-    sourceEdition:'Source edition', coverStyle:'Cover style', coverPalette:'Cover colors', coverComposition:'Cover composition', coverDescription:'Cover description',
-  };
   for (const [name,value] of Object.entries(values)) {
     if (!value || ['annotations','baseRevision','annotationDraftKey','coverMode'].includes(name)) continue;
     if (name === 'prompt' && values.description && ['book-proposal','manuscript'].includes(change.kind)) continue;
-    const label = t(fields[name] || name);
+    const label = t(Object.hasOwn(contributionFieldLabels, name) ? contributionFieldLabels[name] : name);
     if (['description','prompt','instructions','feedback','sources','note','request','expectations','coverDescription'].includes(name)) {
       const section = element('section');
       section.append(element('h3',label),element('p',value));
@@ -790,7 +795,11 @@ function renderAdministration() {
     return;
   }
   adminContent.replaceChildren();
-  if (adminView === 'reviews') {
+  if (adminView === 'securityFirewall') {
+    adminContent.append(renderSecurityFirewall((data.intake || []).filter(item => item.state === 'review'), {
+      element, card, button, mutate, requestTypes, t, date, confirmDecision: confirmAction, loadPreview: api,
+    }));
+  } else if (adminView === 'reviews') {
     if (!data.changes.length) adminContent.append(element('div', t('No change requests.'), 'dashboard-empty'));
     for (const [bookId, requests] of groupRequests(data.changes)) {
       const label = bookId ? catalogueTitle(bookId, requests[0].title) : t('Library feedback');
@@ -859,9 +868,14 @@ function renderBooks() {
   }
   const libraryRequests = requestsByBook.get(null);
   const library = libraryRequests && requestGroup(libraryRequests, t('Library feedback'), 'books:library');
+  content.querySelector(':scope > [data-security-firewall-intake]')?.remove();
+  const intake = (data.intake || []).filter(item => item.own && !item.duplicateOf);
+  const intakeSection = intake.length ? renderSecurityFirewall(intake, { element, card, requestTypes, t, date }) : null;
+  if (intakeSection) intakeSection.dataset.securityFirewallIntake = '';
   if (!books.size) {
     bookSearchInput.value = '';
-    content.replaceChildren(library || element('div', t('No books yet. Create a book to get started.'), 'dashboard-empty'));
+    content.replaceChildren(...[intakeSection, library].filter(Boolean));
+    if (!content.firstElementChild) content.append(element('div', t('No books yet. Create a book to get started.'), 'dashboard-empty'));
     return;
   }
   const selectedBook = new URL(location.href).searchParams.get('book');
@@ -880,6 +894,7 @@ function renderBooks() {
   if (bookSearch.parentElement !== content) content.replaceChildren(bookSearch, bookSearchStatus, bookList);
   content.querySelector(':scope > .dashboard-change-group')?.remove();
   if (library) content.append(library);
+  if (intakeSection) content.prepend(intakeSection);
 }
 
 function markSelectedTab(tabList, selected) {

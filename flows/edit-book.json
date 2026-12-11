@@ -1,4 +1,5 @@
 {
+  "securityFirewallInput": { "agent": "scriptahubAgent", "queue": "edit-book" },
   "schemaVersion": 2,
   "name": "ScriptaHub – Edit book",
   "description": "Process reserved edition requests in isolated subflows and reconcile each result.",

@@ -1,6 +1,42 @@
 {
   "tools": [
     {
+      "name": "workflow_intake_admit",
+      "description": "Admit pending input for a ScriptaHub workflow. Called by the RoboTeam workflow engine.",
+      "command": "node",
+      "args": [
+        "tools/intake-tool.mjs"
+      ],
+      "cwd": "/code",
+      "timeoutMs": 70000,
+      "tags": [
+        "internal"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workflowId": { "type": "string" },
+          "after": { "type": "string" },
+          "queue": {
+            "type": "string",
+            "enum": [
+              "add-books",
+              "edit-book"
+            ]
+          },
+          "inspect": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "workflowId",
+          "queue",
+          "inspect"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "scriptahub_config_get",
       "title": "Get ScriptaHub settings",
       "description": "Administrator configuration for content catalogue URLs.",

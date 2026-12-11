@@ -1,6 +1,7 @@
 (() => {
   'use strict';
-  const policy = import(new URL('submission-policy.js?v=cc0-1', document.currentScript.src));
+  const policy = import(new URL('submission-policy.js?v=duplicate-receipt-1', document.currentScript.src));
+  const securityFirewall = import(new URL('securityFirewall.js?v=pdf-docx-1', document.currentScript.src));
   const translations = {
     en: ['Submitting your contribution…', 'Contribution received. Reference:', 'Submitting this form sends it to ScriptaHub. Selected documents are uploaded after you accept the agreement.'],
     ro: ['Se trimite contribuția…', 'Contribuția a fost primită. Referință:', 'Trimiterea formularului îl transmite către ScriptaHub. Documentele selectate sunt încărcate după acceptarea acordului.'],
@@ -90,6 +91,13 @@
     try {
       (await policy).validateDocuments(files);
       if (coverImage) (await policy).validateCoverImage(coverImage);
+      const { inspectFormText, inspectFileHeader } = await securityFirewall;
+      inspectFormText(metadata.values);
+      if (metadata.values?.annotations) {
+        for (const item of JSON.parse(metadata.values.annotations)) inspectFormText(item);
+      }
+      for (const file of files) await inspectFileHeader(file);
+      if (coverImage) await inspectFileHeader(coverImage, true);
       const body = new FormData();
       body.set('metadata', JSON.stringify(metadata));
       for (const file of files) body.append('documents', file, file.name);
@@ -98,10 +106,17 @@
       received = await response.json();
       if (!response.ok) throw new Error(received.error || `Upload failed (${response.status})`);
       status.textContent = `${words()[1]} ${received.submissionId}`;
-      if (received.cycle) {
+      if (received.duplicateOf) {
+        status.textContent = (await policy).duplicateContributionMessage(lang());
+      } else if (received.state === 'waiting_for_security_firewall') {
+        status.textContent = lang() === 'ro' ? 'Cererea așteaptă verificarea.' : 'Your request is waiting for verification.';
+      }
+      if (received.duplicateOf || received.cycle || received.state === 'waiting_for_security_firewall') {
         const link = document.createElement('a');
         const language = lang();
-        link.href = new URL('account/dashboard.html?' + new URLSearchParams({lang:language,...(metadata.kind === 'animation' && {tab:'changes'})}),root);
+        const query = { lang: language, ...(metadata.kind === 'animation' && { tab: 'changes' }),
+          ...(received.duplicateOf && received.bookId && { tab: 'books', book: received.bookId, dialog: 'requests' }) };
+        link.href = new URL('account/dashboard.html?' + new URLSearchParams(query), root);
         link.textContent = language === 'ro' ? 'Vezi starea cererii' : 'View request status';
         status.append(' · ',link);
       }

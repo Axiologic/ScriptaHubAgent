@@ -240,7 +240,7 @@ export async function readManuscriptEditorial(context, directory, language, read
 }
 
 export async function writeHandoff(input, {fetchCatalogue = fetch} = {}) {
-  const steps = ['moderate-submission','claim-edit','apply-edit','prepare-edit-package','export-edition-pdf','validate-edit','submit-edit','resume-book','prepare-manuscript','comprehensive-summary','relevant-keywords','shared-editorial-analysis','marketing-summary','short-description','process-content','translate-resources','review-correct','export-book-pdf','validate-final','publish-result','book-result'];
+  const steps = ['claim-edit','apply-edit','prepare-edit-package','export-edition-pdf','validate-edit','submit-edit','resume-book','prepare-manuscript','comprehensive-summary','relevant-keywords','shared-editorial-analysis','marketing-summary','short-description','process-content','translate-resources','review-correct','export-book-pdf','validate-final','publish-result','book-result'];
   if (!steps.includes(input.step) || !input.context || typeof input.context !== 'object' || Array.isArray(input.context)) throw new Error('Provide the step and a context object');
   for (const key of ['executionId','runId','taskId','bookId']) if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(input.context[key] || '')) throw new Error('Invalid handoff identity: '+key);
   const handoffPath = itemArtifact(input.directory,'handoff.json');

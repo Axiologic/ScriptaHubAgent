@@ -152,7 +152,7 @@ async function loadForkSource(catalogue, routes, bookId, language, editionId) {
 }
 
 export function createSiteServer(siteRoot, { dataDir: submissionDataDir = dataDir, verifyUser = verifyRouterUser,
-  configPath, refreshCatalogue, liveSiteRoot = null, manageApprovals = false, isBetaVersion = true,
+  configPath, refreshCatalogue, liveSiteRoot = null, manageApprovals = false, isBetaVersion = true, quarantineSubmissions = false,
   applyCredits = args => callAgent('userPersistoAgent', 'credits_apply', args) } = {}) {
   let currentSiteRoot = siteRoot;
   let canonicalRoot = fs.realpathSync(siteRoot);
@@ -225,7 +225,7 @@ export function createSiteServer(siteRoot, { dataDir: submissionDataDir = dataDi
         if (!user) { res.writeHead(401); res.end(); return; }
         const policy = await pointsPolicy();
         await rememberMember(user, policy, {waitForCredits:true});
-        const received = await saveSubmission({ body, contentType: req.headers['content-type'], user, dataDir: submissionDataDir, store: getStore(), policy,
+        const received = await saveSubmission({ body, contentType: req.headers['content-type'], user, dataDir: submissionDataDir, store: getStore(), policy, quarantine: quarantineSubmissions,
           forkSource: (bookId, language, edition) => loadForkSource(catalogue(),bookRoutes,bookId,language,edition) });
         const payload = JSON.stringify(received);
         res.writeHead(202, { 'content-type': 'application/json', 'content-length': Buffer.byteLength(payload), 'cache-control': 'no-store' });
@@ -377,6 +377,7 @@ export async function main({ onShutdown = async () => {} } = {}) {
     site = (await buildSnapshot({ dataDir, config: { schemaVersion: 1, repositories: [] } })).site;
   }
   const server = createSiteServer(site, {
+    quarantineSubmissions: true,
     dataDir,
     configPath,
     refreshCatalogue: () => refreshCatalogue(),

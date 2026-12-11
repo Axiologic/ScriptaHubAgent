@@ -12,7 +12,7 @@
       "skillsets": [
         "ScriptaHubAgent/scriptahub-tasks"
       ],
-      "prompt": "Run node <skill-directory>/scripts/run.mjs publish-books with JSON {} on stdin. Wait for the command to finish. Report confirmed publications, pending requests and concrete errors from the returned results. The command owns all Git operations and publication decisions."
+      "prompt": "Follow scriptahub-tasks SKILL.md. Run node <skill-directory>/scripts/run.mjs publish-books with JSON {} on stdin. Wait for the command to finish. Report confirmed publications, pending requests and concrete errors from the returned results. The command owns all Git operations and publication decisions."
     }
   ],
   "edges": [],

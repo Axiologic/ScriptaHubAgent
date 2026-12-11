@@ -449,7 +449,7 @@ test('a restored unpaid edition cannot lock a public book or race another userâ€
 });
 
 test('an unpaid edition displays the current shortfall and can resume after a grant', async t => {
-  const {store} = await fixture(t);
+  const {store,dir} = await fixture(t);
   const correction = store.submit(record('edit',author,{feedback:'Fix the caption'},'bk-source'));
   store.decide(admin,correction.submissionId,'accept');
   const first = store.submitEdition(admin,'bk-source',crypto.randomUUID(),8);
@@ -473,6 +473,7 @@ test('an unpaid edition displays the current shortfall and can resume after a gr
       req:{method:'GET'},
       res:{writeHead: status => assert.equal(status,200), end: body => {result = JSON.parse(body);}},
       pathname:'/api/dashboard',
+      dataDir:dir,
       verifyUser:async () => ({...admin,userAgentCall}),
       getStore:() => store, rememberMember:async () => {}, pointsPolicy:async () => ({editionCost:8}),
     });

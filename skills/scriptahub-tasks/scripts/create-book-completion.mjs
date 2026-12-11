@@ -6,10 +6,9 @@ import { sharedEditorial } from './shared-editorial.mjs';
 import { artworkRequirement } from './publication-artwork.mjs';
 
 const roles = ['comprehensive-summary', 'relevant-keywords', 'marketing-summary', 'short-description'];
-const steps = new Set(['resume-book','moderate-submission','prepare-manuscript', ...roles, 'shared-editorial-analysis',
+const steps = new Set(['resume-book','prepare-manuscript', ...roles, 'shared-editorial-analysis',
   'process-content','translate-resources','review-correct','export-book-pdf','validate-final','claim-edit','apply-edit','prepare-edit-package','export-edition-pdf','validate-edit','submit-edit','publish-result','book-result']);
 const terminal = ['completed', 'failed', 'cancelled'];
-const artifactPhases = new Set(['prepare-manuscript', ...roles, 'translate-resources', 'review-correct', 'export-book-pdf','apply-edit','export-edition-pdf']);
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 function requireEvidence(condition, message) {
   if (!condition) throw new Error(message);
@@ -52,8 +51,6 @@ export async function completeCreateBookPhase({directory, step}, call) {
     : processingMode === 'cancel' && state === 'stop_requested' && !status.publicationPending;
   const publishing = step === 'publish-result' || step === 'submit-edit';
   const finishing = publishing || step === 'book-result';
-  const finalValidation = step === 'validate-final' || step === 'validate-edit';
-  let packageModeration;
 
   const savePackageHandoff = step === 'review-correct' && processingMode === 'process' && task.type === 'scriptahub.manuscript'
     && ['process-content', 'translate-resources'].includes(savedStep);
@@ -70,21 +67,8 @@ export async function completeCreateBookPhase({directory, step}, call) {
       if (step === 'claim-edit' && processingMode === 'process') await json(directory + '/run-state/edit.json', 'approved edit snapshot');
     }
     else if (processingMode === 'process') {
-      if (finalValidation) {
-        packageModeration = await call('scriptahub_task_moderate',{executionId,stage:'package',action:'status'});
-      }
-      if (artifactPhases.has(step)) {
-        const moderation = await call('scriptahub_task_moderate',{executionId,stage:'artifact',action:'status'});
-        requireEvidence(moderation.status === 'idle', 'Finish the active artifact review');
-      }
-      if (step === 'moderate-submission') {
-        const result = await call('scriptahub_task_moderate', {executionId, stage: 'submission', action: 'status'});
-        requireEvidence(result.status === 'passed', 'Submission moderation has not passed');
-        requireEvidence(savedStep === step, 'Save the completed moderation handoff');
-      } else {
-        requireEvidence(savedStep === step || savePackageHandoff, 'Save the completed ' + step + ' handoff');
-        await checkArtifacts();
-      }
+      requireEvidence(savedStep === step || savePackageHandoff, 'Save the completed ' + step + ' handoff');
+      await checkArtifacts();
     }
   }
   requireEvidence(handoffBytes.equals(await artifact(handoffPath, 'handoff')), 'Handoff changed during the completion check');
@@ -102,11 +86,6 @@ export async function completeCreateBookPhase({directory, step}, call) {
     processingMode, serviceState:state, completedAt:new Date().toISOString(),
     artifact: {path: handoffPath, sha256: sha256(handoffBytes)}, nextEdgeId, outputs:[...outputs.values()],
   });
-
-  async function requireArtifactReview(file, digest) {
-    const result = await call('scriptahub_task_moderate',{executionId,stage:'artifact',action:'status',file,digest});
-    requireEvidence(result.status === 'passed', 'Missing artifact moderation for ' + file);
-  }
 
   async function checkArtifacts() {
     if (step === 'prepare-edit-package') {
@@ -127,7 +106,6 @@ export async function completeCreateBookPhase({directory, step}, call) {
         await artifact(candidateHtml, language + ' candidate HTML', candidateSha256);
         const changes = await json(changesPath, language + ' change plan', changesSha256);
         checkApprovedReplacements(task.requests,language,changes);
-        if (step === 'apply-edit' && candidateSha256 !== baselineSha256) await requireArtifactReview(candidateHtml,candidateSha256);
         if (step === 'export-edition-pdf') {
           const receipt = await json(edition.pdfExport, language + ' PDF receipt');
           const reused = receipt.status === 'reused';
@@ -141,7 +119,6 @@ export async function completeCreateBookPhase({directory, step}, call) {
             && /^[a-f0-9]{64}$/.test(receipt.sha256 || '')
             && pdf.subarray(0,5).toString() === '%PDF-', 'PDF receipt differs from the edited edition for ' + language);
           if (reused) await artifact(edition.coverPath, language + ' unchanged cover', receipt.coverSha256);
-          else await requireArtifactReview(edition.pdfPath,receipt.sha256);
         }
       }
       if (step === 'export-edition-pdf') {
@@ -178,7 +155,6 @@ export async function completeCreateBookPhase({directory, step}, call) {
         const evidence = await verifySourceAudit(directory, source, reference, pdfPath);
         await artifact(reference.path, language + ' source audit', reference.sha256);
         if (evidence.jobPath) await artifact(evidence.jobPath, language + ' source audit job', reference.jobSha256);
-        await requireArtifactReview(source.path, source.sha256);
       }
       if (roles.includes(step) || ['shared-editorial-analysis','process-content'].includes(step)) {
         const editorial = direct
@@ -193,7 +169,6 @@ export async function completeCreateBookPhase({directory, step}, call) {
           const receipt = await json(result.receipt, language + ' ' + role + ' validation receipt', result.receiptSha256);
           requireEvidence(role === 'relevant-keywords' ? Number.isInteger(receipt.count) && receipt.count > 0 && receipt.keywords?.length === receipt.count
             : receipt.status === 'passed', 'Validation did not pass for ' + language + ' ' + role);
-          if (step === role) await requireArtifactReview(result.output, result.outputSha256);
         }
         if (['shared-editorial-analysis','process-content','marketing-summary','short-description'].includes(step)) {
           const result = await sharedEditorial({executionId, directory, ...(direct && {language}), action: step === 'process-content' ? 'verify' : 'status'});
@@ -245,8 +220,7 @@ export async function completeCreateBookPhase({directory, step}, call) {
         for (const file of files) {
           requireEvidence(typeof file === 'string' && file.split('/').every(part => part && part !== '.' && part !== '..'), 'Invalid staged resource for ' + language);
           const name = bookDirectory + '/' + file;
-          const bytes = await artifact(name, language + ' staged ' + file);
-          if (!artwork.sourceHash && [input.cover,input.thumbnail].includes(file)) await requireArtifactReview(name,sha256(bytes));
+          await artifact(name, language + ' staged ' + file);
         }
         if (task.type === 'scriptahub.manuscript' && Object.hasOwn(direct ?? {}, language)) {
           const source = direct[language];
@@ -261,12 +235,7 @@ export async function completeCreateBookPhase({directory, step}, call) {
         && report.readingRoutesChecked === true && (!exportsNewPdf || report.pdfRequired === true)
         && /^[a-f0-9]{64}$/.test(report.inventory?.sha256 || ''),
         'The staged publication package did not pass verification');
-      const draft = await json(report.inventory.path, 'draft inventory', report.inventory.sha256);
-      if (exportsNewPdf) {
-        for (const file of draft.files.filter(entry => entry.path.endsWith('/book.pdf'))) {
-          await requireArtifactReview(directory + '/package/' + file.path,file.sha256);
-        }
-      }
+      await json(report.inventory.path, 'draft inventory', report.inventory.sha256);
     }
     if (step === 'validate-final') await checkFinalApproval();
   }
@@ -283,7 +252,8 @@ export async function completeCreateBookPhase({directory, step}, call) {
       && prepared.inventory.sha256 === report.draftInventorySha256, 'Final approval does not match the current prepared package');
     await artifact(prepared.inventory.path, 'draft inventory', report.draftInventorySha256);
     await artifact(inventory, 'approved inventory', report.inventorySha256);
-    requireEvidence(packageModeration.status === 'passed' && packageModeration.inventorySha256 === report.inventorySha256,
-      'The frozen publication inventory must have a matching moderation verdict');
+    const staged = await json(directory + '/run-state/staged-publication.json', 'publication upload receipt');
+    requireEvidence(staged.executionId === executionId && staged.inventorySha256 === report.inventorySha256,
+      'The publication upload must match the validated inventory');
   }
 }

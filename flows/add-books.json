@@ -1,4 +1,5 @@
 {
+  "securityFirewallInput": { "agent": "scriptahubAgent", "queue": "add-books" },
   "schemaVersion": 2,
   "name": "ScriptaHub – Add books",
   "description": "Process a fixed batch of book requests through isolated Create book subflows; record failures separately and continue with the remaining books.",

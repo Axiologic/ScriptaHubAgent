@@ -124,8 +124,6 @@ export class ProcessingService {
     this.dataDir=dataDir; this.root=path.join(dataDir,'processing'); this.runtimeRoot=runtimeRoot; this.launch=launch;
     this.source={runtimeRoot,codeRoot,workspace,skillsDir,snapshotRoot,pathMode}; this.pins=new Map(); this.captureHook=undefined;
     fs.mkdirSync(this.root,{recursive:true,mode:0o700}); fs.chmodSync(this.root,0o700);
-    const rootStat=fs.lstatSync(this.root);if(!rootStat.isDirectory()||rootStat.isSymbolicLink())fail('Invalid processing storage',503);
-    this.rootIdentity={dev:rootStat.dev,ino:rootStat.ino};
     this.moderationRoot=path.resolve(dataDir,'moderation');
     fs.mkdirSync(this.moderationRoot,{recursive:true,mode:0o700});
     const moderationStat=fs.lstatSync(this.moderationRoot);
@@ -151,7 +149,12 @@ export class ProcessingService {
       this.store.db.prepare('INSERT OR REPLACE INTO processing_supervisor(id,pid,identity) VALUES(1,?,?)').run(process.pid,this.owner);
       this.store.db.exec('DROP TABLE IF EXISTS task_moderation_prepared_units;');
     });} catch(error) {this.store.close();throw error;}
-    try {this.cache=new ProcessingInputCache(dataDir,this.store.db);this.store.transaction(()=>{
+    try {
+      // Keep the directory open for the supervisor's lifetime. Shared filesystems
+      // may recycle a guest inode once there is no reference to the directory.
+      this.rootFd=fs.openSync(this.root,fs.constants.O_RDONLY|fs.constants.O_DIRECTORY|fs.constants.O_NOFOLLOW);
+      this.rootIdentity=fs.fstatSync(this.rootFd);
+      this.cache=new ProcessingInputCache(dataDir,this.store.db);this.store.transaction(()=>{
       const rows=this.store.db.prepare('SELECT * FROM task_processing_jobs').all();
       const expected=new Set(rows.map(row=>path.basename(this.directory(row))));
       for(const item of fs.readdirSync(this.root,{withFileTypes:true})) {
@@ -171,7 +174,11 @@ export class ProcessingService {
       }
       this.store.db.prepare("UPDATE task_processing_jobs SET state='interrupted',reason='Supervisor restarted',updated_at=? WHERE state IN ('starting','running','stopping')").run(time());
     });this.recoverReceipts();this.resumeCleanup();} catch(error) {
-      try {this.store.db.prepare('DELETE FROM processing_supervisor WHERE id=1 AND pid=? AND identity=?').run(process.pid,this.owner);} finally {this.store.close();}
+      try {this.store.db.prepare('DELETE FROM processing_supervisor WHERE id=1 AND pid=? AND identity=?').run(process.pid,this.owner);}
+      finally {
+        if(this.rootFd!==undefined)fs.closeSync(this.rootFd);
+        this.store.close();
+      }
       console.error('Processing storage reconciliation failed:',error.message);
       fail('Retained processing storage cannot be reconciled',503);
     }
@@ -474,9 +481,9 @@ export class ProcessingService {
     }
   }
   cleanup(row) {
-    const name=path.basename(this.directory(row));let fd;
+    const name=path.basename(this.directory(row));
     try {
-      fd=fs.openSync(this.root,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW);
+      const fd=this.rootFd;
       const root=fs.fstatSync(fd),current=fs.lstatSync(this.root);
       if(!root.isDirectory()||!current.isDirectory()||current.isSymbolicLink()||root.dev!==this.rootIdentity.dev||root.ino!==this.rootIdentity.ino
         ||current.dev!==root.dev||current.ino!==root.ino)throw new Error('Processing storage identity changed');
@@ -494,7 +501,10 @@ export class ProcessingService {
       if(!after.isDirectory()||after.isSymbolicLink()||after.dev!==root.dev||after.ino!==root.ino)throw new Error('Processing storage identity changed');
       this.store.transaction(()=>this.store.db.prepare(`UPDATE task_processing_jobs SET released_at=COALESCE(released_at,?),reserved_bytes=0,updated_at=?
         WHERE execution_id=? AND job_id=? AND cleanup_requested=1`).run(time(),time(),row.execution_id,row.job_id));
-    } catch {return false;} finally {if(fd!==undefined)try{fs.closeSync(fd);}catch{}}
+    } catch (error) {
+      console.error('Processing artifact cleanup failed:', row.job_id, error.code || error.message);
+      return false;
+    }
     return true;
   }
   resumeCleanup() {
@@ -800,6 +810,11 @@ export class ProcessingService {
     await Promise.all([...this.renders.values()].map(render=>render.done));
     await Promise.all([...this.moderationPreparations.values()].map(preparation=>preparation.done));
     await new Promise(resolve=>this.server?.close(resolve) ?? resolve());
-    this.store.db.prepare('DELETE FROM processing_supervisor WHERE id=1 AND pid=? AND identity=?').run(process.pid,this.owner);this.store.close();this.closedStore=true;
+    try {
+      this.store.db.prepare('DELETE FROM processing_supervisor WHERE id=1 AND pid=? AND identity=?').run(process.pid,this.owner);
+    } finally {
+      fs.closeSync(this.rootFd);
+      this.store.close();this.closedStore=true;
+    }
   }
 }

@@ -419,6 +419,9 @@
         const policy = await import(new URL('assets/submission-policy.js', siteRoot));
         if (current !== version) return;
         policy.validateCoverImage(file);
+        const { inspectFileHeader } = await import(new URL('assets/securityFirewall.js', siteRoot));
+        await inspectFileHeader(file, true);
+        if (current !== version) return;
         url = URL.createObjectURL(file);
         previewUrl = url;
         image.src = url;
@@ -716,7 +719,7 @@
   const creationCopy = {
     en: {
       title: "Create a book", manuscript: "Upload a manuscript", prompt: "Generate with AI",
-      manuscriptHint: "Publish a PDF or Word manuscript. Adjust its presentation and earn credits after publication.",
+      manuscriptHint: "Publish a PDF or DOCX manuscript. Adjust its presentation and earn credits after publication.",
       promptHint: "Describe your book and give the AI editorial direction. Generation uses credits.",
       layout: "Reader layout", sourceLayout: "Standard reader layout", reflow: "Fit tables and images to the screen",
       typography: "Typography", sourceType: "Standard reader typography", readable: "Use reader-friendly spacing and type size",
@@ -726,7 +729,7 @@
     },
     ro: {
       title: "Creează o carte", manuscript: "Încarcă un manuscris", prompt: "Generează cu AI",
-      manuscriptHint: "Publică un manuscris PDF sau Word. Ajustează afișarea și primești credite după publicare.",
+      manuscriptHint: "Publică un manuscris PDF sau DOCX. Ajustează afișarea și primești credite după publicare.",
       promptHint: "Descrie cartea și dă-i modelului indicații editoriale. Generarea consumă credite.",
       layout: "Afișarea în cititor", sourceLayout: "Aranjare standard", reflow: "Adaptează tabelele și imaginile la ecran",
       typography: "Tipografie", sourceType: "Tipografie standard", readable: "Folosește caractere și spațiere pentru citire pe ecran",
@@ -765,10 +768,10 @@
   const creationForm = (contents, label, lang, attrs = '') =>
     `<section class="workflow-layout create-workflow-layout" ${attrs}><form class="workflow-form create-workflow-form" data-workflow-form><div class="form-grid create-form-grid">${contents}</div><div class="create-form-footer"><p class="workflow-note">${escape(ScriptaContributionBridge.note(lang))}</p><button class="workflow-submit" type="submit">${escape(label)}</button></div><p class="workflow-status" data-workflow-status aria-live="polite"></p></form></section>`;
   const sourceDocuments = (lang, id, required = false) => `<label class="form-file-field">
-    <input class="form-file-input" type="file" name="documents" accept=".pdf,.doc,.docx" multiple${required ? ' required' : ''} aria-labelledby="${id}-file-label" aria-describedby="${id}-file-formats">
+    <input class="form-file-input" type="file" name="documents" accept=".pdf,.docx" multiple${required ? ' required' : ''} aria-labelledby="${id}-file-label" aria-describedby="${id}-file-formats">
     <span class="manuscript-file-caption">
       <span class="form-file-label" id="${id}-file-label">${escape(text[lang].files)}${required ? '<span class="required-indicator" aria-hidden="true"> *</span>' : ''}</span>
-      <span class="form-file-hint" id="${id}-file-formats">PDF, DOC, DOCX</span>
+      <span class="form-file-hint" id="${id}-file-formats">PDF, DOCX</span>
     </span>
     <span class="form-file-picker">${escape(createFieldLabels[lang].chooseFiles)}</span>
     <span class="form-file-selection" data-file-selection aria-live="polite"></span>
@@ -840,9 +843,9 @@
         const data = creationData(form,lang);
         if (cost) data.set('confirmedCost',String(cost.value()));
         const received = await submitContribution(words.createSubject,[],lang,form,[],data,kind);
-        if (received?.bookId) {
+        if (!received?.duplicateOf && (received?.bookId || received?.state === 'waiting_for_security_firewall')) {
           const destination = new URL('account/dashboard.html',siteRoot);
-          destination.search = new URLSearchParams({lang,tab:'books',book:received.bookId});
+          destination.search = new URLSearchParams({lang,tab:'books',...(received.bookId ? { book:received.bookId } : {})});
           location.assign(destination.href);
         } else if (cost && form.dataset.refreshContributionCost === 'true') {
           delete form.dataset.refreshContributionCost;
@@ -968,9 +971,9 @@
       const data = creationData(form, lang);
       if (!changeCover.checked) data.delete('coverDescription');
       const received = await submitContribution(words.feedbackSubject, [`Book ID: ${book.id}`], form.dataset.annotationLanguage || bookLanguage, form, [], data, 'edit');
-      if (received?.bookId) {
+      if (!received?.duplicateOf && (received?.bookId || received?.state === 'waiting_for_security_firewall')) {
         const destination = new URL('account/dashboard.html', siteRoot);
-        destination.search = new URLSearchParams({lang, tab:'books', book:received.bookId});
+        destination.search = new URLSearchParams({lang, tab:'books', ...(received.bookId ? { book:received.bookId } : {})});
         location.assign(destination.href);
       }
     };

@@ -133,7 +133,13 @@ async function releaseJournal(call,executionId,journal,journalPath) {
   const release=journal.release;
   if(!release||!/^[a-f0-9]{64}$/.test(release.resultDigest||'')||!Number.isInteger(release.exitCode)||release.exitCode<0||release.exitCode>255||!release.evidence)throw new Error('Invalid pending release journal');
   const result=await call('scriptahub_skill_job_release',{executionId,jobId:journal.jobId,resultDigest:release.resultDigest});
-  if(result.jobId!==journal.jobId||result.resultDigest!==release.resultDigest||result.artifactsReleased!==true||result.cleanupPending!==false)throw new Error('Processing artifact release remains pending');
+  const released = result.artifactsReleased === true && result.cleanupPending === false;
+  const accepted = result.artifactsReleased === false && result.cleanupPending === true;
+  // The service persists cleanup intent before replying. Its cleanup worker owns
+  // removal and storage accounting, while this journal protects the local merge.
+  if(result.jobId!==journal.jobId||result.resultDigest!==release.resultDigest||(!released&&!accepted)) {
+    throw new Error('Processing artifact release was not confirmed');
+  }
   await fs.rm(journalPath);return release.exitCode;
 }
 const terminalStates=['succeeded','failed','cancelled','interrupted'];

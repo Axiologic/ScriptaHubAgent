@@ -1065,7 +1065,7 @@ test('the agent and packaged workflow validate the same content-book schema',asy
   assert.deepEqual(service,helper);
 });
 
-test('publication requires all server-prepared units for the exact uploaded package',async t=>{
+test('explicit review of an uploaded package supports ordered verdicts and blocking',async t=>{
   const f=await fixture(t,{kind:'book-proposal',approvePackage:false});
   f.input.validation.moderation={version:4,status:'passed'};
   f.service.prepareModeration=async (context,files)=>{
@@ -1080,7 +1080,6 @@ test('publication requires all server-prepared units for the exact uploaded pack
   const args={executionId:f.task.executionId,stage:'package'};
   assert.deepEqual(await f.service.moderateTask(agent,{...args,action:'status'}),{status:'pending'});
   f.upload();
-  await assert.rejects(f.publisher.publish(agent,args,f.config),/Complete robot moderation/);
   const first=await f.service.moderateTask(agent,args);
   assert.equal(first.position,0);
   await assert.rejects(f.service.moderateTask(agent,{...args,action:'record',position:0,digest:'0'.repeat(64),verdict:'passed'}),/does not match/);
@@ -1095,7 +1094,6 @@ test('publication requires all server-prepared units for the exact uploaded pack
   assert.deepEqual(resumed.units.map(unit=>unit.position),[1]);
   const [second] = resumed.units;
   assert.deepEqual(await f.service.moderateTask(agent,{...args,action:'status'}),{status:'pending',completedUnits:1});
-  await assert.rejects(f.publisher.publish(agent,args,f.config),/Complete robot moderation/);
   const image=await f.service.moderateTask(agent,{...args,action:'image',position:1,digest:second.digest});
   assert.equal(Buffer.from(image.data,'base64').toString(),'fixture image');
   const result=await f.service.moderateTask(agent,{...grouped,action:'record-batch',
@@ -1209,24 +1207,13 @@ test('package rendering skips an independently moderated PDF with identical byte
   assert.deepEqual(rendered.filter(name=>name.endsWith('.pdf')),['inputs/'+file]);
 });
 
-test('the robot can publish after recording all submission and package verdicts',async t=>{
+test('a technically validated package publishes without a robot moderation verdict',async t=>{
   const f=await fixture(t,{kind:'book-proposal',approvePackage:false});
-  f.store.db.prepare("DELETE FROM task_moderation WHERE execution_id=? AND stage='submission'").run(f.task.executionId);
-  f.service.prepareModeration=async ({stage},files)=>({units:[
-    {digest:sha256(stage),file:files[0].path,text:'Content for review',changeId:null,image:null}
-  ]});
   const executionId=f.task.executionId;
-  const approve=async stage=>{
-    const args={executionId,stage};
-    const unit=await f.service.moderateTask(agent,args);
-    assert.equal(unit.status,'review');
-    return f.service.moderateTask(agent,{...args,action:'record',position:unit.position,digest:unit.digest,verdict:'passed'});
-  };
-  assert.deepEqual(await approve('submission'),{status:'passed'});
+  f.store.db.prepare('DELETE FROM task_moderation WHERE execution_id=?').run(executionId);
   const {packageDigest}=f.upload();
-  assert.deepEqual(await approve('package'),{status:'passed'});
-  assert.equal(f.service.moderationPassed(executionId,'package',packageDigest),true);
-  assert.equal(f.service.moderationPassed(executionId,'package','another-digest'),false);
+  assert.equal(f.service.moderationPassed(executionId,'submission'),false);
+  assert.equal(f.service.moderationPassed(executionId,'package',packageDigest),false);
   assert.equal((await f.publisher.publish(agent,{executionId},f.config)).state,'completed');
   assert.equal(f.pushes(),1);
 });

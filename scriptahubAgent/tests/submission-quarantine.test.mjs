@@ -1,0 +1,245 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { createHash, randomUUID } from 'node:crypto';
+import { createSiteServer } from '../server.mjs';
+import { processQuarantine, quarantineOverview, decideQuarantine, previewQuarantine } from '../submission-quarantine.mjs';
+import { contributionAgreementVersion } from '../site/assets/submission-policy.js';
+import { defaultPoints } from '../points-policy.mjs';
+import { resolveSubmissionActor } from '../identity.mjs';
+import { inspectSubmission, removeScanInput } from '../securityFirewall-scan.mjs';
+
+process.env.SCRIPTA_RECORD_KEY = 'test-record-key-0123456789abcdef0123456789';
+
+test('duplicate submissions keep only a receipt that follows the original contribution', async t => {
+  const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'scripta-duplicate-'));
+  const user = { id: 'user:reader', email: 'reader@example.test' };
+  const server = createSiteServer(dataDir, { dataDir, manageApprovals: true, quarantineSubmissions: true, verifyUser: async () => user });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(async () => { await new Promise(resolve => server.close(resolve)); await fs.rm(dataDir, { recursive: true, force: true }); });
+  const base = `http://127.0.0.1:${server.address().port}/api/submissions`;
+  const post = (submissionId, title = 'Identical manuscript') => {
+    const body = new FormData();
+    body.set('metadata', JSON.stringify({ submissionId, kind: 'manuscript', language: 'en',
+      agreementVersion: contributionAgreementVersion, agreementAccepted: true, values: { titles: title } }));
+    body.append('documents', new File(['%PDF-1.7\nLocal test'], 'manuscript.pdf'));
+    return fetch(base, { method: 'POST', body });
+  };
+  const originalId = '00000000-0000-4000-8000-000000000001';
+  const racingId = '00000000-0000-4000-8000-000000000002';
+  assert.equal((await (await post(originalId)).json()).state, 'waiting_for_security_firewall');
+  assert.equal((await (await post(racingId)).json()).state, 'waiting_for_security_firewall');
+  const store = server.getDashboardStore();
+  const scanIds = [];
+  await processQuarantine({ dataDir, store, policy: defaultPoints, queue: 'add-books', inspect: true,
+    lock: process.platform === 'linux' ? undefined : async (_file, callback) => callback(),
+    scan: async (_directory, record) => { scanIds.push(record.id); return { state: 'passed', findings: [] }; },
+    resolveActor: async () => user });
+  assert.deepEqual(scanIds, [originalId]);
+  const immediateId = randomUUID();
+  const immediate = await (await post(immediateId)).json();
+  assert.equal(immediate.state, 'accepted');
+  assert.equal(immediate.duplicateOf, originalId);
+  assert.equal(store.db.prepare('SELECT count(*) AS total FROM changes').get().total, 1);
+  assert.equal(store.db.prepare('SELECT count(*) AS total FROM tasks').get().total, 1);
+  assert.deepEqual(await fs.readdir(path.join(dataDir, 'inbox')), [originalId]);
+  store.db.prepare("UPDATE tasks SET state='running'").run();
+  for (const id of [racingId, immediateId]) {
+    const receipt = await (await fetch(base + '/' + id)).json();
+    assert.equal(receipt.duplicateOf, originalId);
+    assert.equal(receipt.task.state, 'running');
+    assert.equal((await (await post(id)).json()).task.state, 'running');
+    assert.equal((await post(id, 'A different request')).status, 409);
+    const retained = await fs.readdir(path.join(dataDir, 'submission-quarantine', id));
+    assert.deepEqual(retained.filter(file => file !== '.scanning').sort(), ['receipt.json', 'securityFirewall.json']);
+  }
+  const overview = await (await fetch(new URL('/api/dashboard', base))).json();
+  assert.deepEqual(overview.intake.map(item => item.duplicateNoticeId), [racingId]);
+  Object.assign(user, { id: 'user:other', email: 'other@example.test' });
+  assert.equal((await fetch(base + '/' + immediateId)).status, 403);
+});
+
+test('submission scanning hands off an ID and digest and reads the original attachment through a hard link', async t => {
+  const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'scripta-direct-scan-'));
+  t.after(() => fs.rm(dataDir, { recursive: true, force: true }));
+  const id = randomUUID();
+  const directory = path.join(dataDir, 'submission-quarantine', id);
+  const shared = path.join(dataDir, 'security-firewall-input', id);
+  await fs.mkdir(directory, { recursive: true });
+  const name = randomUUID() + '.pdf';
+  const bytes = Buffer.from('%PDF-1.7\nLocal test');
+  await fs.writeFile(path.join(directory, name), bytes);
+  const record = { id, metadata: { kind: 'manuscript', values: { titles: 'Local test' } },
+    files: [{ name, sha256: createHash('sha256').update(bytes).digest('hex') }] };
+  const result = await inspectSubmission(directory, record, async request => {
+    const manifest = await fs.readFile(path.join(shared, 'input.json'));
+    const digest = createHash('sha256').update(manifest).digest('hex');
+    assert.deepEqual(request, { action: 'scan', id, digest });
+    const [original, mounted] = await Promise.all([fs.stat(path.join(directory, name)), fs.stat(path.join(shared, '0'))]);
+    assert.equal(mounted.ino, original.ino);
+    return { state: 'pending', digest };
+  });
+  assert.equal(result.state, 'pending');
+  await removeScanInput(dataDir, id);
+  await assert.rejects(fs.stat(shared), { code: 'ENOENT' });
+  assert.deepEqual(await fs.readFile(path.join(directory, name)), bytes);
+});
+
+test('securityFirewall keeps uploads and text out of tasks, database and downloads until admitted', async t => {
+  const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'scripta-quarantine-'));
+  const user = { id: 'user:reader', email: 'reader@example.test' };
+  const server = createSiteServer(dataDir, { dataDir, quarantineSubmissions: true, verifyUser: async () => user });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(async () => { await new Promise(resolve => server.close(resolve)); await fs.rm(dataDir, { recursive: true, force: true }); });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const store = server.getDashboardStore();
+  const legacyDocument = new FormData();
+  legacyDocument.set('metadata', JSON.stringify({ submissionId: randomUUID(), kind: 'manuscript',
+    agreementVersion: contributionAgreementVersion, agreementAccepted: true, values: { titles: 'Old Word format' }, language: 'en' }));
+  legacyDocument.append('documents', new File([Buffer.from('d0cf11e0a1b11ae1', 'hex')], 'manuscript.doc'));
+  const legacyResponse = await fetch(base + '/api/submissions', { method: 'POST', body: legacyDocument });
+  assert.equal(legacyResponse.status, 400);
+  assert.match((await legacyResponse.json()).error, /PDF and DOCX/);
+  const post = async (title, { submissionId = randomUUID(), state = 'waiting_for_security_firewall', ...metadata } = {}) => {
+    const body = new FormData();
+    body.set('metadata', JSON.stringify({ submissionId, kind: 'manuscript', agreementVersion: contributionAgreementVersion,
+      agreementAccepted: true, values: { titles: title }, language: 'en', ...metadata }));
+    body.append('documents', new File(['%PDF-1.7\npage'], 'manuscript.pdf'));
+    const response = await fetch(base + '/api/submissions', { method: 'POST', body });
+    assert.equal(response.status, 202);
+    assert.equal((await response.json()).state, state);
+    return submissionId;
+  };
+  const acceptedId = await post('Admit this manuscript');
+  const rejectedId = await post('Reject this manuscript');
+  const excerpt = 'Review <em>gratuitous gore</em> in context';
+  const reviewId = await post(excerpt);
+  const manualRejectId = await post('Decline this manuscript');
+  const unreadableId = await post('Could not inspect this manuscript');
+  const visualId = await post('A manuscript with uncertain illustrations');
+  const slowId = await post('A manuscript still being scanned', { submissionId: '00000000-0000-4000-8000-000000000001' });
+  assert.equal(store.db.prepare('SELECT count(*) AS total FROM changes').get().total, 0);
+  assert.equal(store.db.prepare('SELECT count(*) AS total FROM tasks').get().total, 0);
+  assert.equal((await fetch(base + '/api/dashboard/files/' + acceptedId + '/0')).status, 404);
+  const lock = process.platform === 'linux' ? undefined
+    : async (filename, callback) => { await fs.stat(path.dirname(filename)); return callback(); };
+  const scan = async (_directory, record) => ({
+    [rejectedId]: { state: 'rejected', findings: [{ index: 0, reason: 'macros' }] },
+    [reviewId]: { state: 'review', findings: [{ field: 'titles', reason: 'graphic_violence', range: { start: 11, end: 26 } }] },
+    [manualRejectId]: { state: 'review', findings: [{ field: 'titles', reason: 'graphic_violence', range: { start: 0, end: 7 } }] },
+    [unreadableId]: { state: 'review', findings: [{ index: 0, reason: 'inspection-incomplete' }] },
+    [visualId]: { state: 'review', findings: [{ index: 0, reason: 'visual-review-required' }] },
+    [slowId]: { state: 'pending' },
+  })[record.id] ?? { state: 'passed', findings: [] };
+  const args = { dataDir, store, policy: defaultPoints, queue: 'add-books', inspect: true, lock, scan, resolveActor: async id => ({ id }) };
+  let after = null;
+  do { after = (await processQuarantine({ ...args, after })).cursor; } while (after);
+  await processQuarantine({ ...args, after: null });
+  assert.equal(store.db.prepare('SELECT count(*) AS total FROM changes').get().total, 1);
+  assert.equal(store.db.prepare('SELECT count(*) AS total FROM tasks').get().total, 1);
+  assert.equal((await fetch(base + '/api/dashboard/files/' + acceptedId + '/0')).status, 200);
+  assert.equal((await fetch(base + '/api/dashboard/files/' + rejectedId + '/0')).status, 404);
+  const waiting = await quarantineOverview(dataDir, user);
+  assert.deepEqual(waiting.map(item => item.state).sort(), ['rejected', 'rejected', 'review', 'review', 'review', 'waiting_for_security_firewall']);
+  assert.equal((await processQuarantine({ ...args, after: null })).deferred, 1);
+  assert.equal((await fetch(base + '/api/dashboard/files/' + slowId + '/0')).status, 404);
+  const details = async id => (await fetch(base + '/api/submissions/' + id)).json();
+  await assert.rejects(() => decideQuarantine({ ...args, user, submissionId: rejectedId, decision: 'approve' }), { status: 403 });
+  const admin = { ...user, roles: ['admin'] };
+  const finding = { field: 'titles', reason: 'graphic_violence' };
+  assert.deepEqual((await details(reviewId)).findings, [finding]);
+  assert.deepEqual(waiting.find(item => item.submissionId === reviewId).findings, [finding]);
+  assert.deepEqual(await quarantineOverview(dataDir, { id: 'user:unrelated' }), []);
+  const owner = { ...user };
+  Object.assign(user, { id: 'user:reviewer', email: 'reviewer@example.test', roles: ['admin'] });
+  const dashboard = await fetch(base + '/api/dashboard');
+  assert.equal(dashboard.status, 200);
+  const review = (await dashboard.json()).intake.find(item => item.submissionId === reviewId);
+  assert.deepEqual(review.findings, [{ ...finding, excerpt }]);
+  Object.assign(user, owner, { roles: owner.roles });
+  const previewArgs = { dataDir, submissionId: visualId, field: null, index: 0, unit: 0, lock,
+    prepare: async ({ consumeUnits }) => ({ review: consumeUnits([{ text: 'Sanitized preview', image: Buffer.from('preview fixture') }]) }) };
+  assert.equal((await fetch(base + '/api/dashboard/intake-preview?submissionId=' + visualId + '&index=0')).status, 403);
+  await assert.rejects(() => previewQuarantine({ ...previewArgs, user }), { status: 403 });
+  assert.equal((await previewQuarantine({ ...previewArgs, user: admin })).text, 'Sanitized preview');
+  assert.equal((await details(visualId)).state, 'review');
+  assert.equal((await fetch(base + '/api/dashboard/files/' + visualId + '/0')).status, 404);
+  assert.equal((await decideQuarantine({ ...args, user: admin, submissionId: visualId, decision: 'approve' })).state, 'accepted');
+  assert.equal(await previewQuarantine({ ...previewArgs, user: admin }), null);
+  const decision = await fs.readFile(path.join(dataDir, 'submission-quarantine', reviewId, 'securityFirewall.json'), 'utf8');
+  assert.ok(!decision.includes(excerpt));
+  for (const submissionId of [rejectedId, unreadableId]) {
+    await assert.rejects(() => decideQuarantine({ ...args, user: admin, submissionId, decision: 'approve' }), { status: 409 });
+  }
+  assert.equal((await decideQuarantine({ ...args, user: admin, submissionId: reviewId, decision: 'approve' })).state, 'accepted');
+  await assert.rejects(() => decideQuarantine({ ...args, user: admin, submissionId: reviewId, decision: 'approve' }), { status: 409 });
+  const manualReviewDir = path.join(dataDir, 'submission-quarantine', manualRejectId);
+  const previousDecision = path.join(manualReviewDir, 'watchdog.json');
+  await fs.rename(path.join(manualReviewDir, 'securityFirewall.json'), previousDecision);
+  assert.equal((await details(manualRejectId)).state, 'review');
+  assert.equal((await decideQuarantine({ ...args, user: admin, submissionId: manualRejectId, decision: 'reject' })).state, 'rejected');
+  await assert.rejects(fs.stat(previousDecision), { code: 'ENOENT' });
+  assert.deepEqual((await details(manualRejectId)).findings, [finding, { reason: 'declined-by-reviewer' }]);
+  const rejected = await fs.readFile(path.join(dataDir, 'submission-quarantine', manualRejectId, 'securityFirewall.json'), 'utf8');
+  assert.ok(!Object.hasOwn(JSON.parse(rejected).findings[0], 'range'));
+  for (const id of [rejectedId, manualRejectId, unreadableId]) {
+    const directory = path.join(dataDir, 'submission-quarantine', id);
+    const remaining = process.platform === 'linux' ? ['.scanning', 'receipt.json', 'securityFirewall.json'] : ['receipt.json', 'securityFirewall.json'];
+    assert.deepEqual((await fs.readdir(directory)).sort(), remaining);
+    assert.equal((await details(id)).state, 'rejected');
+  }
+  await post('Reject this manuscript', { submissionId: rejectedId, state: 'rejected' });
+  const rejectedDir = path.join(dataDir, 'submission-quarantine', rejectedId);
+  await fs.writeFile(path.join(rejectedDir, 'record.json'), 'Interrupted cleanup');
+  await fs.writeFile(path.join(rejectedDir, 'remaining.pdf'), 'Interrupted cleanup');
+  await processQuarantine(args);
+  await assert.rejects(fs.stat(path.join(rejectedDir, 'record.json')), { code: 'ENOENT' });
+  await assert.rejects(fs.stat(path.join(rejectedDir, 'remaining.pdf')), { code: 'ENOENT' });
+  assert.equal(store.db.prepare('SELECT count(*) AS total FROM tasks').get().total, 3);
+
+  const bookId = store.db.prepare('SELECT book_id FROM changes WHERE id=?').get(acceptedId).book_id;
+  const editor = { id: 'user:editor', email: 'editor@example.test', roles: ['admin'] };
+  Object.assign(user, editor);
+  const edit = { kind: 'edit', bookId, values: { prompt: 'Revise the introduction.' } };
+  const adminEditId = await post('Edit another user’s unpublished book', edit);
+  const authorize = async (agent, tool, input) => {
+    assert.equal(agent, 'userPersistoAgent');
+    assert.equal(tool, 'userpersisto_authorize_capability');
+    assert.equal(input.userId, 'editor');
+    return { allowed: true, roles: ['admin'] };
+  };
+  const editArgs = { ...args, queue: 'edit-book' };
+  await processQuarantine({ ...editArgs, resolveActor: id => resolveSubmissionActor(id, authorize) });
+  assert.equal((await details(adminEditId)).state, 'accepted');
+  const revokedEditId = await post('Submit before role removal', { ...edit, values: { prompt: 'Revise the conclusion.' } });
+  await processQuarantine({ ...editArgs, resolveActor: id => resolveSubmissionActor(id, async () =>
+    ({ allowed: false, reason: 'capability_not_granted' })) });
+  assert.equal((await details(revokedEditId)).state, 'rejected');
+  assert.deepEqual((await details(revokedEditId)).findings, [{ reason: 'book-unavailable' }]);
+
+  const lockedId = await post('Another run is checking this manuscript');
+  const unavailableId = await post('Scanner cannot inspect this manuscript right now');
+  const readyId = await post('This manuscript can proceed');
+  let deferred = 0;
+  after = null;
+  do {
+    const result = await processQuarantine({ ...args, after,
+      lock: async (file, callback) => path.basename(path.dirname(file)) === lockedId ? null : callback(),
+      scan: async (directory, record) => {
+        if (record.id === unavailableId) throw Object.assign(Error('Scanner unavailable'), { code: 'ENOENT' });
+        return scan(directory, record);
+      },
+    });
+    deferred += result.deferred;
+    after = result.cursor;
+  } while (after);
+  assert.equal(deferred, 3);
+  assert.equal((await details(readyId)).state, 'accepted');
+  for (const id of [lockedId, unavailableId]) assert.equal((await details(id)).state, 'waiting_for_security_firewall');
+  assert.equal((await processQuarantine({ ...args, scan: async (directory, record) => record.id === slowId
+    ? { state: 'passed', findings: [] } : scan(directory, record) })).deferred, 0);
+  for (const id of [lockedId, unavailableId]) assert.equal((await details(id)).state, 'accepted');
+  assert.equal(store.db.prepare('SELECT state FROM changes WHERE id=?').get(slowId).state, 'accepted');
+});

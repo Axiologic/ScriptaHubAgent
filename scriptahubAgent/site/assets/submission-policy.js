@@ -1,6 +1,19 @@
 // Shared by the browser forms and the server. MB denotes decimal bytes.
 export const contributionAgreementVersion = '2026-12-09';
 export const contributionLicence = 'CC0-1.0';
+export const documentExtensions = Object.freeze(['.pdf', '.docx']);
+export const documentFormatMessage = 'Only PDF and DOCX manuscripts are accepted';
+const duplicateMessages = {
+  en: 'You already submitted an identical request.',
+  ro: 'Ai trimis deja o cerere identică.',
+  fr: 'Vous avez déjà envoyé une demande identique.',
+  de: 'Du hast bereits eine identische Anfrage eingereicht.',
+  es: 'Ya enviaste una solicitud idéntica.',
+  pt: 'Já enviaste um pedido idêntico.',
+  it: 'Hai già inviato una richiesta identica.',
+  pl: 'Takie samo zgłoszenie zostało już wysłane.',
+};
+export const duplicateContributionMessage = language => duplicateMessages[language] || duplicateMessages.en;
 
 export const uploadLimits = Object.freeze({ count: 8, fileBytes: 50_000_000, totalBytes: 100_000_000 });
 export const coverImageBytes = 10_000_000;
@@ -23,7 +36,8 @@ export function validateDocuments(files) {
     if (!file || !Number.isSafeInteger(file.size) || file.size < 1 || file.size > uploadLimits.fileBytes) {
       throw new Error('Each document must contain data and be no larger than 50 MB.');
     }
-    if (!/\.(pdf|doc|docx)$/i.test(file.name || '')) throw new Error('Only PDF, DOC and DOCX manuscripts are accepted');
+    const extension = /\.[^.]+$/.exec(file.name || '')?.[0].toLowerCase();
+    if (!documentExtensions.includes(extension)) throw new Error(documentFormatMessage);
     total += file.size;
   }
   if (total > uploadLimits.totalBytes) throw new Error('Documents must not exceed 100 MB in total.');

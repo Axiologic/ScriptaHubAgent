@@ -7,7 +7,7 @@ import {prepareReadingRoutes,stageBookReaders} from './prepare-reading-routes.mj
 import {queuePublication,publishQueuedBooks} from './robot-publication.mjs';
 import {runRemoteSkill,runRemoteSequence,releaseIncompleteRemote,discardTranslationJob,guardRemoteBackups} from './remote-skill.mjs';
 import {localRenderingFiles} from './publication-files.mjs';
-import {insideRun,preflight,preparedPackage,writeHandoff,verifyPackage,requirePreflight} from './workflow-checks.mjs';
+import {atomicJson,insideRun,preflight,preparedPackage,writeHandoff,verifyPackage,requirePreflight} from './workflow-checks.mjs';
 import {completeCreateBookPhase} from './create-book-completion.mjs';
 import {exportEditionPdfs} from './edition-pdfs.mjs';
 import { constants } from 'node:fs';
@@ -174,7 +174,11 @@ export async function publishPackage(call, input, {hook=async()=>{},stageOnly=fa
             }
         } finally { await handle.close(); }
     }
-    return stageOnly ? {status:'staged'} : enqueue(call,input.executionId);
+    if (!stageOnly) return enqueue(call,input.executionId);
+    const receipt = await atomicJson(directory + '/run-state/staged-publication.json', {
+        executionId: input.executionId, inventorySha256: validation.inventorySha256,
+    });
+    return {status:'staged', receipt:receipt.path};
     });
 }
 
@@ -329,7 +333,7 @@ async function main() {
   let client;
   try {
     const operation = process.argv[2];
-    if (process.argv.length !== 3 || (!operations[operation] && !['batch-start', 'batch-status', 'batch-next', 'batch-close', 'batch-defer', 'exec', 'exec-sequence', 'release-incomplete', 'discard-translation-job', 'download', 'choose', 'moderate-content', 'stage-publication', 'publish', 'retry-publication', 'queue-publication', 'publish-books', 'preflight', 'handoff', 'verify-package', 'prepare-reading-routes', 'stage-book-readers', 'shared-editorial', 'complete-phase', 'export-edition-pdfs'].includes(operation))) throw new Error('Use batch-start, batch-status, batch-next, batch-close, batch-defer, exec, exec-sequence, preflight, claim, status, moderate-content, download, choose, handoff, shared-editorial, prepare-reading-routes, stage-book-readers, export-edition-pdfs, verify-package, complete-phase, stage-publication, publish, retry-publication or finish. Use queue-publication to queue a moderated package and publish-books in the scheduled workflow.');
+    if (process.argv.length !== 3 || (!operations[operation] && !['batch-start', 'batch-status', 'batch-next', 'batch-close', 'batch-defer', 'exec', 'exec-sequence', 'release-incomplete', 'discard-translation-job', 'download', 'choose', 'moderate-content', 'stage-publication', 'publish', 'retry-publication', 'queue-publication', 'publish-books', 'preflight', 'handoff', 'verify-package', 'prepare-reading-routes', 'stage-book-readers', 'shared-editorial', 'complete-phase', 'export-edition-pdfs'].includes(operation))) throw new Error('Use batch-start, batch-status, batch-next, batch-close, batch-defer, exec, exec-sequence, preflight, claim, status, moderate-content, download, choose, handoff, shared-editorial, prepare-reading-routes, stage-book-readers, export-edition-pdfs, verify-package, complete-phase, stage-publication, publish, retry-publication or finish. Use queue-publication to queue a validated package and publish-books in the scheduled workflow.');
     const chunks = [];
     let size = 0;
     for await (const chunk of process.stdin) {

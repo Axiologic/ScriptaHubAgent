@@ -262,3 +262,9 @@
 }
 
 .dashboard-book-new { border-color: var(--green); }
+
+.security-firewall-preview-image {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}

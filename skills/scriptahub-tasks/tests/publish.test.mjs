@@ -36,6 +36,11 @@ test('package submission uses exact inventoried bytes and refuses modification o
       queued = true; return {state:'running',publicationQueued:true};
     };
     const options = {enqueue:(...args)=>queuePublication(...args,{executeGit:async()=>({stdout:'Robot <robot@example.test> 0 +0000'})})};
+    const staged = await publishPackage(call,input,{stageOnly:true});
+    assert.equal(staged.status,'staged');
+    assert.equal(queued,false);
+    assert.deepEqual(JSON.parse(await fs.readFile(staged.receipt)),{executionId:input.executionId,inventorySha256:approved.sha256});
+    received.length = 0;
     assert.equal((await publishPackage(call,input,options)).publicationQueued,true); assert.equal(queued,true);
     await fs.writeFile('package/book.pdf',Buffer.alloc(source.length));
     await assert.rejects(publishPackage(call,input),/checksum mismatch/);

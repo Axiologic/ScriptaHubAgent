@@ -31,13 +31,6 @@ test('phase completion persists an identified handoff before the next phase read
   assert.equal(JSON.parse(await fs.readFile(receipt.artifact.path)).context.serviceState, 'running');
   assert.ok(receipt.outputs.some(output => output.path === receipt.artifact.path && output.sha256 === receipt.artifact.sha256));
 
-  const moderate = () => completeCreateBookPhase({directory, step:'moderate-submission'},
-    tool => tool === 'scriptahub_task_moderate' ? {status:'passed'} : call());
-  await assert.rejects(moderate, /Save the completed moderation handoff/);
-  await writeHandoff({directory, step:'moderate-submission', context});
-  const moderation = await moderate();
-  assert.equal(JSON.parse(await fs.readFile(moderation.path)).step, 'moderate-submission');
-
   // Non-processing phases forward the same durable context without fabricating book artifacts.
   await writeHandoff({directory, step:'resume-book', context:{...context, processingMode:'cancel'}});
   const skipped = await completeCreateBookPhase({directory, step:'process-content'}, () => ({...task, state:'stop_requested'}));
@@ -99,7 +92,7 @@ test('an unresolved publication does not issue a completion file', async t => {
   await assert.rejects(fs.stat(directory + '/run-state/completed/' + step + '.json'), {code:'ENOENT'});
 });
 
-test('final edition validation needs a moderation verdict for its exact inventory', async t => {
+test('final edition validation requires the exact staged inventory without content review', async t => {
   const previous = process.cwd();
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'edition-completion-'));
   process.chdir(root);
@@ -120,15 +113,17 @@ test('final edition validation needs a moderation verdict for its exact inventor
   const prepared = {...task,ok:true,inventory:draft};
   const checkPath = directory + '/run-state/package-check.json';
   await atomicJson(checkPath,{...prepared,approval:{inventory:inventory.path,validation:validation.path}});
-  let status = {status:'pending',completedUnits:3};
-  const check = () => completeCreateBookPhase({directory, step},
-    tool => tool === 'scriptahub_task_moderate' ? status : {...task,state:'running'});
+  const check = () => completeCreateBookPhase({directory, step}, tool => {
+    assert.equal(tool, 'scriptahub_task_status');
+    return {...task,state:'running'};
+  });
   await assert.rejects(check, /Save the completed validate-edit handoff/);
   await writeHandoff({directory, step, context});
-  await assert.rejects(check, /matching moderation verdict/);
-  status = {status:'passed',inventorySha256:'a'.repeat(64)};
-  await assert.rejects(check, /matching moderation verdict/);
-  status.inventorySha256 = inventory.sha256;
+  const uploadPath = directory + '/run-state/staged-publication.json';
+  await assert.rejects(check, /publication upload receipt/);
+  await atomicJson(uploadPath,{executionId:task.executionId,inventorySha256:'a'.repeat(64)});
+  await assert.rejects(check, /publication upload must match the validated inventory/);
+  await atomicJson(uploadPath,{executionId:task.executionId,inventorySha256:inventory.sha256});
   assert.equal((await check()).path,directory+'/run-state/completed/'+step+'.json');
   const replacement = await atomicJson(draft.path,{files:['replacement']});
   await assert.rejects(check,/draft inventory changed/);

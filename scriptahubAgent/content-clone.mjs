@@ -1,6 +1,5 @@
 import fs from 'node:fs/promises';
-import { constants } from 'node:fs';
-import { spawn } from 'node:child_process';
+import { withFileLock } from './file-lock.mjs';
 import path from 'node:path';
 import os from 'node:os';
 import {publicationError as fail} from './publication-transfer.mjs';
@@ -24,18 +23,8 @@ export async function withContentClone(workspace,repository,gitFactory,callback)
     directory = path.join(directory,component);
     await ensureDirectory(directory);
   }
-  const lock = await fs.open(path.join(directory,'publication.lock'),constants.O_CREAT|constants.O_RDWR|constants.O_NOFOLLOW|constants.O_NONBLOCK,0o644);
-  try {
-    const stat = await lock.stat();
-    if (!stat.isFile() || stat.nlink !== 1) throw Error('Invalid content repository lock');
-    const acquired = await new Promise((resolve,reject) => {
-      const child = spawn('/usr/bin/flock',['--exclusive','--nonblock','--conflict-exit-code','75','3'],
-        {stdio:['ignore','ignore','ignore',lock.fd]});
-      child.once('error',reject);
-      child.once('close',code => code === 0 || code === 75 ? resolve(code === 0) : reject(Error('Content repository lock failed')));
-    });
-    if (!acquired) return null;
-    const git = await gitFactory(directory,{lockFd:lock.fd});
+  return withFileLock(path.join(directory, 'publication.lock'), async lockFd => {
+    const git = await gitFactory(directory,{lockFd});
     if (!(await fs.lstat(path.join(directory,'HEAD')).catch(error => {if (error.code !== 'ENOENT') throw error;}))) {
       await git('init','--bare');
     }
@@ -66,8 +55,8 @@ export async function withContentClone(workspace,repository,gitFactory,callback)
       await git('update-ref','--no-deref',...(commit ? [ref,commit] : ['-d',ref]));
     };
     return await callback({git,directory,relative,writePublicationRef,
-      indexedGit:indexFile => gitFactory(directory,{lockFd:lock.fd,indexFile})});
-  } finally { await lock.close(); }
+      indexedGit:indexFile => gitFactory(directory,{lockFd,indexFile})});
+  }, 0o644);
 }
 
 export async function stageContentTree({indexedGit},bytes,editable,parent,author,executionId,retained) {
