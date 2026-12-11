@@ -4,11 +4,11 @@ function accountRoute(action, applicationRoot, currentPage) {
     || current.origin !== root.origin || !root.pathname.endsWith('/') || !current.pathname.startsWith(root.pathname)) {
     throw new Error('The account return destination must belong to this application.');
   }
+  // No `agent` selector: ScriptaHub signs in through the Router's SSO session,
+  // which is the same for every agent on a host. A host bound to another agent
+  // (an Explorer host serving this agent's port mount) refuses a different
+  // selector with auth_route_context_mismatch.
   const route = new URL('/auth/' + action, root);
-  // Shared-origin agent-port mounts need an explicit auth selector. Dedicated
-  // application hosts already bind the auth context in the Router.
-  const mount = /^\/base-agent-additional-server\/([^/]+)\/\d+\//.exec(root.pathname);
-  if (mount) route.searchParams.set('agent', decodeURIComponent(mount[1]));
   return { root, current, route };
 }
 
