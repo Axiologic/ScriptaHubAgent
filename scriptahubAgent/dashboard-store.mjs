@@ -508,11 +508,14 @@ export class DashboardStore {
       return { ok: true, state: 'active' };
     });
   }
-  overview(user) {
+  overview(user, catalogueIds) {
     const publicationQueued = this.db.prepare("SELECT 1 FROM sqlite_schema WHERE name='task_publications'").get()
       ? "EXISTS (SELECT 1 FROM task_executions e JOIN task_publications pub ON pub.execution_id=e.id WHERE e.task_id=t.id AND e.finished_at IS NULL AND pub.queued_at IS NOT NULL)"
       : '0';
     const canManageTasks = Array.isArray(user.roles) && user.roles.includes('admin');
+    // Keep historical rows for tasks and access. Only the active catalogue defines published books.
+    const visibleBook = book => !catalogueIds || catalogueIds.has(book.id)
+      || (book.origin === 'created' && book.revision === 0);
     const books = this.db.prepare(`SELECT b.*, c.id AS creation_id, c.kind AS creation_kind,
       t.state AS creation_state, t.error AS creation_error,
       ${publicationQueued} AS creation_publication_queued
@@ -523,6 +526,7 @@ export class DashboardStore {
         ORDER BY recent.rowid DESC LIMIT 1)
       WHERE ? OR b.owner=? OR EXISTS (SELECT 1 FROM collaborators member WHERE member.book_id=b.id AND member.user_id=?)
       ORDER BY b.created_at DESC,b.rowid DESC`).all(Number(canManageTasks), user.id, user.id)
+      .filter(visibleBook)
       .map(({creation_id,creation_kind,creation_state,creation_error,creation_publication_queued,...book})=>({
         ...book,
         ...(creation_id && {creation:{kind:creation_kind,state:creation_state,error:creation_error,publicationQueued:Boolean(creation_publication_queued),
@@ -540,7 +544,7 @@ export class DashboardStore {
     const editionBooks = this.db.prepare(`SELECT b.* FROM books b WHERE ? OR owner=? OR EXISTS
       (SELECT 1 FROM changes c WHERE c.book_id=b.id AND c.author=? AND c.state='accepted' AND c.kind<>'edition-request')`).all(Number(canManageTasks),user.id,user.id);
     const needsRecheck = new Map();
-    const editions = editionBooks.map(book => {
+    const editions = editionBooks.filter(visibleBook).map(book => {
       const pending = this.pendingEditionChanges(book.id);
       for (const request of pending) {
         const ids = request.items.filter(item => !this.currentAnnotation(request,item,book.revision)).map(item => item.id);

@@ -382,7 +382,7 @@ export async function main({ onShutdown = async () => {} } = {}) {
     quarantineSubmissions: true,
     dataDir,
     configPath,
-    refreshCatalogue: () => refreshCatalogue(),
+    refreshCatalogue: options => options?.settingsSaved ? refreshSavedSources() : refreshCatalogue(),
     manageApprovals: true,
     isBetaVersion: process.env.SCRIPTA_IS_BETA_VERSION !== 'false',
     liveSiteRoot: process.env.SCRIPTA_DEV_LIVE === '1' ? path.join(import.meta.dirname, 'site') : null,
@@ -457,9 +457,20 @@ export async function main({ onShutdown = async () => {} } = {}) {
     queuedRefresh ??= runningRefresh.then(runNext,runNext);
     return queuedRefresh;
   };
+  // The dashboard and the file watcher observe the same atomic settings replacement.
+  // Wait for that activation once, including when settings came from the MCP tool.
+  let savedSources;
+  const refreshSavedSources = async () => {
+    const {ino, mtimeNs} = await fsp.stat(settingsFile(dataDir), {bigint:true});
+    if (savedSources?.ino !== ino || savedSources.mtimeNs !== mtimeNs) {
+      savedSources = {ino, mtimeNs, activation:refreshCatalogue()};
+    }
+    return savedSources.activation;
+  };
   const refreshInBackground = () => refreshCatalogue().catch(() => {});
   catalogueWatcher = fs.watch(dataDir, (_event, filename) => {
-    if (filename === catalogueRefreshFile || filename === path.basename(settingsFile(dataDir))) void refreshInBackground();
+    if (filename === catalogueRefreshFile) void refreshInBackground();
+    if (filename === path.basename(settingsFile(dataDir))) void refreshSavedSources().catch(() => {});
   });
   catalogueWatcher.on('error', error => console.error(`ScriptaHub catalogue watch failed: ${error.message}`));
   // RoboTeam and other MCP callers use the standard Ploinky server.

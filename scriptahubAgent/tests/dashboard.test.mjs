@@ -166,7 +166,8 @@ test('only dashboard administrators can read and save the persistent catalogue s
   assert.equal((await request(undefined,{},'/sync')).status,401);
   assert.equal((await request('member',{},'/sync')).status,403);
   assert.equal((await request('system',undefined,'/sync')).status,405);
-  assert.equal(syncs,0);
+  assert.equal(syncs,1);
+  syncs = 0;
   assert.deepEqual(await (await request('system',{},'/sync')).json(),{changed:true});
   assert.deepEqual(await (await request('system',{},'/sync')).json(),{changed:false});
 });
@@ -450,4 +451,49 @@ test('change requests expose processing status while technical tasks require the
   const rejected = record(collaborator, creation.bookId); store.submit(rejected); store.decide(owner,rejected.id,'reject');
   const change = store.overview(collaborator).changes.find(c => c.id === rejected.id);
   assert.equal(change.state,'rejected'); assert.equal(change.processing,null);
+});
+
+test('All books follows the active catalogue after removal and re-addition without deleting history', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'scripta-dashboard-catalogue-'));
+  const admin = {...user('system'), roles:['admin']};
+  const site = async (name, ids) => {
+    const folder = path.join(root, name);
+    await fs.mkdir(folder);
+    const books = ids.map(id => ({id, title:{en:id}, directory:'books/'+id, editions:{}}));
+    await fs.writeFile(path.join(folder, 'collection.json'), JSON.stringify({books}));
+    return folder;
+  };
+  const both = await site('both', ['bk-old', 'bk-current']);
+  const server = createSiteServer(both, {dataDir:root, verifyUser:async () => admin});
+  t.after(async () => {
+    await new Promise(resolve => server.close(resolve));
+    await fs.rm(root, {recursive:true, force:true});
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const overview = async () => {
+    const response = await fetch('http://127.0.0.1:' + server.address().port + '/api/dashboard');
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  const check = async expected => {
+    const data = await overview();
+    assert.deepEqual(data.books.map(book => book.id).sort(), expected);
+    assert.deepEqual(data.editions.map(book => book.bookId).sort(), expected);
+    return data;
+  };
+  await check(['bk-current', 'bk-old']);
+  const store = server.getDashboardStore();
+  const edit = record(admin, 'bk-old');
+  store.submit(edit);
+  const created = store.submit(record(admin, undefined, 'book-proposal'));
+  store.db.prepare('UPDATE books SET revision=1 WHERE id=?').run(created.bookId);
+  server.setSiteRoot(await site('remaining', ['bk-current']));
+  const reduced = await check(['bk-current']);
+  assert.ok(reduced.changes.some(change => change.id === edit.id));
+  server.setSiteRoot(await site('empty', []));
+  await check([]);
+  server.setSiteRoot(both);
+  const restored = await check(['bk-current', 'bk-old']);
+  assert.ok(restored.changes.some(change => change.id === edit.id));
 });

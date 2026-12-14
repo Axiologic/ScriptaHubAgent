@@ -109,8 +109,9 @@ export async function mountSources(host, api) {
 
       setPending(true);
       error.hidden = true;
+      let refresh;
       try {
-        ({settings:saved} = await api('/settings/sources',{repositories}));
+        ({settings:saved, refresh} = await api('/settings/sources',{repositories}));
       } catch (failure) {
         setPending(false);
         error.textContent = failure.message;
@@ -122,7 +123,12 @@ export async function mountSources(host, api) {
       setPending(false);
       render();
       (list.children[index]?.querySelector('button') || add).focus();
-      showToast(t('Settings saved. The catalogue refreshes automatically.','Setările au fost salvate. Catalogul se actualizează automat.'),'success');
+      if (refresh?.failed || refresh?.skipped) {
+        showToast(t('Settings saved. Some repositories could not be loaded. Refresh the catalogue.',
+          'Setările au fost salvate. Unele repo-uri nu au putut fi încărcate. Actualizează catalogul.'),'error');
+      } else {
+        showToast(t('Settings saved. The catalogue has been refreshed.','Setările au fost salvate. Catalogul a fost actualizat.'),'success');
+      }
     });
     dialog.showModal();
     (removing ? cancel : input).focus();

@@ -60,6 +60,10 @@ export async function handleDashboard({ req, res, url, pathname, verifyUser, get
     } else if (req.method === 'POST') {
       const {repositories} = JSON.parse(body.toString());
       result = await saveSourceConfig({schemaVersion:1,repositories},{dataDir});
+      if (refreshCatalogue) {
+        try { result.refresh = await refreshCatalogue({settingsSaved:true}); }
+        catch { result.refresh = {failed:true}; }
+      }
     } else { res.writeHead(405,{'allow':'GET, POST'}); res.end(); return; }
     res.writeHead(200,{'content-type':'application/json','cache-control':'private, no-store'});
     res.end(JSON.stringify(result));
@@ -150,7 +154,7 @@ export async function handleDashboard({ req, res, url, pathname, verifyUser, get
     result = {bookId:book.id,revision:book.revision,owner:book.owner === user.id,canManageBook:store.canManageBook(book,user)};
   }
   else if (req.method === 'GET' && pathname === '/api/dashboard') {
-    const overview = store.overview(user);
+    const overview = store.overview(user, new Set(catalogue().map(book => book.id)));
     const unfunded = overview.editionCycles.filter(cycle => cycle.phase === 'retryable' && cycle.missing > 0);
     if (unfunded.length) {
       const current = await user.userAgentCall?.('userpersisto_credits_balance',{userId:user.id.slice(5)}).catch(() => null);

@@ -153,9 +153,11 @@ async function load({ background = false } = {}) {
   for (let offset = 0; offset < ids.length; offset += 40) {
     pages.push(catalogue('summaries', { id: ids.slice(offset, offset + 40) }));
   }
-  const summaries = await Promise.all(pages).catch(() => null);
+  const summaries = await Promise.allSettled(pages);
+  const failed = summaries.find(page => page.status === 'rejected');
+  if (failed && !background) showToast(failed.reason.message, 'error');
   data = overview;
-  if (summaries) publishedBooks = summaries.flatMap(page => page.books);
+  publishedBooks = summaries.flatMap(page => page.status === 'fulfilled' ? page.value.books : []);
   render();
   for (const { duplicateNoticeId } of overview.intake ?? []) {
     if (!duplicateNoticeId || seenDuplicateNotices.has(duplicateNoticeId)) continue;
@@ -227,7 +229,11 @@ function card(title, state, subtitle, heading = 'h2') {
 }
 async function suggest(book) {
   try {
-    const { book: published } = await catalogue('book', { id: book.id });
+    const { book: published } = await catalogue('book', { id: book.id }).catch(error => {
+      if (error.status !== 404) throw error;
+      void refresh();
+      return {};
+    });
     if (!published) {
       showToast(t('Suggestions are available once the book has a published edition.'), 'info');
       return;
@@ -808,7 +814,7 @@ function renderDashboardSection(name, target) {
     entry = {node};dashboardSections.set(name,entry);
     const modules = {
       settings: () => import('./account-admin.js?v=book-collaborators-1'),
-      sources: () => import('./account-sources.js?v=repository-progress-1'),
+      sources: () => import('./account-sources.js?v=active-catalogue-1'),
       users: () => import('./account-users.js?v=user-layout-1'),
       points: () => import('./account-points.js?v=shared-dialog-1'),
     };
@@ -917,18 +923,21 @@ function renderBooks() {
   const requestsByBook = groupRequests(data.changes);
   const editions = new Map(data.editions.map(edition => [edition.bookId, edition]));
   const cycles = new Map(data.editionCycles?.map(cycle => [cycle.bookId, cycle]));
-  const books = new Map(data.books.map(book => [book.id, book]));
+  const publishedIds = new Set(publishedBooks.map(book => book.id));
+  const books = new Map(data.books.filter(book => publishedIds.has(book.id)
+    || (!data.canManageTasks && book.origin === 'created' && book.revision === 0))
+    .map(book => [book.id, book]));
 
   // The dashboard also returns a contributor's own requests for books outside their workspace list.
   for (const [bookId, requests] of requestsByBook) {
-    if (bookId && !books.has(bookId)) books.set(bookId, {id:bookId, title:requests[0].title, contributionOnly:true});
+    if (publishedIds.has(bookId) && !books.has(bookId)) books.set(bookId, {id:bookId, title:requests[0].title, contributionOnly:true});
   }
-  const libraryRequests = requestsByBook.get(null);
+  const libraryRequests = !data.canManageTasks && requestsByBook.get(null);
   const library = libraryRequests && requestGroup(libraryRequests, t('Library feedback'), 'books:library');
   content.querySelector(':scope > [data-security-firewall-intake]')?.remove();
   const pendingByBook = new Map(), standalone = [];
   for (const item of data.intake || []) {
-    if (!item.own || item.duplicateOf) continue;
+    if (!item.own || item.duplicateOf || (data.canManageTasks && !publishedIds.has(item.bookId))) continue;
     if (!books.has(item.bookId) || item.state === 'rejected') { standalone.push(item); continue; }
     if (!pendingByBook.has(item.bookId)) pendingByBook.set(item.bookId, []);
     pendingByBook.get(item.bookId).push(item);
@@ -986,8 +995,10 @@ function selectView(node, section = adminView) {
   markSelectedTab(tabs, node);
   content.hidden = view === 'admin';
   adminPanel.hidden = view !== 'admin';
-  if (data) render();
-  if (enteringBooks && data.editionCycles.some(cycle => cycle.phase === 'retryable')) void refresh({background:true});
+  if (enteringBooks && !refreshing && !mutation) {
+    content.replaceChildren(element('p', t('Loading dashboard…'), 'dashboard-meta'));
+    void refresh();
+  } else if (data) render();
   if (returningToPoints) void refreshPoints(returningToPoints).catch(error => showToast(error.message, 'error'));
 }
 function bindTabs(tabList, select) {
