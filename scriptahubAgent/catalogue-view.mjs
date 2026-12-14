@@ -1,7 +1,7 @@
 import { createHash, randomInt, randomUUID } from 'node:crypto';
 import { LANGUAGES } from './content-book-schema.mjs';
 import { createBookRanker } from './librarian-ranking.mjs';
-import { shelves, label, local, normalise, shelfFor } from './site/assets/library-shelves.js';
+import { shelves, shelfLabel, local, normalise, shelfFor } from './site/assets/library-shelves.js';
 
 const pageSize = 24;
 const featureCount = 12;
@@ -116,11 +116,11 @@ export function createCatalogueView(books, keywords = {}) {
       const needle = normalise(query);
       const selectedShelf = url.searchParams.get('shelf');
       const groups = shelves.map(shelf => {
-        const matches = assigned.filter(item => item.shelf === shelf[0]).map(item => item.book).filter(book => !needle ||
+        const matches = assigned.filter(item => item.shelf === shelf).map(item => item.book).filter(book => !needle ||
           normalise([local(book.title, lang), ...Object.values(book.title || {}), local(book.subtitle, lang),
-            local(book.shortDescription, lang), ...(book.keywords?.[lang] || []), label(shelf, lang)].join(' ')).includes(needle));
+            local(book.shortDescription, lang), ...(book.keywords?.[lang] || []), shelfLabel(shelf, lang)].join(' ')).includes(needle));
         matches.sort((a, b) => local(a.title, lang).localeCompare(local(b.title, lang), lang));
-        return { shelf: shelf[0], matches };
+        return { shelf, matches };
       }).filter(group => group.matches.length);
       result = { total: groups.reduce((count, group) => count + group.matches.length, 0),
         shelves: groups.filter(group => !selectedShelf || group.shelf === selectedShelf).map(({ shelf, matches }) =>

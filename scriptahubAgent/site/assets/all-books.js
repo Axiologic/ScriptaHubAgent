@@ -1,5 +1,5 @@
 import { catalogue } from './catalogue-client.js';
-import { shelves, label, local } from './library-shelves.js';
+import { shelfLabel, local } from './library-shelves.js';
 
 (() => {
   "use strict";
@@ -49,7 +49,7 @@ import { shelves, label, local } from './library-shelves.js';
         const data = await catalogue("listing", { lang: language, q }, request.signal);
         if (request.signal.aborted) return;
         categories.innerHTML = data.shelves.map(({id, total}) =>
-          `<a href="#${id}">${escape(label(shelves.find(shelf => shelf[0] === id), language))}<small>${total}</small></a>`).join("");
+          `<a href="#${id}">${escape(shelfLabel(id, language))}<small>${total}</small></a>`).join("");
         count.textContent = `${data.total} ${words[3]} ${data.shelves.length} ${words[4]}`;
         sections.replaceChildren();
         if (!data.total) {
@@ -60,7 +60,7 @@ import { shelves, label, local } from './library-shelves.js';
           const section = document.createElement("section");
           section.className = "library-section";
           section.id = group.id;
-          section.innerHTML = `<h2>${escape(label(shelves.find(shelf => shelf[0] === group.id), language))}</h2><div class="library-list"></div>`;
+          section.innerHTML = `<h2>${escape(shelfLabel(group.id, language))}</h2><div class="library-list"></div>`;
           sections.append(section);
           const list = section.querySelector(".library-list");
           const appendPage = ({ books, next }) => {

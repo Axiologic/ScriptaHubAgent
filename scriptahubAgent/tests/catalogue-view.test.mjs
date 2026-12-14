@@ -6,6 +6,7 @@ import test from 'node:test';
 import { combineCollections } from '../catalogue-keywords.mjs';
 import { LANGUAGES } from '../content-book-schema.mjs';
 import { createSiteServer } from '../server.mjs';
+import { shelfFor, shelfLabel } from '../site/assets/library-shelves.js';
 
 const mount = '/base-agent-additional-server/scriptahubAgent/3002/';
 const makeBook = index => {
@@ -17,6 +18,31 @@ const makeBook = index => {
     keywords: Object.fromEntries(Object.keys(LANGUAGES).map(code => [code, [code === 'ro' ? 'Istorie' : 'History']])),
     editions: { en: { book: directory + '/en/book.html', fullContent: directory + '/en/full.html' } } };
 };
+
+test('books without a group use genre and category to choose a shelf', () => {
+  const fixtures = [
+    [{ category: 'Fiction', genre: 'Science fiction' }, 'science-fiction'],
+    [{ category: 'Science-Fiction' }, 'science-fiction'],
+    [{ category: 'Fiction' }, 'literary-fiction'],
+    [{ category: 'Literature', genre: 'Literary classics' }, 'classics'],
+    [{ category: 'Literary criticism' }, 'literary-guides'],
+    [{ category: 'Philosophy' }, 'philosophy'],
+    [{ category: 'Society & Institutions' }, 'society'],
+    [{ category: 'Politics' }, 'politics'],
+    [{ category: 'Political science' }, 'politics'],
+    [{ group: 'fiction', category: 'Fiction', genre: 'Science fiction' }, 'science-fiction'],
+    [{ category: 'History' }, 'history'],
+    [{ category: 'Economics' }, 'economy'],
+    [{ category: 'Science & Research', group: '' }, 'science-learning'],
+    [{ category: 'AI Systems & Infrastructure', group: '  ' }, 'ai-technology'],
+  ];
+  for (const [metadata, expected] of fixtures) {
+    assert.equal(shelfFor({ title: { en: 'THE GODS OF TOMORROW' }, ...metadata }), expected);
+  }
+  assert.equal(shelfFor({ title: { en: 'Exploring Formal Logic' } }), 'society');
+  assert.equal(shelfFor({ group: 'fiction', title: { en: 'Pride and Prejudice' } }), 'literary-fiction');
+  assert.equal(shelfFor({ category: shelfLabel('history', 'ro') }), 'history');
+});
 
 async function writeSnapshot(root, books, asset) {
   await mkdir(path.join(root, 'assets'), { recursive: true });
@@ -56,6 +82,9 @@ test('public views use the active snapshot, return only the requested data and r
   const firstPage = await (await get('catalogue?view=listing&lang=ro')).json();
   assert.equal(firstPage.total, 28);
   assert.equal(firstPage.shelves[0].books.length, 8);
+  const shelfSearch = await (await get('catalogue?view=listing&lang=ro&q=biografii')).json();
+  assert.equal(shelfSearch.total, 28);
+  assert.equal(shelfSearch.shelves[0].id, 'history');
   const { id, next } = firstPage.shelves[0];
   const secondPage = await (await get(`catalogue?view=listing&lang=ro&shelf=${id}&cursor=${encodeURIComponent(next)}`)).json();
   assert.equal(secondPage.shelves[0].books.length, 20);
