@@ -47,6 +47,16 @@ The new journey uses fixed AI output and a test identity supplied through the se
 
 ## Browser check
 
+Run the standalone reader regression with a book that resets its own margins.
+It checks both reading modes at desktop, tablet and phone widths, including
+the book's font and paragraph alignment. No content repository is required.
+
+```sh
+PLAYWRIGHT_MODULE=/absolute/path/to/playwright-core/index.mjs \
+CHROMIUM_EXECUTABLE=/absolute/path/to/chromium \
+node scriptahubAgent/tests/reader-centering.browser.mjs
+```
+
 There is a separate existing Playwright gate for desktop/mobile layouts, cover visibility, legacy URLs and reader JavaScript:
 
 ```sh

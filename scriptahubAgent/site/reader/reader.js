@@ -348,7 +348,7 @@ function prepareBookDocument(sourceDocument, sourceUrl, embeddedBookCsp) {
   const base = sourceDocument.createElement('base');
   base.href = sourceUrl;
   const fallback = sourceDocument.createElement('style');
-  const stylesheet = new URL('./reader.css?v=book-styles-3', location.href);
+  const stylesheet = new URL('./reader.css?v=book-styles-4', location.href);
   fallback.textContent = `@import url("${stylesheet}") layer(scriptahubDefaults);`;
   head.prepend(policy, base, fallback);
 

@@ -243,6 +243,8 @@ html[data-reader-book-theme] {
   text-align: justify;
 }
 html[data-reader-book-theme] > body.reader-html-content {
+  /* Center the page even when the book resets body margins. Keep vertical spacing and typography. */
+  margin-inline: auto !important;
   color: inherit;
   font: inherit;
   zoom: var(--reader-book-scale, 1);
