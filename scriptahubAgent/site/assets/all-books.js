@@ -25,12 +25,13 @@ import { shelfLabel, local } from './library-shelves.js';
     es: "No se pudo cargar la biblioteca.", pt: "Não foi possível carregar a biblioteca.",
     it: "Non è stato possibile caricare la biblioteca.", pl: "Nie udało się wczytać biblioteki." };
 
-  function bookMarkup(book, language) {
+  function bookMarkup(book, language, categoryLabel) {
     const path = book.editions?.[language]?.book || book.editions?.en?.book || Object.values(book.editions || {}).find(edition => edition.book)?.book;
     const href = path ? new URL(`../${path}?lang=${language}`, location.href).href : "";
     const artwork = local(book.thumbnailUrl, language) || local(book.coverUrl, language);
     const thumbnail = artwork ? new URL(`../${artwork}`, location.href).href : "";
-    return `<article class="library-item"><a href="${escape(href)}" tabindex="-1" aria-hidden="true"><img data-book-cover data-book-id="${escape(book.id)}" ${thumbnail ? `src="${escape(thumbnail)}"` : ""} alt="" loading="lazy"></a><div><h3><a href="${escape(href)}">${escape(local(book.title, language))}</a></h3><p>${escape(local(book.subtitle, language) || book.category)}</p></div></article>`;
+    const details = [local(book.subtitle, language), categoryLabel].filter(Boolean).join(" · ");
+    return `<article class="library-item"><a href="${escape(href)}" tabindex="-1" aria-hidden="true"><img data-book-cover data-book-id="${escape(book.id)}" ${thumbnail ? `src="${escape(thumbnail)}"` : ""} alt="" loading="lazy"></a><div><h3><a href="${escape(href)}">${escape(local(book.title, language))}</a></h3><p>${escape(details)}</p></div></article>`;
   }
 
   function render(language) {
@@ -57,14 +58,15 @@ import { shelfLabel, local } from './library-shelves.js';
           return;
         }
         for (const group of data.shelves) {
+          const categoryLabel = shelfLabel(group.id, language);
           const section = document.createElement("section");
           section.className = "library-section";
           section.id = group.id;
-          section.innerHTML = `<h2>${escape(shelfLabel(group.id, language))}</h2><div class="library-list"></div>`;
+          section.innerHTML = `<h2>${escape(categoryLabel)}</h2><div class="library-list"></div>`;
           sections.append(section);
           const list = section.querySelector(".library-list");
           const appendPage = ({ books, next }) => {
-            list.insertAdjacentHTML("beforeend", books.map(book => bookMarkup(book, language)).join(""));
+            list.insertAdjacentHTML("beforeend", books.map(book => bookMarkup(book, language, categoryLabel)).join(""));
             if (next === null) return;
             const more = document.createElement("button");
             more.type = "button";
