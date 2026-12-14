@@ -1778,10 +1778,10 @@ body[data-animation-book] .workflow-layout {grid-template-columns:minmax(0,1fr)}
 @media (max-width: 590px) { .site-header .header-tools > .header-account { width: 28px; } }
 
 /* Unified header: navigation, one primary action, preferences, account. */
-:root .site-header.header-unified { gap: 20px; min-height: 80px; padding-block: 16px; background: var(--panel); flex-wrap: nowrap; }
+:root .site-header.header-unified { gap: 20px; min-height: 80px; padding-block: 16px; background: var(--panel); flex-wrap: wrap; }
 :root .site-header.header-unified .wordmark { font-size: 23px; }
 :root .site-header.header-unified .wordmark .brand-icon { display: none; }
-:root .site-header.header-unified .header-tools { display: flex; flex: 1; flex-wrap: nowrap; width: auto; gap: 16px; }
+:root .site-header.header-unified .header-tools { display: flex; flex: 1 1 max-content; flex-wrap: wrap; width: auto; gap: 16px; }
 :root .header-unified .header-navigation, :root .header-unified .header-preferences { display: flex; align-items: center; gap: 6px; }
 :root .header-unified .header-actions { display: contents; }
 .header-account-menu { position: relative; order: 3; flex: none; }
@@ -1834,30 +1834,51 @@ body[data-animation-book] .workflow-layout {grid-template-columns:minmax(0,1fr)}
 :root .site-header.header-unified .header-preferences .theme-switcher button:hover { background: var(--field); color: var(--green); }
 :root .site-header.header-unified .header-preferences .language-picker select { height: 38px; min-width: 0; width: 100px; max-width: 100px; padding: 0 4px; border: 0; border-radius: 10px; background: transparent; color: var(--muted); box-shadow: none; font-size: 12px; }
 :root .site-header.header-unified :is(a,button,select):focus-visible { outline: 2px solid var(--green); outline-offset: 3px; }
-@media (max-width: 1000px) {
-  :root .site-header.header-unified { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 12px; padding-block: 16px; }
-  :root .site-header.header-unified .wordmark { grid-column: 1; grid-row: 1; width: auto; min-width: 0; font-size: clamp(18px,4.8vw,23px); }
-  :root .site-header.header-unified .header-tools { display: contents; }
-  :root .site-header.header-unified .header-actions { display: flex; grid-column: 2; grid-row: 1; align-items: center; gap: 8px; }
-  :root .site-header.header-unified .header-navigation { grid-column: 1; grid-row: 2; }
-  :root .site-header.header-unified .header-preferences { grid-column: 2; grid-row: 2; gap: 2px; padding: 0; border: 0; justify-content: flex-end; }
-  :root .site-header.header-unified .header-actions > .header-create { height: 36px; min-height: 36px; padding: 0 12px; font-size: 12px; }
-  :root .site-header.header-unified .header-navigation > a,
-  :root .site-header.header-unified .header-actions > .header-account,
-  :root .site-header.header-unified .header-preferences .theme-switcher button { width: 34px; min-width: 34px; height: 34px; min-height: 34px; }
+@media (max-width: 1280px) {
+  :root .site-header.header-unified { --control-height: 44px; gap: 12px; }
+  :root .site-header.header-unified .header-tools { flex-basis: auto; gap: 6px; }
+  :root .site-header.header-unified :is(.header-navigation, .header-preferences) { gap: 4px; }
+  :root .site-header.header-unified .header-preferences { padding-inline-start: 8px; }
+  :root .site-header.header-unified :is(a,button) svg { width: 17px; height: 17px; }
+  :root .site-header.header-unified .header-actions > .header-create { gap: 6px; padding-inline: 10px; }
   :root .site-header.header-unified .header-text-toggle { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 10px; background: transparent; color: var(--muted); font: 18px Georgia,serif; }
   :root .site-header.header-unified .header-text-toggle:hover { background: var(--field); color: var(--green); }
   :root .site-header.header-unified .header-text-size .site-scale { display: none; position: absolute; top: calc(100% + 8px); right: 0; z-index: 30; background: var(--panel); box-shadow: 0 8px 24px #0002; }
   :root .site-header.header-unified .header-text-size.is-open .site-scale { display: flex; }
-  :root .site-header.header-unified .header-preferences .theme-switcher { height: 34px; }
-  :root .site-header.header-unified .header-preferences .language-picker select { width: 68px; max-width: 68px; height: 34px; font-size: 11px; }
 }
-@media (max-width: 590px) {
-  :root .site-header.header-unified :is(.header-navigation > a, .header-actions > .header-account, .header-text-toggle, .header-preferences .theme-switcher, .header-preferences .theme-switcher button) { width: 44px; min-width: 44px; height: 44px; min-height: 44px; }
-  :root .site-header.header-unified :is(.header-actions > .header-create, .header-preferences .language-picker select) { height: 44px; min-height: 44px; }
-}
-@media (max-width: 359px) {
-  :root .site-header.header-unified .wordmark span { display: none; }
+@media (max-width: 1000px) {
+  :root .site-header.header-unified {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 8px;
+  }
+  :root .site-header.header-unified .wordmark {
+    grid-area: 1 / 1;
+    justify-self: start;
+    width: auto;
+    font-size: clamp(18px, 4.8vw, 23px);
+    white-space: nowrap;
+  }
+  :root .site-header.header-unified .header-tools {
+    grid-area: 2 / 1;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  :root .site-header.header-unified :is(.header-navigation, .header-preferences, .header-actions) {
+    order: 0;
+  }
+  :root .site-header.header-unified .header-preferences {
+    padding: 0;
+    border: 0;
+  }
+  :root .site-header.header-unified .header-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-inline-start: auto;
+  }
 }
 
 /* Contextual book suggestions use the existing reader and form controls. */

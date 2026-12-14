@@ -100,12 +100,13 @@
   font-family: var(--control-font-family);
   font-size: var(--control-font-size);
   font-weight: 500;
-  padding-left: 8px;
 }
-:root body .site-header.header-unified :is(.header-navigation > a, .header-account, .header-text-toggle, .theme-switcher button) {
+:root body .site-header.header-unified :is(.header-navigation > a, .site-icon-button, .header-account, .header-text-toggle, .theme-switcher button) {
   width: var(--control-height);
   min-width: var(--control-height);
   padding: 0;
+  align-items: center;
+  justify-content: center;
 }
 :root body .site-header.header-unified .header-text-size .site-scale,
 :root body .site-header.header-unified .header-preferences .theme-switcher {
@@ -139,6 +140,12 @@
 :root body .reader-header { grid-template-columns: var(--control-height) minmax(100px, 1fr) auto; }
 @media (max-width: 720px), (pointer: coarse) {
   :root { --control-height: max(44px, 2rem); }
+}
+@media (max-width: 1280px) {
+  :root body .site-header.header-unified .header-preferences .language-picker select {
+    max-width: 100px;
+    padding-inline: 6px;
+  }
 }
 @media (max-width: 480px) {
   :root body .site-header.header-unified .header-preferences .language-picker select { width: 76px; padding-inline: 6px; }
