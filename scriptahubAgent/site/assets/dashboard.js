@@ -3,7 +3,7 @@ import { showToast } from './notifications.js';
 import './reading.js';
 import { duplicateContributionMessage, hasRevisionInstructions, isPendingBookRequest, newSubmissionId } from './submission-policy.js?v=pending-books-1';
 import { contributionFieldLabels, dashboardText } from './dashboard-copy.js?v=ethics-safety-1';
-import { renderSecurityFirewall } from './securityFirewall-review.js?v=ethics-safety-1';
+import { renderSecurityFirewall } from './securityFirewall-review.js?v=intake-evidence-1';
 import { currentChangeStatus } from './change-status.js';
 const root = new URL('../', import.meta.url);
 const seenDuplicateNotices = new Set();
@@ -30,6 +30,13 @@ const requestTypes = {
   'librarian-feedback': 'Library feedback',
 };
 let refreshing = false;
+let safetyVisit = 0, loadedSafetyVisit = 0, safetyRefreshQueued = false;
+
+function refreshQueuedSafetyView() {
+  if (refreshing || mutation || !safetyRefreshQueued) return;
+  safetyRefreshQueued = false;
+  if (view === 'admin' && adminView === 'securityFirewall') void refresh();
+}
 const editionSubmissionIds = new Map();
 const bookSearch = element('label', undefined, 'form-field dashboard-book-search');
 const bookSearchLabel = element('span');
@@ -142,6 +149,7 @@ async function api(endpoint = '', body) {
   const result = await response.json(); if (!response.ok) throw Error(t(result.error || 'Request failed')); return result;
 }
 async function load({ background = false } = {}) {
+  const visit = safetyVisit;
   const overview = await api();
   const changed = JSON.stringify(overview) !== JSON.stringify(data);
   // Stable polling responses must not replace disclosures or in-progress review controls.
@@ -157,6 +165,7 @@ async function load({ background = false } = {}) {
   const failed = summaries.find(page => page.status === 'rejected');
   if (failed && !background) showToast(failed.reason.message, 'error');
   data = overview;
+  loadedSafetyVisit = visit;
   publishedBooks = summaries.flatMap(page => page.status === 'fulfilled' ? page.value.books : []);
   render();
   for (const { duplicateNoticeId } of overview.intake ?? []) {
@@ -175,7 +184,7 @@ async function load({ background = false } = {}) {
     const requested = query.get('tab');
     const nestedTab = adminTabs.find(tab => tab.dataset.adminView === requested);
     const tab = nestedTab ? administrationTab : tabs.find(tab => tab.dataset.view === requested);
-    if (requested) selectView(tab && !tab.hidden ? tab : tabs[0], nestedTab ? requested : query.get('section') || 'settings');
+    if (requested) selectView(tab && !tab.hidden ? tab : tabs[0], nestedTab ? requested : query.get('section') || 'settings', true);
     if (view === 'books' && ['collaborators','requests'].includes(query.get('dialog'))) {
       [...bookList.querySelectorAll(`[data-book-dialog="${query.get('dialog')}"]`)]
         .find(action => action.dataset.bookId === query.get('book'))?.click();
@@ -197,7 +206,7 @@ async function refresh({ background = false } = {}) {
     await load({background});
     if (points && view === 'points') await refreshPoints(points);
   } catch (error) { if (!background) showToast(error.message, 'error'); }
-  finally { refreshing = false; control.disabled = false; if (!background) panel.setAttribute('aria-busy', 'false'); }
+  finally { refreshing = false; control.disabled = false; if (!background) panel.setAttribute('aria-busy', 'false'); refreshQueuedSafetyView(); }
 }
 async function mutate(endpoint, body) {
   if (mutation) return false; mutation = true;
@@ -214,7 +223,7 @@ async function mutate(endpoint, body) {
           ? 'Invitation saved.' : 'Saved.';
     showToast(t(notification), 'success');return true;
   } catch (error) { showToast(error.message, 'error');return false; }
-  finally { mutation = false;for (const [node,disabled] of controls) if(node.isConnected) node.disabled = disabled; }
+  finally { mutation = false;for (const [node,disabled] of controls) if(node.isConnected) node.disabled = disabled; refreshQueuedSafetyView(); }
 }
 
 function card(title, state, subtitle, heading = 'h2') {
@@ -875,7 +884,9 @@ function renderAdministration() {
   }
   adminContent.replaceChildren();
   if (adminView === 'securityFirewall') {
-    adminContent.append(renderSecurityFirewall((data.intake || []).filter(item => item.state === 'review'), {
+    const findings = (data.intake || []).filter(item => item.state === 'review' || item.state === 'rejected')
+      .sort((a, b) => Number(a.state === 'rejected') - Number(b.state === 'rejected') || new Date(b.createdAt) - new Date(a.createdAt));
+    adminContent.append(renderSecurityFirewall(findings, {
       element, card, button, mutate, requestTypes, t, date, confirmDecision: confirmAction, loadPreview: api,
     }));
   } else if (adminView === 'reviews') {
@@ -926,6 +937,10 @@ function syncNotificationTarget() {
   if (!initialViewApplied) return;
   const query = new URLSearchParams({tab:view});
   let visible = view === 'books' || view === 'points';
+  if (view === 'admin' && adminView === 'securityFirewall') {
+    visible = loadedSafetyVisit === safetyVisit;
+    query.set('section', adminView);
+  }
   if (view === 'books') {
     const book = bookDialog.open ? bookDialogSelection?.bookId : new URLSearchParams(location.search).get('book');
     if (book) {
@@ -1017,10 +1032,11 @@ function markSelectedTab(tabList, selected) {
     tab.tabIndex = tab === selected ? 0 : -1;
   }
 }
-function selectView(node, section = adminView) {
+function selectView(node, section = adminView, fresh = false) {
   if (node.hidden) return;
   const enteringBooks = data && view !== 'books' && node.dataset.view === 'books';
   const returningToPoints = view !== 'points' && node.dataset.view === 'points' ? dashboardSections.get('points') : null;
+  const wasSafetyView = view === 'admin' && adminView === 'securityFirewall';
   view = node.dataset.view;
   const url = new URL(location.href);
   url.searchParams.set('tab', view);
@@ -1036,7 +1052,13 @@ function selectView(node, section = adminView) {
   markSelectedTab(tabs, node);
   content.hidden = view === 'admin';
   adminPanel.hidden = view !== 'admin';
-  if (enteringBooks && !refreshing && !mutation) {
+  const enteringSafety = !fresh && !wasSafetyView && view === 'admin' && adminView === 'securityFirewall';
+  if (enteringSafety) {
+    safetyVisit++;
+    render();
+    safetyRefreshQueued = true;
+    refreshQueuedSafetyView();
+  } else if (enteringBooks && !refreshing && !mutation) {
     content.replaceChildren(element('p', t('Loading dashboard…'), 'dashboard-meta'));
     void refresh();
   } else if (data) render();

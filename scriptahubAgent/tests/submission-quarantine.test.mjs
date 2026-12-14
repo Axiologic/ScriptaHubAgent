@@ -107,6 +107,7 @@ test('securityFirewall keeps uploads and text out of tasks, database and downloa
     body.set('metadata', JSON.stringify({ submissionId, kind: 'manuscript', agreementVersion: contributionAgreementVersion,
       agreementAccepted: true, values: { titles: title }, language: 'en', ...metadata }));
     body.append('documents', new File(['%PDF-1.7\npage'], 'manuscript.pdf'));
+    if (title === 'Reject this manuscript') body.append('documents', new File(['%PDF-1.7\nsecond'], 'second.pdf'));
     const response = await fetch(base + '/api/submissions', { method: 'POST', body });
     assert.equal(response.status, 202);
     assert.equal((await response.json()).state, state);
@@ -118,6 +119,7 @@ test('securityFirewall keeps uploads and text out of tasks, database and downloa
   const reviewId = await post(excerpt);
   const manualRejectId = await post('Decline this manuscript');
   const unreadableId = await post('Could not inspect this manuscript');
+  const fragment = 'a <script> fragment'.padEnd(800, 'z');
   const visualId = await post('A manuscript with uncertain illustrations');
   const slowId = await post('A manuscript still being scanned', { submissionId: '00000000-0000-4000-8000-000000000001' });
   assert.equal(store.db.prepare('SELECT count(*) AS total FROM changes').get().total, 0);
@@ -126,16 +128,36 @@ test('securityFirewall keeps uploads and text out of tasks, database and downloa
   const lock = process.platform === 'linux' ? undefined
     : async (filename, callback) => { await fs.stat(path.dirname(filename)); return callback(); };
   const scan = async (_directory, record) => ({
-    [rejectedId]: { state: 'rejected', findings: [{ index: 0, reason: 'macros' }] },
+    [rejectedId]: { state: 'rejected', findings: [{ index: 0, reason: 'macros' }, { index: 1, reason: 'password-protected' }] },
     [reviewId]: { state: 'review', findings: [{ field: 'titles', reason: 'graphic_violence', range: { start: 11, end: 26 } }] },
     [manualRejectId]: { state: 'review', findings: [{ field: 'titles', reason: 'graphic_violence', range: { start: 0, end: 7 } }] },
     [unreadableId]: { state: 'review', findings: [{ index: 0, reason: 'inspection-incomplete' }] },
-    [visualId]: { state: 'review', findings: [{ index: 0, reason: 'visual-review-required' }] },
+    [visualId]: { state: 'review', findings: [{ index: 0, page: 2, reason: 'visual-review-required', detail: 'uncertain-image-score', category: 'graphic_violence' },
+      {index:0, page:3, reason:'classification-uncertain', detail:'uncertain-text-score', category:'sexually_explicit',
+        score:0.295177, range:{start:5400,end:6200}, excerpt:fragment}] },
     [slowId]: { state: 'pending' },
   })[record.id] ?? { state: 'passed', findings: [] };
   const args = { dataDir, store, policy: defaultPoints, queue: 'add-books', inspect: true, lock, scan, resolveActor: async id => ({ id }) };
   let after = null;
-  do { after = (await processQuarantine({ ...args, after })).cursor; } while (after);
+  const reported = [];
+  do {
+    const page = await processQuarantine({ ...args, after });
+    reported.push(...page.reviewItems);
+    after = page.cursor;
+  } while (after);
+  const visual = reported.find(item => item.submissionId === visualId);
+  assert.equal(visual.state, 'review');
+  assert.equal(visual.findings[0].page, 2);
+  assert.match(visual.findings[1].message, /MiniLM score 0.295/);
+  assert.ok(!JSON.stringify(reported).includes(fragment));
+  assert.match(visual.findings[0].message, /inconclusive.*Possible graphic violence/);
+  const blocked = reported.find(item => item.submissionId === rejectedId);
+  assert.equal(blocked.state, 'rejected');
+  assert.deepEqual(blocked.findings.map(item => item.index), [0, 1]);
+  assert.doesNotMatch(JSON.stringify(reported), /manuscript[.]pdf|second[.]pdf/);
+  assert.ok(!JSON.stringify(reported).includes(excerpt));
+  assert.match(blocked.findings[0].message, /macro/);
+  assert.match(blocked.findings[1].message, /password/);
   await processQuarantine({ ...args, after: null });
   assert.equal(store.db.prepare('SELECT count(*) AS total FROM changes').get().total, 1);
   assert.equal(store.db.prepare('SELECT count(*) AS total FROM tasks').get().total, 1);
@@ -143,7 +165,16 @@ test('securityFirewall keeps uploads and text out of tasks, database and downloa
   assert.equal((await fetch(base + '/api/dashboard/files/' + rejectedId + '/0')).status, 404);
   const waiting = await quarantineOverview(dataDir, user);
   assert.deepEqual(waiting.map(item => item.state).sort(), ['rejected', 'rejected', 'review', 'review', 'review', 'waiting_for_security_firewall']);
-  assert.equal((await processQuarantine({ ...args, after: null })).deferred, 1);
+  const intakeStatus = await processQuarantine(args);
+  assert.equal(intakeStatus.deferred, 1);
+  assert.equal(intakeStatus.awaitingReview, 3);
+  const alerts = id => store.db.prepare("SELECT * FROM activity_outbox WHERE key LIKE ?").all('intake:' + id + ':%');
+  assert.equal(alerts(reviewId).length, 2);
+  assert.equal(alerts(rejectedId).length, 2);
+  assert.equal(alerts(slowId).length, 0);
+  assert.equal(alerts(acceptedId).length, 0);
+  assert.match(alerts(rejectedId).find(row => row.user === user.id).message, /macro.*password/);
+  assert.ok(!JSON.stringify(alerts(reviewId)).includes(excerpt));
   assert.equal((await fetch(base + '/api/dashboard/files/' + slowId + '/0')).status, 404);
   const details = async id => (await fetch(base + '/api/submissions/' + id)).json();
   await assert.rejects(() => decideQuarantine({ ...args, user, submissionId: rejectedId, decision: 'approve' }), { status: 403 });
@@ -154,12 +185,20 @@ test('securityFirewall keeps uploads and text out of tasks, database and downloa
   assert.equal(waiting.find(item => item.submissionId === slowId).title, 'A manuscript still being scanned');
   assert.equal(waiting.find(item => item.submissionId === rejectedId).title, undefined);
   const adminInbox = await quarantineOverview(dataDir, {id:'user:reviewer', roles:['admin']}, store);
-  assert.deepEqual(adminInbox.filter(item => item.state !== 'review'), [{
+  assert.equal(adminInbox.find(item => item.submissionId === rejectedId).findings[1].fileName, 'second.pdf');
+  assert.equal(intakeStatus.reviewItems.some(item => item.state === 'rejected'), false);
+  assert.deepEqual(adminInbox.filter(item => item.state === 'waiting_for_security_firewall'), [{
     submissionId: slowId, createdAt: waiting.find(item => item.submissionId === slowId).createdAt,
     kind: 'manuscript', own: false, state: 'waiting_for_security_firewall', task: null, findings: [],
     title: 'A manuscript still being scanned', documentCount: 1,
   }]);
   assert.equal(adminInbox.find(item => item.submissionId === reviewId).title, excerpt);
+  const proof = adminInbox.find(item => item.submissionId === visualId).findings[1];
+  assert.equal(proof.excerpt, fragment);
+  assert.deepEqual(proof.range, { start: 5400, end: 6200 });
+  assert.equal(proof.score, 0.295177);
+  assert.equal((await details(visualId)).findings[1].excerpt, undefined);
+  assert.ok(!JSON.stringify(alerts(visualId)).includes(fragment));
 
   assert.deepEqual(await quarantineOverview(dataDir, { id: 'user:unrelated' }), []);
   const owner = { ...user };
@@ -190,6 +229,7 @@ test('securityFirewall keeps uploads and text out of tasks, database and downloa
   await fs.rename(path.join(manualReviewDir, 'securityFirewall.json'), previousDecision);
   assert.equal((await details(manualRejectId)).state, 'review');
   assert.equal((await decideQuarantine({ ...args, user: admin, submissionId: manualRejectId, decision: 'reject' })).state, 'rejected');
+  assert.ok(alerts(manualRejectId).some(row => row.user === user.id && row.message.includes('administrator declined')));
   await assert.rejects(fs.stat(previousDecision), { code: 'ENOENT' });
   assert.deepEqual((await details(manualRejectId)).findings, [finding, { reason: 'declined-by-reviewer' }]);
   const rejected = await fs.readFile(path.join(dataDir, 'submission-quarantine', manualRejectId, 'securityFirewall.json'), 'utf8');
@@ -228,6 +268,7 @@ test('securityFirewall keeps uploads and text out of tasks, database and downloa
     ({ allowed: false, reason: 'capability_not_granted' })) });
   assert.equal((await details(revokedEditId)).state, 'rejected');
   assert.deepEqual((await details(revokedEditId)).findings, [{ reason: 'book-unavailable' }]);
+  assert.deepEqual(alerts(revokedEditId).map(row => row.user).sort(), ['role:admin', editor.id]);
 
   const lockedId = await post('Another run is checking this manuscript');
   const unavailableId = await post('Scanner cannot inspect this manuscript right now');

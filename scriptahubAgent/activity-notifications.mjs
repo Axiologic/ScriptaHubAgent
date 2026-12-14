@@ -1,3 +1,4 @@
+import { adminAudience, publishAdminActivity } from './intake-notifications.mjs';
 import { callAgent } from './identity.mjs';
 import { readBody } from './submissions.mjs';
 
@@ -46,14 +47,21 @@ export function queueDashboardEvent(db, { actor, action, change, task, book, sub
   }
 }
 
-export function startActivityDelivery(getStore, { publish = notify, report = console.error } = {}) {
+const activeAdmins = () => callAgent('userPersistoAgent', 'userpersisto_active_admin_ids', {});
+
+export function startActivityDelivery(getStore, { publish = notify, report = console.error, getAdmins = activeAdmins } = {}) {
   let running;
   async function sweep() {
     const db = getStore().db;
     const pending = db.prepare('SELECT * FROM activity_outbox WHERE sent IS NULL AND retry<=? ORDER BY rowid LIMIT 20').all(Date.now());
+    let admins;
+    const recipients = () => admins ??= getAdmins();
+    const stillPending = db.prepare('SELECT 1 FROM activity_outbox WHERE key=? AND sent IS NULL');
     for (const item of pending) {
+      if (!stillPending.get(item.key)) continue;
       try {
-        await publish({ action: 'publish', key: item.key, userId: item.user, title: item.title, message: item.message, href: item.href });
+        if (item.user === adminAudience) await publishAdminActivity(db, item, publish, recipients);
+        else await publish({ action: 'publish', key: item.key, userId: item.user, title: item.title, message: item.message, href: item.href });
         db.prepare('UPDATE activity_outbox SET sent=? WHERE key=?').run(Date.now(),item.key);
       } catch {
         db.prepare('UPDATE activity_outbox SET retry=? WHERE key=?').run(Date.now()+60_000,item.key);

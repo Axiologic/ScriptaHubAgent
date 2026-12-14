@@ -1,79 +1,5 @@
+import { copy, findingMessage } from './intake-review-reason.js';
 import { contributionFieldLabels } from './dashboard-copy.js?v=ethics-safety-1';
-
-const copy = {
-  en: {
-    empty: 'No submissions are waiting for review.',
-    review: 'Needs review',
-    approve: 'Approve request', reject: 'Reject request', confirm: 'Approve this request and allow it to enter processing?',
-    inspect: 'Preview attachment', inspectText: 'Read full field', previous: 'Previous', next: 'Next', loading: 'Loading preview…',
-    reasons: {
-      sexually_explicit: 'Possible sexually explicit content.',
-      graphic_violence: 'Possible graphic violence.',
-      violent_extremism: 'Possible violent extremist material.',
-      hate_or_harassment: 'Possible hate or harassment.',
-      sexual_exploitation: 'Possible sexual exploitation.',
-      self_harm: 'Possible encouragement of self-harm.',
-      dangerous_activity: 'Possible instructions for serious harm.',
-      privacy_or_abuse: 'Possible abuse of private information.',
-      harmful_advice: 'Possible harmful advice.',
-      'classification-uncertain': 'The text needs editorial review.',
-      'visual-review-required': 'The attachment needs visual review.',
-      'password-protected': 'Upload a copy of the document without a password.',
-      malware: 'Malware was detected in an attachment.',
-      macros: 'An attachment contains macro commands.',
-      'active-pdf': 'The PDF contains an executable action.',
-      'active-office': 'The Word document contains active content.',
-      'embedded-content': 'The file contains embedded attachments or objects.',
-      'inspection-incomplete': 'The attachment could not be fully inspected.',
-      'invalid-pdf': 'The PDF structure could not be verified.',
-      'invalid-word-document': 'The Word document structure could not be verified.',
-      'control-characters': 'A form field contains unsupported control characters.',
-      'format-mismatch': 'The file format does not match the permitted upload type.',
-      'unsupported-doc-format': 'Upload this document as PDF or DOCX.',
-      'cost-changed': 'The credit cost changed. Submit the request again with the current cost.',
-      'account-unavailable': 'The submitting account is no longer active.',
-      'book-unavailable': 'The submitting account no longer has access to this book or the book is unavailable.',
-      'book-changed': 'The book or its proposed changes have changed. Reopen the current edition before submitting again.',
-      'declined-by-reviewer': 'An administrator declined this submission after review.',
-    },
-  },
-  ro: {
-    empty: 'Nicio cerere în așteptarea verificării.',
-    review: 'Necesită verificare',
-    approve: 'Aprobă cererea', reject: 'Respinge cererea', confirm: 'Aprobi cererea și permiți trimiterea ei la procesare?',
-    inspect: 'Previzualizează atașamentul', inspectText: 'Vezi textul complet', previous: 'Anterior', next: 'Următor', loading: 'Se încarcă previzualizarea…',
-    reasons: {
-      sexually_explicit: 'Posibil conținut sexual explicit.',
-      graphic_violence: 'Posibilă violență grafică.',
-      violent_extremism: 'Posibil conținut extremist violent.',
-      hate_or_harassment: 'Posibilă incitare la ură sau hărțuire.',
-      sexual_exploitation: 'Posibilă exploatare sexuală.',
-      self_harm: 'Posibilă încurajare a autovătămării.',
-      dangerous_activity: 'Posibile instrucțiuni care pot provoca vătămări grave.',
-      privacy_or_abuse: 'Posibil abuz de informații private.',
-      harmful_advice: 'Posibile sfaturi periculoase.',
-      'classification-uncertain': 'Textul necesită o verificare editorială.',
-      'visual-review-required': 'Atașamentul necesită verificare vizuală.',
-      'password-protected': 'Încarcă o copie a documentului fără parolă.',
-      malware: 'securityFirewall a detectat malware într-un atașament.',
-      macros: 'Un atașament conține macrocomenzi.',
-      'active-pdf': 'PDF-ul conține o acțiune executabilă.',
-      'active-office': 'Documentul Word conține conținut activ.',
-      'embedded-content': 'Fișierul conține atașamente sau obiecte încorporate.',
-      'inspection-incomplete': 'Atașamentul nu a putut fi inspectat complet.',
-      'invalid-pdf': 'Structura PDF-ului nu a putut fi verificată.',
-      'invalid-word-document': 'Structura documentului Word nu a putut fi verificată.',
-      'control-characters': 'Un câmp conține caractere de control neacceptate.',
-      'format-mismatch': 'Formatul fișierului nu corespunde tipului permis.',
-      'unsupported-doc-format': 'Încarcă acest document în format PDF sau DOCX.',
-      'cost-changed': 'Costul în credite s-a schimbat. Trimite din nou cererea la costul curent.',
-      'account-unavailable': 'Contul de pe care s-a trimis cererea nu mai este activ.',
-      'book-unavailable': 'Cartea nu mai este disponibilă sau contul care a trimis cererea nu mai are acces la ea.',
-      'book-changed': 'Cartea sau modificările propuse s-au schimbat. Deschide ediția curentă înainte de a trimite din nou cererea.',
-      'declined-by-reviewer': 'Un administrator a respins cererea după verificare.',
-    },
-  },
-};
 
 function fieldLabel(field, kind, t, language) {
   const annotation = /^annotations\.(\d+)\.(\w+)$/.exec(field);
@@ -136,16 +62,30 @@ export function renderSecurityFirewall(items, { element, card, button, mutate, r
   for (const item of items) {
     const status = item.state === 'rejected' ? t('Rejected')
       : confirmDecision && item.state === 'review' ? text.review : t('Pending');
-    const row = card(t(requestTypes[item.kind] || 'Library feedback'), status, date(item.createdAt), 'h3', item);
+    const row = card(item.title || t(requestTypes[item.kind] || 'Library feedback'), status, date(item.createdAt), 'h3', item);
     const fields = new Set();
     for (const finding of item.findings) {
-      const reason = text.reasons[finding.reason];
-      if (!reason) continue;
-      const attachment = Number.isSafeInteger(finding.index) ? (language === 'ro' ? 'Atașamentul ' : 'Attachment ') + (finding.index + 1) : '';
+      const reason = findingMessage(finding, language);
+      const attachment = Number.isSafeInteger(finding.index)
+        ? (language === 'ro' ? 'Atașamentul ' : 'Attachment ') + (finding.index + 1) : '';
       const page = finding.page ? (language === 'ro' ? 'Pagina ' : 'Page ') + finding.page : '';
-      row.append(element('p', [attachment, page, reason].filter(Boolean).join(' · '), 'dashboard-meta'));
+      const score = confirmDecision && Number.isFinite(finding.score)
+        ? (language === 'ro' ? 'Scor MiniLM ' : 'MiniLM score ') +
+          finding.score.toLocaleString(language, { minimumFractionDigits: 3, maximumFractionDigits: 3 }) : '';
+      row.append(element('p', [attachment, finding.fileName, page, reason, score].filter(Boolean).join(' · '), 'dashboard-meta'));
+      if (confirmDecision && finding.range && finding.excerpt) {
+        const { start, end } = finding.range;
+        const field = finding.field ? fieldLabel(finding.field, item.kind, t, language) + ' · ' : '';
+        const label = field + (language === 'ro' ? 'Fragment analizat · caracterele ' : 'Text assessed · characters ');
+        row.append(element('strong', label + (start + 1) + '–' + end + (page ? ' · ' + page : ''), 'dashboard-meta'));
+        const passage = element('blockquote', finding.excerpt, 'security-firewall-excerpt');
+        passage.dir = 'auto';
+        row.append(passage);
+      }
       if (confirmDecision && finding.field) {
         const field = fieldLabel(finding.field, item.kind, t, language);
+        fields.add(finding.field);
+        if (finding.range) continue;
         const context = element('dl', undefined, 'dashboard-contribution-facts');
         const pair = element('div');
         const excerpt = element('dd', finding.excerpt || (language === 'ro' ? 'Fragment indisponibil.' : 'Excerpt unavailable.'));
@@ -153,7 +93,6 @@ export function renderSecurityFirewall(items, { element, card, button, mutate, r
         pair.append(element('dt', field), excerpt);
         context.append(pair);
         row.append(context);
-        fields.add(finding.field);
       }
     }
     if (confirmDecision && item.state === 'review') {

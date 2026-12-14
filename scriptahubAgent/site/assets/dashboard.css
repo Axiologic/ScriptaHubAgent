@@ -267,6 +267,17 @@
 
 .dashboard-book-new { border-color: var(--green); }
 
+.security-firewall-excerpt {
+  margin: 8px 0 16px;
+  padding: 12px 16px;
+  border-inline-start: 3px solid var(--green);
+  background: var(--field);
+  color: var(--content);
+  font-size: var(--action-font-size);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .security-firewall-preview-image {
   display: block;
   max-width: 100%;

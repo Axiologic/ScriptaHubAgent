@@ -44,3 +44,63 @@ test('outbox publication preserves one event per operation and records the agent
     assert.ok(db.prepare('SELECT sent FROM activity_outbox').get().sent);
   } finally { db.close(); }
 });
+
+test('intake notifications reach all admins and the requester once per decision, including after a retry', async t => {
+  const { queueIntakeNotifications, safetyHref } = await import('../intake-notifications.mjs');
+  const db = new DatabaseSync(':memory:');
+  t.after(() => db.close());
+  createActivityOutbox(db);
+  const record = { id: 'submission', owner: 'user:author', metadata: {kind: 'manuscript'} };
+  const notices = new Map();
+  let outage = true;
+  const publish = async input => {
+    if (outage && input.userId === 'user:b') throw Error('Offline');
+    notices.set(input.userId + input.key, input);
+  };
+  const deliver = async () => {
+    const stop = startActivityDelivery(() => ({db}), {publish, report: () => {},
+      getAdmins: async () => ({userIds: ['a','b','author']})});
+    await stop();
+  };
+  const decision = {state:'review', findings:[{reason:'graphic_violence',fileName:'private.pdf'}]};
+  queueIntakeNotifications(db, record, decision);
+  queueIntakeNotifications(db, record, decision);
+  await deliver();
+  assert.equal(notices.size,2);
+  outage = false;
+  db.exec('UPDATE activity_outbox SET retry=0');
+  await deliver();
+  assert.equal(notices.size,3);
+  for (const notice of notices.values()) {
+    assert.match(notice.title,/review/);
+    assert.doesNotMatch(notice.message,/private.pdf/);
+    assert.equal(notice.href, notice.userId === record.owner ? 'account/dashboard.html?tab=books' : safetyHref);
+  }
+  queueIntakeNotifications(db, record, {state:'rejected', findings:[{reason:'declined-by-reviewer'}]});
+  await deliver();
+  assert.equal(notices.size,6);
+  assert.equal([...notices.values()].filter(item => item.title.includes('rejected')).length,3);
+});
+
+test('a rejection supersedes an undelivered review notice', async t => {
+  const { queueIntakeNotifications } = await import('../intake-notifications.mjs');
+  const db = new DatabaseSync(':memory:');
+  t.after(() => db.close());
+  createActivityOutbox(db);
+  const record = { id: 'submission', owner: 'user:author', metadata: { kind: 'manuscript' } };
+  queueIntakeNotifications(db, record, { state: 'review', findings: [{ reason: 'graphic_violence' }] });
+  await startActivityDelivery(() => ({ db }), {
+    publish: async () => { throw Error('Offline'); },
+    getAdmins: async () => ({ userIds: ['admin'] }),
+    report: () => {},
+  })();
+  queueIntakeNotifications(db, record, { state: 'rejected', findings: [{ reason: 'declined-by-reviewer' }] });
+  db.exec('UPDATE activity_outbox SET retry=0');
+  const delivered = [];
+  await startActivityDelivery(() => ({ db }), {
+    publish: async input => delivered.push(input),
+    getAdmins: async () => ({ userIds: ['admin'] }),
+  })();
+  assert.deepEqual(delivered.map(item => item.userId), ['user:author', 'user:admin']);
+  assert.ok(delivered.every(item => item.title.includes('rejected')));
+});
