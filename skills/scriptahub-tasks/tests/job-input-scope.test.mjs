@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {openRoot} from '../scripts/anchored-files.mjs';
 import {jobInputScope} from '../scripts/job-input-scope.mjs';
-import {renderingInputDigest} from '../scripts/publication-files.mjs';
+import {localRenderingFiles, renderingInputDigest} from '../scripts/publication-files.mjs';
 
 async function fixture(t) {
   const directory=await fs.mkdtemp(path.join(os.tmpdir(),'editorial-scope-'));
@@ -90,6 +90,27 @@ test('PDF export snapshots the shared font and image dependencies of a translate
   assert.equal(initial.complete,true);
   await f.write(font,'different font bytes');
   assert.notEqual((await fingerprint()).sha256,initial.sha256);
+});
+
+test('imported readers use application assets without widening the PDF or publication input scope',async t=>{
+  const f=await fixture(t);
+  const reader='package/books/current/editions/2/en/full.html';
+  const localCss='package/books/current/editions/2/en/book.css';
+  const shared='../../../../../../../../../reader/standalone';
+  const html=`<link rel="stylesheet" href="${shared}.css?v=1"><link rel="stylesheet" href="book.css">
+    <script src="${shared}.js?v=1"></script><main>Book</main>`;
+  await f.write(reader,html);
+  await f.write(localCss,'p { color: black }');
+  const scope=await f.scope({skill:'book-pdf',args:[
+    'export','tasks/a/'+reader,'--output','tasks/a/package/books/current/editions/2/en/book.pdf','--language','en',
+  ]});
+  assert.ok(scope.allows(localCss));
+  assert.ok(!scope.files.some(file=>file.includes('standalone')));
+  const fingerprint=await renderingInputDigest(reader,name=>fs.readFile(path.join(f.directory,name)), 'package/books/current/');
+  assert.equal(fingerprint.complete,true);
+  assert.deepEqual(localRenderingFiles(reader,'<link href="reader/standalone.css">',{strict:true}),
+    ['package/books/current/editions/2/en/reader/standalone.css']);
+  assert.throws(()=>localRenderingFiles(reader,html.replace('standalone.css','custom.css'),{strict:true}),/Rendering input leaves the package/);
 });
 test('HTML assembly admits the chapter fragment and stylesheet without following fragment URLs',async t=>{
   const f=await fixture(t);

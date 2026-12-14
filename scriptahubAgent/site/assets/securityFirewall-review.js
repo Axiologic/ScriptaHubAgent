@@ -3,7 +3,7 @@ import { contributionFieldLabels } from './dashboard-copy.js?v=securityFirewall-
 const copy = {
   en: {
     title: 'Submission checks', empty: 'No submissions are waiting for review.',
-    waiting: 'Waiting for securityFirewall', review: 'Needs review', rejected: 'Rejected',
+    review: 'Needs review',
     approve: 'Approve request', reject: 'Reject request', confirm: 'Approve this request and allow it to enter processing?',
     inspect: 'Preview attachment', inspectText: 'Read full field', previous: 'Previous', next: 'Next', loading: 'Loading preview…',
     reasons: {
@@ -39,7 +39,7 @@ const copy = {
   },
   ro: {
     title: 'Verificarea cererilor', empty: 'Nicio cerere în așteptarea verificării.',
-    waiting: 'Așteaptă verificarea securityFirewall', review: 'Necesită verificare', rejected: 'Respinsă',
+    review: 'Necesită verificare',
     approve: 'Aprobă cererea', reject: 'Respinge cererea', confirm: 'Aprobi cererea și permiți trimiterea ei la procesare?',
     inspect: 'Previzualizează atașamentul', inspectText: 'Vezi textul complet', previous: 'Anterior', next: 'Următor', loading: 'Se încarcă previzualizarea…',
     reasons: {
@@ -128,12 +128,15 @@ function preview(item, query, label, name, { element, button, loadPreview, text 
 export function renderSecurityFirewall(items, { element, card, button, mutate, requestTypes, t, date, confirmDecision, loadPreview }) {
   const language = document.documentElement.lang;
   const text = copy[language] || copy.en;
-  const container = element('section', undefined, 'dashboard-change-group');
-  container.append(element('h2', text.title));
-  if (!items.length) container.append(element('p', text.empty, 'dashboard-empty'));
+  const container = element('section', undefined, confirmDecision ? 'dashboard-change-group' : 'dashboard-book-list');
+  if (confirmDecision) {
+    container.append(element('h2', text.title));
+    if (!items.length) container.append(element('p', text.empty, 'dashboard-empty'));
+  }
   for (const item of items) {
-    const status = item.state === 'waiting_for_security_firewall' ? text.waiting : text[item.state];
-    const row = card(t(requestTypes[item.kind] || 'Library feedback'), status, date(item.createdAt), 'h3');
+    const status = item.state === 'rejected' ? t('Rejected')
+      : confirmDecision && item.state === 'review' ? text.review : t('Pending');
+    const row = card(t(requestTypes[item.kind] || 'Library feedback'), status, date(item.createdAt), 'h3', item);
     const fields = new Set();
     for (const finding of item.findings) {
       const reason = text.reasons[finding.reason];

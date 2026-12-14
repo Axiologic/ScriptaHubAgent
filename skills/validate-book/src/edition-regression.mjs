@@ -8,6 +8,7 @@ import {inspectLayout, checkDisplay} from './layout-checks.mjs';
 import {hash, fileHash, writeJson, verifyInputs, inside} from './storage.mjs';
 import {checkBookDocument, inspectGeneratedBook, sanitizeBookChapters} from './book-html-policy.mjs';
 import {auditBookStyles} from './book-css-resources.mjs';
+import {applyApplicationReaderStyle} from './application-reader-style.mjs';
 
 const normalizeEditionText = text => String(text).normalize('NFC').replace(/\s+/gu, ' ');
 export const editionText = text => normalizeEditionText(text).trim();
@@ -225,6 +226,13 @@ export async function compareEdition(baselineFile, options = {}) {
       unavailableStyles.clear();
       await browser.send('Emulation.setDeviceMetricsOverride',{width,height:1000,deviceScaleFactor:1,mobile:false});
       await navigate(browser,file);
+      if (!options.generated) {
+        const shared = await applyApplicationReaderStyle(browser, path.relative(root,file));
+        if (shared) {
+          await remember(shared.file);
+          for (const url of shared.urls) unavailableStyles.delete(url);
+        }
+      }
       if (options.generated && !generatedBooks.has(file)) {
         const rendered = await browser.evaluate(`(${inspectGeneratedBook.toString()})(
           (${checkBookDocument.toString()})(document.documentElement.outerHTML), ${sanitizeBookChapters.toString()})`);

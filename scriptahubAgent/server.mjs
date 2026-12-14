@@ -11,6 +11,7 @@ import { publishedFileUrl, responseText } from './published-content.mjs';
 import { renderAnimationPage, renderBookPage, validateContentBook } from './content-v2.mjs';
 import { renderLegalPage } from './legal-page.mjs';
 import { readBody, readSubmission, saveSubmission, verifyRouterUser } from './submissions.mjs';
+import { handleActivity, startActivityDelivery } from './activity-notifications.mjs';
 import { startNotificationWorker } from './notifications.mjs';
 import { startCycleWorker } from './cycle-worker.mjs';
 import { defaultPoints, loadPointsPolicy } from './points-policy.mjs';
@@ -215,6 +216,7 @@ export function createSiteServer(siteRoot, { dataDir: submissionDataDir = dataDi
       const publicMount = pathname.startsWith(`${base}/`) || req.headers['x-forwarded-prefix'] === base ? base : '';
       if (pathname === base) pathname = '/';
       else if (pathname.startsWith(`${base}/`)) pathname = pathname.slice(base.length);
+      if (pathname === '/api/notifications') { await handleActivity({req,res,url,verifyUser}); return; }
       if (pathname.startsWith('/api/dashboard')) {
         await handleDashboard({ req, res, url, pathname, verifyUser, getStore, catalogue, pointsPolicy, dataDir: submissionDataDir, configPath, refreshCatalogue, rememberMember, isBetaVersion, publicMount });
         return;
@@ -329,7 +331,7 @@ export function createSiteServer(siteRoot, { dataDir: submissionDataDir = dataDi
       const revalidated = servedLive || /(?:^|\/)(collection\.js|collection\.json|[^/]+\.html)$/.test(relative);
       const assetHash = currentAssets.asset(relative)?.hash;
       const etag = assetHash && `"${assetHash}"`;
-      const cacheControl = isMedia(contentType) || isAuthenticatedPath(`/${relative}`) ? PRIVATE_CACHE
+      const cacheControl = relative === 'notification-worker.js' || isMedia(contentType) || isAuthenticatedPath(`/${relative}`) ? PRIVATE_CACHE
         : revalidated || url.searchParams.has('v') ? PUBLIC_CACHE : 'public, max-age=300';
       const headers = { 'content-type': contentType, 'cache-control': cacheControl, 'x-content-type-options': 'nosniff', ...(etag && { etag }) };
       if (etag && req.headers['if-none-match']?.split(/\s*,\s*/).includes(etag)) { res.writeHead(304, headers); res.end(); return; }
@@ -387,6 +389,7 @@ export async function main({ onShutdown = async () => {} } = {}) {
   });
   server.listen(port, '0.0.0.0', () => console.log(`ScriptaHub on ${port}`));
   const stopNotifications = startNotificationWorker({ dataDir });
+  const stopActivity = startActivityDelivery(server.getDashboardStore);
   const stopCycles = startCycleWorker(server.getDashboardStore,()=>loadPointsPolicy(dataDir));
   const publisher = new TaskPublication(new TaskExecution(server.getDashboardStore(),dataDir));
   const stopCancellations = startStopWorker(publisher.service);
@@ -412,7 +415,7 @@ export async function main({ onShutdown = async () => {} } = {}) {
     stopCancellations();
     catalogueWatcher?.close();
     settingsServer?.kill('SIGTERM');
-    try { await Promise.all([stopCycles(),publishing]); await onShutdown(); } catch { code = 1; console.error('Processing supervisor drain failed'); }
+    try { await Promise.all([stopCycles(),stopActivity(),publishing]); await onShutdown(); } catch { code = 1; console.error('Processing supervisor drain failed'); }
     server.close();
     process.exitCode = code;
   };

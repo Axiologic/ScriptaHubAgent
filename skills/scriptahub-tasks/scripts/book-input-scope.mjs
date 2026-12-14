@@ -3,6 +3,7 @@ import path from 'node:path';
 import {constants} from 'node:fs';
 import {withParent,at,openDir} from './anchored-files.mjs';
 import {cssReferences} from '../shared/css-references.mjs';
+import {applicationReaderAsset} from '../shared/reader-assets.mjs';
 
 const beneath=(name,root)=>name===root||name.startsWith(root+'/');
 const asset=/\.(?:css|woff2?|ttf|otf|eot|png|jpe?g|gif|webp|avif|svg|ico|bmp|mp3|mp4|ogg|wav|webm)$/i;
@@ -105,6 +106,7 @@ export async function bookInputScope(root,{args,taskDirectory,virtualCwd,bookId,
   async function resource(ref,document) {
     ref=ref.trim().replace(/&amp;/g,'&');
     if(!ref||ref.startsWith('#')||/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(ref))return;
+    if(applicationReaderAsset(document,ref))return;
     let decoded;try{decoded=decodeURIComponent(ref.split(/[?#]/)[0]);}catch{throw Error('Invalid local book resource');}
     if(!decoded)return;
     const name=path.posix.normalize(path.posix.join(path.posix.dirname(document),decoded));

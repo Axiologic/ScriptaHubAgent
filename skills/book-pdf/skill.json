@@ -3,6 +3,6 @@
   "family": "document-export",
   "summary": "Assembles semantic book HTML from authored chapters and exports PDF with a discreet attribution footer.",
   "dependsOn": ["validate-book", "doc2pdf"],
-  "sourceDependencies": ["validate-book/src"],
+  "sourceDependencies": ["validate-book/src", "scriptahub-tasks/shared"],
   "entrypoints": ["SKILL.md", "scripts/book-pdf.mjs"]
 }

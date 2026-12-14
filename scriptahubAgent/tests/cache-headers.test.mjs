@@ -29,6 +29,7 @@ async function staticSite(t) {
     await fs.mkdir(path.dirname(path.join(snapshot, page)), { recursive: true });
     await fs.writeFile(path.join(snapshot, page), '<html></html>');
   }
+  await fs.writeFile(path.join(snapshot, 'notification-worker.js'), '// worker');
   await fs.writeFile(path.join(snapshot, 'collection.js'), 'window.x=1');
   await fs.writeFile(path.join(snapshot, 'collection.json'), '{"books":[]}');
   await fs.writeFile(path.join(snapshot, 'assets/snapshot.js'), 'snapshot');
@@ -49,6 +50,7 @@ test('public static pages, catalogue and live assets answer no-cache', async t =
     assert.equal(response.status, 200, relative);
     assert.equal(cache(response), 'no-cache', relative);
   }
+  assert.equal(cache(await site.get('notification-worker.js')), 'no-store');
   assert.equal(cache(await site.get('assets/snapshot.js')), 'public, max-age=300', 'non-live static files keep their existing lifetime');
 });
 
@@ -241,7 +243,7 @@ test('manifest marks exactly the D29 routes and only public ones', async () => {
   const short = route => route.path.slice(mount.length) || '/';
   assert.ok(routes.every(route => route.path === mount + '/' || route.path.startsWith(mount + '/')));
   assert.deepEqual(routes.filter(route => route.cache === 'page').map(short).sort(), [...pageMarks].sort());
-  assert.deepEqual(routes.filter(route => route.cache === 'never').map(short), ['/health', '/catalogue']);
+  assert.deepEqual(routes.filter(route => route.cache === 'never').map(short), ['/health', '/notification-worker.js', '/catalogue']);
   assert.equal(routes.filter(route => route.cache === 'immutable').length, 0, 'wildcard routes must not mark unversioned assets immutable');
   for (const route of routes.filter(route => route.cache !== undefined)) assert.equal(route.access, 'public', route.path);
   assert.equal(routes.find(route => short(route) === '/').cache, undefined, 'the bare mount stays unmarked');

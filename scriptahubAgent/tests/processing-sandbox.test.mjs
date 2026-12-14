@@ -27,6 +27,17 @@ test('sandbox binds only the service-generated task and never inherits an enviro
   assert.ok(audio.args.includes('/etc/libreoffice'));
 });
 
+test('annotation jobs mount only their reserved claim read-only',()=>{
+  const base={virtualCwd:'/workspace/run',taskId:'task-1',jobDirectory:'/private/job',skill:'validate-book',input:'',view};
+  const claim='tasks/task-1/run-state/claimed.json';
+  const {args}=sandboxCommand({...base,args:['apply-annotations','baseline.html','--claim',claim]});
+  const bind=args.indexOf('/private/job/run-state/claimed.json');
+  assert.deepEqual(args.slice(bind-1,bind+2),['--ro-bind','/private/job/run-state/claimed.json','/workspace/run/'+claim]);
+  for (const flags of [['--claim','other.json'],['--claim',claim,'--claim',claim],['--','--claim',claim]]) {
+    assert.throws(()=>sandboxCommand({...base,args:['apply-annotations','baseline.html',...flags]}),/Annotations must use the reserved claim/);
+  }
+});
+
 test('sandbox binds the source snapshot and image dependency paths, never the baked runtime tree',()=>{
   // WORKSPACE_PATH is /workspace in a global-mode agent; the virtual cwd is RoboTeam's and unrelated.
   const {args}=sandboxCommand({virtualCwd:'/home/worker/run',taskId:'task-1',jobDirectory:'/data/processing/job-1/task',skill:'pdf2html',args:['doctor'],input:'',view});

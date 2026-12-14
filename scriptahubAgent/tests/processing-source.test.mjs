@@ -138,7 +138,8 @@ test('the snapshot holds exactly the captured source, launchers and typed placeh
   assert.equal(snapshot[long].bytes.toString(),'long path\n');
   assert.equal(snapshot[OVERRIDE].bytes.toString(),CHECKOUT_FILES[OVERRIDE],'the snapshot keeps the checkout bytes; the image override is bound over them');
   for(const [name,target] of [['scriptahubAgent/deployment/run-skill.mjs','run-skill.mjs'],['scriptahubAgent/deployment/verify-skills.mjs','verify-skills.mjs'],
-    ['scriptahubAgent/deployment/skills-runtime.json','skills-runtime.json'],['scriptahubAgent/site/reader/reader.css','reader/reader.css']])
+    ['scriptahubAgent/deployment/skills-runtime.json','skills-runtime.json'],['scriptahubAgent/site/reader/reader.css','reader/reader.css'],
+    ['scriptahubAgent/site/reader/standalone.css','reader/standalone.css']])
     assert.equal(snapshot[target].bytes.toString(),CHECKOUT_FILES[name]);
   for(const entry of INSTALLED) {
     assert.equal(snapshot[entry.path].type,entry.type,entry.path);

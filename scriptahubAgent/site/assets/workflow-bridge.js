@@ -109,7 +109,7 @@
       if (received.duplicateOf) {
         status.textContent = (await policy).duplicateContributionMessage(lang());
       } else if (received.state === 'waiting_for_security_firewall') {
-        status.textContent = lang() === 'ro' ? 'Cererea așteaptă verificarea.' : 'Your request is waiting for verification.';
+        status.textContent = lang() === 'ro' ? 'Cererea a fost trimisă și este în așteptare.' : 'Your request was submitted and is pending.';
       }
       if (received.duplicateOf || received.cycle || received.state === 'waiting_for_security_firewall') {
         const link = document.createElement('a');

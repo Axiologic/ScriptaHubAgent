@@ -12,7 +12,7 @@ import { ProcessingStore } from './processing-store.mjs';
 import { processingRuntime } from './processing-runtime.mjs';
 import { pruneSnapshots } from './processing-source.mjs';
 import { parseProcessingManifest, processingPath, uploadProcessingChunk, verifyProcessingFile } from './processing-files.mjs';
-import { sandboxCommand, validateSkillCommand, skillCommandContract } from './processing-sandbox.mjs';
+import { sandboxCommand, validateSkillCommand, skillCommandContract, editionClaimPath, usesEditionClaim, validateEditionClaimArgument } from './processing-sandbox.mjs';
 import { processingSocketPath } from './processing-ipc.mjs';
 
 const MAX_WORKSPACE=4*1024**3, FLOOR=1024**3, MAX_LOG=16*1024**2, MAX_STORED=MAX_WORKSPACE+48*1024**2;
@@ -36,11 +36,12 @@ const required = (input,keys,optional=[]) => {
 };
 const terminalStates=new Set(['succeeded','failed','cancelled','interrupted']);
 const present = row => ({jobId:row.job_id,state:row.state,runtimeId:row.runtime_id,exitCode:row.exit_code,reason:row.reason,outputReady:terminalStates.has(row.state),resultDigest:row.result_digest,diagnosticsComplete:row.diagnostics_complete===1,cleanupPending:!!row.cleanup_requested&&!row.released_at,artifactsReleased:!!row.released_at});
-function inventory(root) {
+function inventory(root,{omitClaim=false}={}) {
   const files=[]; let total=0;
   const visit=relative=>{
     for(const item of fs.readdirSync(path.join(root,relative),{withFileTypes:true})) {
       const name=relative ? relative+'/'+item.name : item.name; processingPath(name);
+      if(omitClaim&&name===editionClaimPath)continue;
       const filename=path.join(root,name), st=fs.lstatSync(filename);
       if(st.isDirectory()&&!st.isSymbolicLink()) visit(name);
       else if(st.isFile()&&st.nlink===1) {
@@ -54,6 +55,10 @@ function inventory(root) {
     }
   };
   visit(''); files.sort((a,b)=>a.path<b.path?-1:a.path>b.path?1:0); return {files,total};
+}
+function outputInventory(directory,row) {
+  const {skill,args}=JSON.parse(row.request);
+  return inventory(path.join(directory,'task'),{omitClaim:usesEditionClaim(skill,args)}).files;
 }
 function usedBytes(root) {
   let total = 0;
@@ -261,6 +266,11 @@ export class ProcessingService {
     try {
       required(input,['executionId','jobId','virtualCwd','skill','args','input','sourceDigest','manifestSha256','manifestSize']);
       validateSkillCommand(input.skill,input.args,input.input);
+      if(usesEditionClaim(input.skill,input.args)) {
+        const execution=this.tasks.execution(executor,input.executionId);
+        if(execution.kind!=='edit')fail('Annotations require a reserved edition task');
+        validateEditionClaimArgument(input.args,'tasks/'+execution.task_id,input.virtualCwd);
+      }
       if(!/^[a-f0-9]{64}$/.test(input.sourceDigest||'')||!/^[a-f0-9]{64}$/.test(input.manifestSha256||'')
         ||!Number.isSafeInteger(input.manifestSize)||input.manifestSize<2||input.manifestSize>8*1024**2)fail('Invalid processing manifest');
     } catch(error) { if(error.status===400) error.admissionRejected=true; throw error; }
@@ -297,7 +307,11 @@ export class ProcessingService {
   manifest(row) {
     const request=JSON.parse(row.request), file=path.join(this.directory(row),'manifest');
     let bytes;try {bytes=fs.readFileSync(file);} catch {fail('Processing manifest is incomplete',409);}
-    return parseProcessingManifest(bytes,request.manifestSha256,request.manifestSize);
+    const manifest=parseProcessingManifest(bytes,request.manifestSha256,request.manifestSize);
+    if(manifest.entries.some(({path:name})=>name===editionClaimPath||name.startsWith(editionClaimPath+'/'))) {
+      fail('The edition claim is provided by ScriptaHub');
+    }
+    return manifest;
   }
   upload(executor,input) {
     required(input,['executionId','jobId','kind','offset','data'],['path']);
@@ -370,6 +384,21 @@ export class ProcessingService {
       this.store.db.prepare('UPDATE task_processing_jobs SET reserved_bytes=? WHERE execution_id=? AND job_id=?').run(total+request.manifestSize,input.executionId,input.jobId);
     });
     const execution=this.tasks.execution(executor,input.executionId);
+    if (usesEditionClaim(request.skill,request.args)) {
+      const taskDirectory='tasks/'+execution.task_id;
+      validateEditionClaimArgument(request.args,taskDirectory,request.virtualCwd);
+      const {type,baseRevision,requests}=this.tasks.present(execution);
+      if(type!=='scriptahub.edit')fail('Annotations require a reserved edition task');
+      const taskSnapshot={type,baseRevision,requests:requests.map(({id,language,baseRevision,annotations})=>({id,language,baseRevision,annotations}))};
+      const claim=path.join(task,editionClaimPath);
+      fs.mkdirSync(path.dirname(claim),{recursive:true,mode:0o700});
+      const temporary=path.join(directory,'edition-claim-'+crypto.randomUUID()+'.tmp');
+      try {
+        fs.writeFileSync(temporary,JSON.stringify({task:taskSnapshot,taskDirectory})+'\n',
+          {flag:'wx',mode:0o400});
+        fs.renameSync(temporary,claim);
+      } finally {fs.rmSync(temporary,{force:true});}
+    }
     const plan=this.launchPlan({virtualCwd:request.virtualCwd,taskId:execution.task_id,jobDirectory:task,skill:request.skill,args:request.args,input:request.input},runtime.view);
     row=this.jobs.start(executor,input.executionId,input.jobId);
     if(row.state!=='starting')return present(row);
@@ -433,7 +462,7 @@ export class ProcessingService {
     const directory=this.directory(record.row);let files=[],reason=record.reason,complete=true;
     // The worker is gone: restore directory permissions it may have removed so the retained tree stays measurable.
     try {makeWritable(directory,this.rootIdentity.dev);} catch {console.error('Retained job permissions could not be normalized');}
-    try {files=inventory(path.join(directory,'task')).files;if(this.diskUsage()>MAX_STORED||this.available(this.root)<FLOOR)reason ||= 'Workspace storage limit exceeded';} catch {complete=false;reason ||= 'Output inventory failed';}
+    try {files=outputInventory(directory,record.row);if(this.diskUsage()>MAX_STORED||this.available(this.root)<FLOOR)reason ||= 'Workspace storage limit exceeded';} catch {complete=false;reason ||= 'Output inventory failed';}
     try {if(this.tasks.execution(record.row.executor_agent_id,record.row.execution_id).state!=='running') {record.cancelled=true;reason ||= 'Task stop requested';}} catch {reason ||= 'Task state unavailable';}
     const state=record.cancelled?'cancelled':reason||code!==0||signal?'failed':'succeeded';
     try {this.terminal(record.row,state,reason,code,files,complete);} catch(error) {
@@ -472,7 +501,7 @@ export class ProcessingService {
       try {files=JSON.parse(fs.readFileSync(file,'utf8'));if(!Array.isArray(files))throw new Error('Invalid result inventory');}
       catch(error) {
         files=[];
-        try {files=inventory(path.join(directory,'task')).files;fs.writeFileSync(file,JSON.stringify(files),{mode:0o600});}
+        try {files=outputInventory(directory,row);fs.writeFileSync(file,JSON.stringify(files),{mode:0o600});}
         catch { /* Missing or invalid evidence remains explicitly incomplete. */ }
       }
       const digest=this.resultDigest(row,row.state,row.exit_code,row.reason,files);
@@ -570,7 +599,7 @@ export class ProcessingService {
   // inventoried deterministically (unsupported entry, limits), is absent, the latter flagged outputsUnretrievable.
   rebuildInventory(row) {
     const directory=this.directory(row);let files;
-    try {files=inventory(path.join(directory,'task')).files;}
+    try {files=outputInventory(directory,row);}
     catch(error) {
       if(error.code==='ENOENT')return {absent:true};
       if(error.code)fail('Processing result is unavailable',503);

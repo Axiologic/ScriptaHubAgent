@@ -151,6 +151,12 @@ test('securityFirewall keeps uploads and text out of tasks, database and downloa
   const finding = { field: 'titles', reason: 'graphic_violence' };
   assert.deepEqual((await details(reviewId)).findings, [finding]);
   assert.deepEqual(waiting.find(item => item.submissionId === reviewId).findings, [finding]);
+  assert.equal(waiting.find(item => item.submissionId === slowId).title, 'A manuscript still being scanned');
+  assert.equal(waiting.find(item => item.submissionId === rejectedId).title, undefined);
+  const adminInbox = await quarantineOverview(dataDir, {id:'user:reviewer', roles:['admin']}, store);
+  assert.ok(adminInbox.every(item => item.state === 'review'));
+  assert.ok(adminInbox.every(item => !item.title));
+
   assert.deepEqual(await quarantineOverview(dataDir, { id: 'user:unrelated' }), []);
   const owner = { ...user };
   Object.assign(user, { id: 'user:reviewer', email: 'reviewer@example.test', roles: ['admin'] });

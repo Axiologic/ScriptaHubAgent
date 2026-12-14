@@ -18,7 +18,11 @@ test('bwrap runs the captured snapshot with image dependencies bound read-only a
   const f=await runtimeFixture();t.after(f.remove);
   const runtime=await processingRuntime(f.options);
   const job=path.join(f.root,'job');fs.mkdirSync(job);
-  const plan=sandboxCommand({virtualCwd:'/workspace/run',taskId:'probe',jobDirectory:job,skill:'pdf2html',args:['doctor'],input:'',view:runtime.view},{imageRoot:f.runtimeRoot});
+  const claim='tasks/probe/run-state/claimed.json';
+  fs.mkdirSync(path.join(job,'run-state'));
+  fs.writeFileSync(path.join(job,'run-state/claimed.json'),'approved');
+  const plan=sandboxCommand({virtualCwd:'/workspace/run',taskId:'probe',jobDirectory:job,skill:'validate-book',
+    args:['apply-annotations','baseline.html','--claim',claim],input:'',view:runtime.view},{imageRoot:f.runtimeRoot});
   // Test-only: hosts such as ploinky-box lack the browser and office config directories, and bwrap refuses a missing
   // bind source. Only those /etc binds are dropped; every runtime bind stays as produced.
   const args=[];
@@ -32,14 +36,18 @@ test('bwrap runs the captured snapshot with image dependencies bound read-only a
   const probe=`const fs=require('fs'),R=${JSON.stringify(R)},out={};
 const read=p=>{try{return fs.readFileSync(p,'utf8')}catch(e){return 'ERROR '+e.code}};
 const refused=fn=>{try{fn();return false}catch(e){return e.code}};
+const claim='/workspace/run/'+${JSON.stringify(claim)};
 out.skill=read(R+'/skills/pdf2html/SKILL.md');out.launcher=read(R+'/run-skill.mjs');out.reader=read(R+'/reader/reader.css');
+out.claim=read(claim);out.standalone=read(R+'/reader/standalone.css');
 out.dependency=require(R+'/skills/pdf2html/external/html/node_modules/dep/index.js');
 out.model=read(R+'/skills/pdf2html/external/native/models/model.bin');out.archive=read(R+'/skills/pdf2html/external/native/assets.zip');
 out.override=read(R+'/${OVERRIDE}');
 out.checkoutOnly=fs.existsSync(R+'/skills/pdf2html/.env')||fs.existsSync(R+'/skills/pdf2html/node_modules');
 out.writes={snapshot:refused(()=>fs.writeFileSync(R+'/skills/x','x')),source:refused(()=>fs.appendFileSync(R+'/skills/pdf2html/SKILL.md','x')),
   dependency:refused(()=>fs.writeFileSync(R+'/skills/pdf2html/external/html/node_modules/dep/new.js','x')),
-  override:refused(()=>fs.appendFileSync(R+'/${OVERRIDE}','x')),mkdir:refused(()=>fs.mkdirSync(R+'/skills/new'))};
+  override:refused(()=>fs.appendFileSync(R+'/${OVERRIDE}','x')),mkdir:refused(()=>fs.mkdirSync(R+'/skills/new')),
+  claim:refused(()=>fs.appendFileSync(claim,'x'))};
+out.claimRemoval=refused(()=>fs.unlinkSync(claim));
 out.visible=${JSON.stringify(hidden)}.filter(p=>fs.existsSync(p));
 fs.writeFileSync('/workspace/run/tasks/probe/out.txt','job');
 process.stdout.write(JSON.stringify(out));`;
@@ -55,6 +63,9 @@ process.stdout.write(JSON.stringify(out));`;
   assert.equal(out.skill,CHECKOUT_FILES['skills/pdf2html/SKILL.md'],'a snapshot file is readable');
   assert.equal(out.launcher,CHECKOUT_FILES['scriptahubAgent/deployment/run-skill.mjs']);
   assert.equal(out.reader,CHECKOUT_FILES['scriptahubAgent/site/reader/reader.css']);
+  assert.equal(out.standalone,CHECKOUT_FILES['scriptahubAgent/site/reader/standalone.css']);
+  assert.equal(out.claim,'approved');
+  assert.equal(out.claimRemoval,'EBUSY');
   assert.equal(out.dependency,42,'the image dependency directory is visible at its placeholder');
   assert.equal(out.model,IMAGE_FILES['skills/pdf2html/external/native/models/model.bin']);
   assert.equal(out.archive,IMAGE_FILES['skills/pdf2html/external/native/assets.zip'],'a file dependency is bound onto its file placeholder');

@@ -1,6 +1,7 @@
 import {posix as path} from 'node:path';
 import {createHash} from 'node:crypto';
 import {renderingReferences} from './book-input-scope.mjs';
+import {applicationReaderAsset} from '../shared/reader-assets.mjs';
 
 const cleanPath = name => typeof name === 'string' && !/[\\\0?#]/.test(name)
   && name.split('/').every(part => part && !part.startsWith('.'));
@@ -13,6 +14,7 @@ export function localRenderingFiles(name, text, {strict = false} = {}) {
   for (const url of renderingReferences(text, /\.css$/i.test(name))) {
     const reference = url.trim().replace(/&amp;/g, '&');
     if (!reference || /^(?:[a-z][a-z0-9+.-]*:|\/)/i.test(reference)) continue;
+    if (applicationReaderAsset(name, reference)) continue;
     const decoded = decodeURIComponent(reference.split(/[?#]/, 1)[0]);
     const resource = path.join(path.dirname(name), decoded);
     if (!decoded || !renderingAsset.test(resource)) continue;

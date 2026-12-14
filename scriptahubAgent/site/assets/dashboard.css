@@ -100,6 +100,7 @@
   gap: 14px 20px;
   align-items: start;
 }
+.dashboard-book-card > .dashboard-book-hero-request { grid-template-columns: clamp(88px, 11vw, 128px) minmax(0, 1fr); }
 .dashboard-book-cover {
   display: block;
   inline-size: 100%;

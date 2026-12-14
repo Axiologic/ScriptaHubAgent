@@ -100,6 +100,7 @@
   font-family: var(--control-font-family);
   font-size: var(--control-font-size);
   font-weight: 500;
+  padding-left: 8px;
 }
 :root body .site-header.header-unified :is(.header-navigation > a, .header-account, .header-text-toggle, .theme-switcher button) {
   width: var(--control-height);

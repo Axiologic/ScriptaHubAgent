@@ -361,6 +361,11 @@
       panel.hidden = true;
       toggle.setAttribute('aria-expanded', 'false');
     }
+    if (headerSignedIn !== null) {
+      import(new URL('assets/activity-notifications.js', siteRootUrl)).then(({ syncActivityMenu }) => {
+        if (menu.isConnected) syncActivityMenu(menu, { root: siteRootUrl, language: menu.dataset.accountLanguage, signedIn: headerSignedIn });
+      }).catch(() => {});
+    }
   }
 
   async function refreshHeaderSession() {

@@ -21,7 +21,8 @@ const CHANGED='Skill source changed during capture; retry';
 const LIMIT='Skill source exceeds the capture limit';
 // [directory under the code root, file, path in the snapshot]
 const LAUNCHERS=[['deployment','run-skill.mjs','run-skill.mjs'],['deployment','verify-skills.mjs','verify-skills.mjs'],
-  ['deployment','skills-runtime.json','skills-runtime.json'],['site/reader','reader.css','reader/reader.css']];
+  ['deployment','skills-runtime.json','skills-runtime.json'],['site/reader','reader.css','reader/reader.css'],
+  ['site/reader','standalone.css','reader/standalone.css']];
 const relativeSkillPath=value=>typeof value==='string'&&/^skills\/[a-z0-9-]+\//.test(value)&&!/[\\\0-\x1f\x7f]/.test(value)
   &&value.split('/').every(part=>part&&part!=='.'&&part!=='..');
 const exactKeys=(value,keys)=>!!value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).sort().join()===[...keys].sort().join();

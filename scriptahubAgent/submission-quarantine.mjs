@@ -33,9 +33,15 @@ async function readRecord(directory) {
   return verifyRecord(await readJson(path.join(directory, 'record.json')));
 }
 
+function requestBookId(metadata) {
+  return ['edit', 'animation', 'translation'].includes(metadata.kind)
+    ? metadata.targetBookId || metadata.bookId : undefined;
+}
+
 export async function writeQuarantineControl(directory, record) {
+  const bookId = requestBookId(record.metadata);
   const view = sealRecord({ id: record.id, owner: record.owner, createdAt: record.createdAt,
-    metadata: { kind: record.metadata.kind } });
+    metadata: { kind: record.metadata.kind, ...(bookId && { targetBookId: bookId }) } });
   await fs.writeFile(path.join(directory, controlFile), JSON.stringify(view), { mode: 0o600, flag: 'wx' });
 }
 
@@ -115,8 +121,15 @@ export async function quarantineOverview(dataDir, user, store) {
       continue;
     }
     const receipt = await quarantinedReceipt(directory, record, { reviewer, store });
-    if (record.owner === user.id || user.roles?.includes('admin') && receipt.state === 'review') {
-      results.push({ ...receipt, kind: record.metadata.kind, own: record.owner === user.id });
+    const own = record.owner === user.id;
+    if (own || reviewer && receipt.state === 'review') {
+      const knownBook = requestBookId(record.metadata);
+      const payload = own && receipt.state !== 'rejected' && !knownBook
+        ? await readRecord(directory).catch(missing) : null;
+      const metadata = payload?.id === record.id && payload.owner === record.owner ? payload.metadata : record.metadata;
+      const bookId = knownBook || requestBookId(metadata);
+      const title = !bookId && own ? (metadata.values?.titles || metadata.values?.title || '').trim() : '';
+      results.push({ ...receipt, kind: record.metadata.kind, own, ...(bookId && { bookId }), ...(title && { title }) });
     }
   }
   return results;

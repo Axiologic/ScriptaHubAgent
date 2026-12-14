@@ -1,3 +1,4 @@
+import { createActivityOutbox, queueDashboardEvent } from './activity-notifications.mjs';
 import { submissionCreditCost } from './points-policy.mjs';
 import { ApprovalCycles, createCycleTables } from './approval-cycles.mjs';
 import { prepareTaskSchema } from './task-schema.mjs';
@@ -75,6 +76,7 @@ export class DashboardStore {
       CREATE INDEX IF NOT EXISTS tasks_state ON tasks(state,created_at);`);
     prepareTaskSchema(this);
     createCycleTables(this);
+    createActivityOutbox(this.db);
     this.cycles = new ApprovalCycles(this);
     if (manageApprovals) this.transaction(()=>{
       const waiting=this.db.prepare(`SELECT c.* FROM changes c JOIN approval_cycles ac ON ac.change_id=c.id
@@ -117,8 +119,9 @@ export class DashboardStore {
     catch (error) { this.db.exec('ROLLBACK'); throw error; }
   }
   event(actor, action, book = null, change = null, task = null, subjectUser = null) {
-    this.db.prepare('INSERT INTO events(book_id,change_id,task_id,actor,action,created_at,subject_user) VALUES(?,?,?,?,?,?,?)')
+    const event = this.db.prepare('INSERT INTO events(book_id,change_id,task_id,actor,action,created_at,subject_user) VALUES(?,?,?,?,?,?,?)')
       .run(book, change, task, actor, action, now(), subjectUser);
+    queueDashboardEvent(this.db, {actor,action,book,change,task,subjectUser,eventId:event.lastInsertRowid});
   }
   remember(user, catalogue = [], initialCredits = 0) {
     if (catalogue.length && !user.installationAdministratorId) fail('The system administrator identity is unavailable; imported books cannot be assigned yet.', 503);

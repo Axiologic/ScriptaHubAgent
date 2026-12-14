@@ -2271,3 +2271,26 @@ html[lang] :is(.workflow-hero-compact, .legal-hero) h1 {
   .librarian-results-list .book-card.librarian-result { grid-template-columns: 76px minmax(0, 1fr); }
   .librarian-result > .button { grid-column: 2; }
 }
+
+.header-activity { position: relative; order: 2; flex: none; }
+.header-activity > button { position: relative; }
+.header-activity-count {
+  position: absolute; inset: -.35em -.3em auto auto; min-width: 1.45em;
+  padding: .12em .3em; border-radius: 1em; background: var(--green);
+  color: var(--on-accent, white); font-size: .72em; line-height: 1.15; text-align: center;
+}
+.header-activity-panel {
+  width: min(23rem, calc(100vw - 2rem)); max-width: none; padding: .7rem;
+}
+.header-activity-heading { display: flex; align-items: center; justify-content: space-between; gap: .6rem; }
+.header-activity-heading h2 { margin: 0; font-size: 1rem; }
+.header-activity-list { max-height: min(50vh, 23rem); overflow: auto; margin-block: .45rem; }
+.header-activity-entry { display: grid; gap: .18rem; white-space: normal; overflow-wrap: anywhere; }
+.header-activity-entry[data-unread] { border-inline-start: 2px solid var(--green); }
+.header-activity-entry:is(:hover,:focus-visible) { background: var(--field); color: var(--green); }
+.header-activity-entry small { opacity: .8; }
+.header-activity-panel .workflow-status:empty { display: none; }
+.header-activity-panel :is(button, span)[hidden], .header-activity-count[hidden] { display: none !important; }
+@media (max-width: 600px) {
+  .header-activity-panel { position: fixed; inset-inline: auto 1rem; top: var(--header-height, 3.75rem); }
+}

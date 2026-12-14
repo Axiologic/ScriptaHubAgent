@@ -39,7 +39,8 @@ export async function jobInputScope(root, {skill,args,taskDirectory,virtualCwd,s
   const option = flag => values[flag.slice(2)];
   const addFile = value => { const name=relative(value); files.add(name); return name; };
   if (applyingAnnotations) {
-    if (addFile(values.claim) !== 'run-state/claimed.json') throw Error('Annotations must use the reserved claim');
+    // The processing service mounts its approved snapshot at this path.
+    if (relative(values.claim) !== 'run-state/claimed.json') throw Error('Annotations must use the reserved claim');
     for (const file of [input,values.output,values.changes]) addFile(file);
     return withAccessors({files:[...files].sort(),trees:[]});
   }

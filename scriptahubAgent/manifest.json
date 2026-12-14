@@ -9,6 +9,7 @@
   "about": "Serves the ScriptaHub reader and a catalogue assembled from configured book repositories.",
   "enable": [
     "AchillesIDE/securityFirewallAgent",
+    "AchillesIDE/notificationAgent",
     {
       "agent": "userPersistoAgent",
       "profile": "default"
@@ -36,6 +37,11 @@
       },
       {
         "path": "/base-agent-additional-server/scriptahubAgent/3002/health",
+        "access": "public",
+        "cache": "never"
+      },
+      {
+        "path": "/base-agent-additional-server/scriptahubAgent/3002/notification-worker.js",
         "access": "public",
         "cache": "never"
       },

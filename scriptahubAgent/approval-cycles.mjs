@@ -1,3 +1,4 @@
+import { queueActivity } from './activity-notifications.mjs';
 import crypto from 'node:crypto';
 
 const now = () => new Date().toISOString();
@@ -178,6 +179,10 @@ export class ApprovalCycles {
     this.db.prepare(`INSERT OR IGNORE INTO cycle_notifications (id,recipient,subject,message,next_attempt_at)
       SELECT ?,email,?,?,? FROM people WHERE id=?`)
       .run(key, `ScriptaHub: ${subject}`, `${message}\nScriptaHub reference: ${row.id}`, Date.now(), row.owner);
+    if (!['Book processing complete','Edition could not be published'].includes(subject)) {
+      queueActivity(this.db, { key: 'cycle:'+key, user: row.owner, title: subject, message,
+        tab: /points/i.test(subject) ? 'points' : 'books' });
+    }
     return key;
   }
 }

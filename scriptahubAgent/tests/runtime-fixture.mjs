@@ -19,6 +19,7 @@ export const CHECKOUT_FILES={
   'scriptahubAgent/deployment/verify-skills.mjs':'// verify-skills fixture\n',
   'scriptahubAgent/deployment/skills-runtime.json':'{"skills":["pdf2html"]}\n',
   'scriptahubAgent/site/reader/reader.css':'body{margin:0}\n',
+  'scriptahubAgent/site/reader/standalone.css':'p{text-align:justify}\n',
   'skills/AGENTS.md':'catalog guidance\n',
   'skills/pdf2html/SKILL.md':'---\nname: pdf2html\n---\nConvert PDF.\n',
   'skills/pdf2html/scripts/pdf2html':{text:'#!/bin/sh\necho pdf2html\n',mode:0o755},

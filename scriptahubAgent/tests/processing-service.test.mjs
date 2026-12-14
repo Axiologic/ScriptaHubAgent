@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { ProcessingService } from '../processing-service.mjs';
+import {runRemoteSkill} from '../../skills/scriptahub-tasks/scripts/remote-skill.mjs';
 import { runtimeFixture, roboTeamDigest } from './runtime-fixture.mjs';
 const hash=bytes=>crypto.createHash('sha256').update(bytes).digest('hex');
 const owner='agent:test/worker';
@@ -55,6 +56,46 @@ test('job runs once, persists complete inventory and serves bounded output',asyn
   const result=f.service.result(owner,{executionId:'execution',jobId:'job'});assert.deepEqual(result.files,[{path:'é.txt',size:5,sha256:hash('hello')}]);
   const chunk=f.service.read(owner,{executionId:'execution',jobId:'job',kind:'file',path:'é.txt',offset:0,length:3});assert.equal(Buffer.from(chunk.data,'base64').toString(),'hel');assert.equal(chunk.eof,false);
   assert.throws(()=>f.service.result('agent:test/other',{executionId:'execution',jobId:'job'}),{status:404});
+});
+
+test('remote annotation command receives the server claim and only merges its outputs',{skip:process.platform!=='linux'},async t=>{
+  const f=await fixture(t,`
+    const fs = require('node:fs');
+    const root = process.argv[1];
+    const file = root + '/run-state/claimed.json';
+    const { task } = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if ((fs.statSync(file).mode & 0o777) !== 0o400) process.exit(1);
+    fs.writeFileSync(root + '/candidate.html', task.requests[0].annotations[0].replacement);
+    fs.writeFileSync(root + '/changes.json', '[]');
+  `,{skills:['pdf2html','validate-book'],files:{'skills/validate-book/SKILL.md':'---\nname: validate-book\n---\n'}});
+  const db=f.service.store.db;
+  const request={id:'change',author:'owner',base_revision:0,payload:JSON.stringify({
+    metadata:{kind:'edit',language:'en',values:{}},files:[],
+    editionSelection:{annotations:[{feedback:'approved text'}]},
+  })};
+  db.prepare("UPDATE changes SET payload=? WHERE id='change'").run(request.payload);
+  db.prepare("UPDATE tasks SET kind='edit',base_revision=0 WHERE id='task'").run();
+  db.prepare('INSERT INTO task_changes VALUES(?,?,?,?)').run('task','change',0,JSON.stringify(request));
+  const root=path.join(f.root,'run'), directory=path.join(root,'tasks/task');
+  await fs.mkdir(path.join(directory,'run-state'),{recursive:true});
+  const claimPath=path.join(directory,'run-state/claimed.json');
+  const localClaim=JSON.stringify({taskDirectory:'tasks/task',task:{executionId:'execution',taskId:'task',bookId:'book',
+    requests:[{annotations:[{replacement:'untrusted local data'}]}]}});
+  await fs.writeFile(claimPath,localClaim);
+  await fs.writeFile(path.join(directory,'baseline.html'),'original');
+  const status=await runRemoteSkill({executionId:'execution',taskDirectory:'tasks/task',skill:'validate-book',args:[
+    'apply-annotations','tasks/task/baseline.html','--claim','tasks/task/run-state/claimed.json',
+    '--language','en','--output','tasks/task/candidate.html','--changes','tasks/task/changes.json',
+  ]}, (tool,input)=>{
+    if(tool==='scriptahub_skills_preflight')return {ok:true,skillCommands:{'validate-book':['apply-annotations']}};
+    // Test fixtures live under /tmp, which is reserved inside the actual sandbox.
+    if(tool==='scriptahub_skill_job_prepare')input={...input,virtualCwd:'/workspace/run'};
+    return f.service.dispatch(tool,owner,input);
+  },
+  {root,sourceRoot:f.source.skillsRoot,pollMs:5});
+  assert.equal(status,0);
+  assert.equal(await fs.readFile(path.join(directory,'candidate.html'),'utf8'),'approved text');
+  assert.equal(await fs.readFile(claimPath,'utf8'),localClaim);
 });
 
 test('cancellation waits for child closure and preserves cancelled replay',async t=>{

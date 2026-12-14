@@ -3,7 +3,7 @@ import { showToast } from './notifications.js';
 import './reading.js';
 import { duplicateContributionMessage, hasRevisionInstructions, newSubmissionId } from './submission-policy.js?v=duplicate-receipt-1';
 import { contributionFieldLabels, dashboardText } from './dashboard-copy.js?v=securityFirewall-context-1';
-import { renderSecurityFirewall } from './securityFirewall-review.js?v=preview-1';
+import { renderSecurityFirewall } from './securityFirewall-review.js?v=request-card-1';
 import { currentChangeStatus } from './change-status.js';
 const root = new URL('../', import.meta.url);
 const seenDuplicateNotices = new Set();
@@ -39,7 +39,10 @@ bookSearch.append(bookSearchLabel, bookSearchInput);
 const bookList = element('div', undefined, 'dashboard-book-list');
 const bookSearchStatus = element('p', undefined, 'dashboard-meta');
 bookSearchStatus.setAttribute('role', 'status');
-bookSearchInput.addEventListener('input', filterBooks);
+bookSearchInput.addEventListener('input', () => {
+  filterBooks();
+  syncNotificationTarget();
+});
 const states = { open: 'Awaiting review', accepted: 'Accepted', rejected: 'Rejected', queued: 'Queued', cancelled: 'Cancelled', running: 'Running', stop_requested: 'Stop requested', completed: 'Completed', failed: 'Failed' };
 
 function element(tag, text, className) {
@@ -144,7 +147,8 @@ async function load({ background = false } = {}) {
   // Stable polling responses must not replace disclosures or in-progress review controls.
   if (background && !changed) return;
   const ids = [...new Set([...overview.books.map(book => book.id),
-    ...overview.changes.map(change => change.book_id), ...overview.tasks.map(task => task.book_id)].filter(Boolean))];
+    ...overview.changes.map(change => change.book_id), ...overview.tasks.map(task => task.book_id),
+    ...(overview.intake || []).filter(item => item.own).map(item => item.bookId)].filter(Boolean))];
   const pages = [];
   for (let offset = 0; offset < ids.length; offset += 40) {
     pages.push(catalogue('summaries', { id: ids.slice(offset, offset + 40) }));
@@ -177,6 +181,7 @@ async function load({ background = false } = {}) {
       url.searchParams.delete('dialog');
       history.replaceState(history.state, '', url);
     }
+    syncNotificationTarget();
   }
 }
 async function refresh({ background = false } = {}) {
@@ -232,7 +237,52 @@ async function suggest(book) {
     location.assign(url.href);
   } catch (error) { showToast(error.message, 'error'); }
 }
-function bookCard(book, edition, editionCycle, requests) {
+function bookCardHeader(title, bookId, fallbackId = bookId) {
+  const node = card(title, null);
+  node.classList.add('dashboard-book-card');
+  const header = node.querySelector('.dashboard-card-header');
+  header.classList.add('dashboard-book-hero');
+  const copy = header.querySelector('.dashboard-card-copy');
+  const catalogueBook = publishedBooks.find(item => item.id === bookId);
+  const presentation = catalogueBook && ScriptaBookView.model(catalogueBook);
+  const cover = element('img', undefined, 'dashboard-book-cover');
+  cover.alt = '';
+  cover.loading = 'lazy';
+  cover.decoding = 'async';
+  cover.dataset.bookCover = '';
+  cover.dataset.bookId = fallbackId;
+  if (presentation?.thumbnail) cover.src = presentation.thumbnail;
+  header.prepend(cover);
+  if (presentation?.category) copy.prepend(element('p', presentation.category, 'eyebrow dashboard-book-category'));
+  if (presentation?.subtitle) copy.append(element('p', presentation.subtitle, 'dashboard-book-subtitle'));
+  return {node, header, copy, presentation};
+}
+
+function bookNotice(status, subtitle, tone = 'info') {
+  const notice = element('div', undefined, 'dashboard-book-notice');
+  notice.dataset.tone = tone;
+  notice.append(element('p', t(status)));
+  if (subtitle) notice.append(element('p', subtitle, 'dashboard-meta'));
+  return notice;
+}
+
+function requestCaption(item) {
+  return `${t(requestTypes[item.kind] || 'Library feedback')} · ${date(item.createdAt)}`;
+}
+
+function pendingRequestCard(label, state, subtitle, _heading, item) {
+  const title = catalogueTitle(item.bookId, item.title || label);
+  const {node, header, presentation, copy} = bookCardHeader(title, item.bookId, item.bookId || item.submissionId);
+  header.classList.add('dashboard-book-hero-request');
+  const notices = element('div', undefined, 'dashboard-book-notices');
+  notices.append(bookNotice(state, item.title || item.bookId ? requestCaption(item) : subtitle,
+    item.state === 'rejected' ? 'error' : 'info'));
+  header.prepend(notices);
+  if (presentation?.description) copy.append(element('p', presentation.description, 'dashboard-book-description'));
+  return node;
+}
+
+function bookCard(book, edition, editionCycle, requests, pending = []) {
   const owner = book.owner === data.user.id;
   const canManage = owner || data.canManageTasks;
   const title = catalogueTitle(book.id, book.title);
@@ -241,24 +291,8 @@ function bookCard(book, edition, editionCycle, requests) {
   const status = cycle?.phase === 'funding' ? cycleCopy.funding
     : creation?.state === 'running' && creation.publicationQueued ? 'Awaiting publication' : states[creation?.state];
   const origin = t(book.origin === 'catalogue' ? 'Imported book' : 'Created book');
-  const node = card(title, null);
-  node.classList.add('dashboard-book-card');
+  const {node, header, copy, presentation} = bookCardHeader(title, book.id);
   if (new URL(location.href).searchParams.get('book') === book.id) node.classList.add('dashboard-book-new');
-  const header = node.querySelector('.dashboard-card-header');
-  header.classList.add('dashboard-book-hero');
-  const copy = header.querySelector('.dashboard-card-copy');
-  const catalogueBook = publishedBooks.find(item => item.id === book.id);
-  const presentation = catalogueBook && ScriptaBookView.model(catalogueBook);
-  const cover = element('img', undefined, 'dashboard-book-cover');
-  cover.alt = '';
-  cover.loading = 'lazy';
-  cover.decoding = 'async';
-  cover.dataset.bookCover = '';
-  cover.dataset.bookId = book.id;
-  if (presentation?.thumbnail) cover.src = presentation.thumbnail;
-  header.prepend(cover);
-  if (presentation?.category) copy.prepend(element('p', presentation.category, 'eyebrow dashboard-book-category'));
-  if (presentation?.subtitle) copy.append(element('p', presentation.subtitle, 'dashboard-book-subtitle'));
   if (!book.contributionOnly) {
     const meta = element('div', undefined, 'dashboard-meta dashboard-book-meta');
     meta.append(bookOwnership(owner, canManage), element('span', publishedBook
@@ -295,6 +329,7 @@ function bookCard(book, edition, editionCycle, requests) {
     notices.append(notice);
   }
   if (editionMessages) notices.append(editionMessages);
+  for (const item of pending) notices.append(bookNotice('Pending', requestCaption(item)));
   if (notices.childElementCount) header.prepend(notices);
   if (requests) actions.append(bookDialogAction(book.id, 'requests', 'Editorial requests'));
   if (canManage && !book.contributionOnly) actions.append(bookDialogAction(book.id, 'collaborators', 'Collaborators'));
@@ -310,7 +345,10 @@ function bookCard(book, edition, editionCycle, requests) {
 function bookDialogAction(bookId, kind, label) {
   const opener = button(label, () => {
     bookDialogSelection = {bookId, kind, label};
-    if (syncBookDialog()) bookDialog.showModal();
+    if (syncBookDialog()) {
+      bookDialog.showModal();
+      syncNotificationTarget();
+    }
     else bookDialogSelection = null;
   });
   opener.classList.add('button-quiet');
@@ -359,6 +397,7 @@ bookDialog.addEventListener('close', () => {
   const previous = bookDialogSelection;
   bookDialogSelection = bookDialogContentKey = null;
   bookDialogBody.replaceChildren();
+  syncNotificationTarget();
   if (previous && view === 'books') {
     const opener = [...bookList.querySelectorAll('[data-book-dialog]')]
       .find(node => node.dataset.bookDialog === previous.kind && node.dataset.bookId === previous.bookId);
@@ -836,10 +875,28 @@ function render() {
     } else {
       renderAdministration();
     }
-    return;
+  } else if (view === 'points') renderDashboardSection(view, content);
+  else renderBooks();
+  syncNotificationTarget();
+}
+
+function syncNotificationTarget() {
+  if (!initialViewApplied) return;
+  const query = new URLSearchParams({tab:view});
+  let visible = view === 'books' || view === 'points';
+  if (view === 'books') {
+    const book = bookDialog.open ? bookDialogSelection?.bookId : new URLSearchParams(location.search).get('book');
+    if (book) {
+      visible = bookDialog.open || (bookList.parentElement === content
+        && [...bookList.children].some(card => !card.hidden && card.dataset.notificationBookId === book));
+      query.set('book', book);
+    }
   }
-  if (view === 'points') { renderDashboardSection(view, content); return; }
-  renderBooks();
+  const target = visible ? 'account/dashboard.html?' + query : '';
+  const state = document.documentElement.dataset;
+  if ((state.notificationTarget || '') === target) return;
+  state.notificationTarget = target;
+  document.dispatchEvent(new Event('scriptahub:notification-target'));
 }
 
 function searchableTitle(value) {
@@ -869,8 +926,14 @@ function renderBooks() {
   const libraryRequests = requestsByBook.get(null);
   const library = libraryRequests && requestGroup(libraryRequests, t('Library feedback'), 'books:library');
   content.querySelector(':scope > [data-security-firewall-intake]')?.remove();
-  const intake = (data.intake || []).filter(item => item.own && !item.duplicateOf);
-  const intakeSection = intake.length ? renderSecurityFirewall(intake, { element, card, requestTypes, t, date }) : null;
+  const pendingByBook = new Map(), standalone = [];
+  for (const item of data.intake || []) {
+    if (!item.own || item.duplicateOf) continue;
+    if (!books.has(item.bookId) || item.state === 'rejected') { standalone.push(item); continue; }
+    if (!pendingByBook.has(item.bookId)) pendingByBook.set(item.bookId, []);
+    pendingByBook.get(item.bookId).push(item);
+  }
+  const intakeSection = standalone.length ? renderSecurityFirewall(standalone, { element, card: pendingRequestCard, requestTypes, t, date }) : null;
   if (intakeSection) intakeSection.dataset.securityFirewallIntake = '';
   if (!books.size) {
     bookSearchInput.value = '';
@@ -886,8 +949,9 @@ function renderBooks() {
   bookSearchInput.placeholder = t('Book title');
   bookList.replaceChildren(...orderedBooks.map(book => {
     const title = catalogueTitle(book.id, book.title);
-    const node = bookCard(book, editions.get(book.id), cycles.get(book.id), requestsByBook.get(book.id));
+    const node = bookCard(book, editions.get(book.id), cycles.get(book.id), requestsByBook.get(book.id), pendingByBook.get(book.id));
     node.dataset.searchTitle = searchableTitle(title + ' ' + (book.title || ''));
+    node.dataset.notificationBookId = book.id;
     return node;
   }));
   filterBooks();

@@ -6,6 +6,7 @@ import {promisify} from 'node:util';
 import {execFile} from 'node:child_process';
 import {openBrowser} from '../../validate-book/src/browser.mjs';
 import {navigate} from '../../validate-book/src/layout-browser.mjs';
+import {applyApplicationReaderStyle} from '../../validate-book/src/application-reader-style.mjs';
 import {parsePdfGeometry} from '../../validate-book/src/layout-checks.mjs';
 import {moderationRenderExitCode,renderModeration} from './moderation-render.mjs';
 import {hasReaderWords, readerWords} from './pdf-text.mjs';
@@ -116,6 +117,7 @@ async function exportPdf(input, output, language, coverFile) {
   try {
     await browser.send('Emulation.setEmulatedMedia', {media:'screen'});
     await navigate(browser, source);
+    await applyApplicationReaderStyle(browser, path.relative(root, source));
     const reader = await browser.evaluate(`(() => {
       const root = document.querySelector('[data-reader-content]') ?? document.querySelector('main') ?? document.body;
       return {text:root.innerText, brokenImages:[...root.querySelectorAll('img')].filter(image =>

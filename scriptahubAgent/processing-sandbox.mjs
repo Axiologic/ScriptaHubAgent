@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { parseArgs } from 'node:util';
 
 const commands = Object.freeze({
   'book-pdf':['export','moderation-render','render-html'],
@@ -18,6 +19,17 @@ export function skillCommandContract(skills = Object.keys(commands)) {
 }
 const fail = message => { throw Object.assign(new Error(message),{status:400}); };
 const fixedRoots = ['/usr','/bin','/sbin','/lib','/lib64','/opt','/proc','/dev','/tmp','/etc','/run','/var'];
+export const editionClaimPath = 'run-state/claimed.json';
+export const usesEditionClaim = (skill,args) => skill === 'validate-book' && args[0] === 'apply-annotations';
+
+export function validateEditionClaimArgument(args, taskDirectory, virtualCwd) {
+  const {tokens} = parseArgs({args,strict:false,allowPositionals:true,tokens:true,options:{claim:{type:'string'}}});
+  const claims=tokens.filter(token=>token.kind==='option'&&token.name==='claim');
+  const expected=taskDirectory+'/'+editionClaimPath;
+  if(claims.length!==1||![expected,virtualCwd+'/'+expected].includes(claims[0].value)) {
+    fail('Annotations must use the reserved claim');
+  }
+}
 
 export function validateVirtualCwd(value) {
   if (typeof value !== 'string' || !value.startsWith('/') || value === '/' || value.length > 1024
@@ -68,6 +80,9 @@ export function sandboxCommand({virtualCwd,taskId,jobDirectory,skill,args,input,
   const parents=[]; let current='';
   for (const part of virtualCwd.slice(1).split('/')) { current += '/'+part; parents.push('--dir',current); }
   const destination=virtualCwd+'/tasks/'+taskId;
+  if(usesEditionClaim(skill,args))validateEditionClaimArgument(args,'tasks/'+taskId,virtualCwd);
+  const claimBind=usesEditionClaim(skill,args)
+    ? ['--ro-bind',path.join(jobDirectory,editionClaimPath),destination+'/'+editionClaimPath] : [];
   const effectiveArgs=skill==='theatrical-audio' && ['say','render'].includes(args[0])
     && !args.some(arg=>arg==='--cache'||arg.startsWith('--cache=')) ? [...args,'--cache','/tmp/cache/speech'] : args;
   const bwrap=['--die-with-parent','--new-session','--unshare-all','--cap-drop','ALL','--clearenv',
@@ -77,7 +92,7 @@ export function sandboxCommand({virtualCwd,taskId,jobDirectory,skill,args,input,
     '--dir','/etc','--ro-bind','/etc/fonts','/etc/fonts','--ro-bind','/etc/chromium.d','/etc/chromium.d','--ro-bind','/etc/libreoffice','/etc/libreoffice',
     '--proc','/proc','--dev','/dev','--size','67108864','--tmpfs','/dev/shm',
     '--size','1073741824','--tmpfs','/tmp','--dir','/tmp/home','--dir','/tmp/cache',
-    ...parents,'--dir',virtualCwd+'/tasks','--bind',jobDirectory,destination,'--remount-ro','/dev','--remount-ro','/proc','--remount-ro','/','--chdir',virtualCwd,
+    ...parents,'--dir',virtualCwd+'/tasks','--bind',jobDirectory,destination,...claimBind,'--remount-ro','/dev','--remount-ro','/proc','--remount-ro','/','--chdir',virtualCwd,
     '--setenv','PATH','/usr/local/bin:/usr/bin:/bin','--setenv','HOME','/tmp/home',
     '--setenv','TMPDIR','/tmp','--setenv','XDG_CACHE_HOME','/tmp/cache',
     '--setenv','HF_HUB_OFFLINE','1','--setenv','TRANSFORMERS_OFFLINE','1',

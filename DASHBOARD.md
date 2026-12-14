@@ -194,3 +194,11 @@ The batch selectors confirm that their child workflow is runnable before reservi
 ### Content moderation
 
 securityFirewallAgent checks submitted forms, manuscripts and uploaded covers in quarantine. Technically valid submissions with uncertain content go to **Administration → Submission checks**. Administrators can read the flagged text and view rendered attachment previews while the original files remain in quarantine. The Create book and Edit edition workflows use the admitted request without a second moderation phase. See the [content policy for generation](skills/scriptahub-tasks/SKILL.md#content-policy-for-generation).
+
+## Notifications
+
+The signed-in header shows unread notifications and their count. Opening a notification removes it from the list and opens its destination. Visiting that same destination directly clears the notifications linked to it for that account. Book-specific notifications are cleared when the matching book is shown. The inbox records contribution receipts, publication and processing outcomes, collaborator access and applicable credit events.
+
+ScriptaHub publishes durable dashboard activity to `AchillesIDE/notificationAgent` through its Ploinky client. The submission or publication transaction also writes the local activity outbox entry. The application retries publication with the same event key if the agent is unavailable. Existing transactional emails still use emailAgent.
+
+Browser alerts are optional on each browser. The browser requests permission when the user selects **Enable alerts on this browser**. The service worker shows a generic alert, with account details available only from the authenticated inbox. The header offers deactivation for the current browser.
