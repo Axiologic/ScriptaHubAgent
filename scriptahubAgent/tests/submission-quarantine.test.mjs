@@ -157,8 +157,9 @@ test('securityFirewall keeps uploads and text out of tasks, database and downloa
   assert.deepEqual(adminInbox.filter(item => item.state !== 'review'), [{
     submissionId: slowId, createdAt: waiting.find(item => item.submissionId === slowId).createdAt,
     kind: 'manuscript', own: false, state: 'waiting_for_security_firewall', task: null, findings: [],
+    title: 'A manuscript still being scanned', documentCount: 1,
   }]);
-  assert.ok(adminInbox.every(item => !item.title));
+  assert.equal(adminInbox.find(item => item.submissionId === reviewId).title, excerpt);
 
   assert.deepEqual(await quarantineOverview(dataDir, { id: 'user:unrelated' }), []);
   const owner = { ...user };
@@ -276,4 +277,38 @@ test('animation input is inspected by edit-book only, before charging',async t=>
   await check('edit-book');
   assert.deepEqual(scans,[submissionId]);
   assert.equal(store.cycles.read(submissionId).phase,'funding');
+});
+
+test('pending book cards share only display metadata with a different administrator', async t => {
+  const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'scripta-pending-title-'));
+  let user = { id: 'user:writer', email: 'writer@example.test' };
+  const server = createSiteServer(dataDir, { dataDir, quarantineSubmissions: true, verifyUser: async () => user });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(async () => { await new Promise(resolve => server.close(resolve)); await fs.rm(dataDir, { recursive: true, force: true }); });
+  const base = 'http://127.0.0.1:' + server.address().port;
+  const submit = async (values, filename) => {
+    const body = new FormData();
+    const submissionId = randomUUID();
+    body.set('metadata', JSON.stringify({ submissionId, kind: filename ? 'manuscript' : 'book-proposal',
+      agreementVersion: contributionAgreementVersion, agreementAccepted: true, language: 'en', values,
+      confirmedCost: filename ? 0 : defaultPoints.promptBookCost }));
+    if (filename) body.append('documents', new File(['%PDF-1.7'], filename));
+    const response = await fetch(base + '/api/submissions', { method: 'POST', body });
+    assert.equal(response.status, 202);
+    return submissionId;
+  };
+  const manuscript = await submit({}, 'Notes_on_clouds.pdf');
+  const proposal = await submit({description: 'Cartea despre nori', bookLanguage: 'ro', prompt: 'Private instructions'});
+  const named = await submit({titles:'A <small> title'}, 'private.pdf');
+  user = { id: 'user:admin', email: 'admin@example.test', roles: ['admin'] };
+  const overview = await (await fetch(base + '/api/dashboard')).json();
+  const entry = id => overview.intake.find(item => item.submissionId === id);
+  assert.equal(entry(manuscript).title, 'Notes on clouds');
+  assert.equal(entry(manuscript).documentCount, 1);
+  assert.equal(entry(proposal).title, 'Cartea despre nori');
+  assert.equal(entry(proposal).bookLanguage, 'ro');
+  assert.equal(entry(named).title, 'A <small> title');
+  assert.doesNotMatch(JSON.stringify(overview.intake), /private.pdf|Private instructions|sha256|writer@example/);
+  assert.equal(overview.tasks.length, 0);
+  assert.deepEqual(await quarantineOverview(dataDir, {id:'user:other'}), []);
 });

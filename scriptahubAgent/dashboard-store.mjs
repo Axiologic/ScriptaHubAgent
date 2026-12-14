@@ -1,3 +1,4 @@
+import { suppliedTitle, provisionalTitle } from './book-request-title.mjs';
 import { createActivityOutbox, queueDashboardEvent } from './activity-notifications.mjs';
 import { submissionCreditCost } from './points-policy.mjs';
 import { ApprovalCycles, createCycleTables } from './approval-cycles.mjs';
@@ -19,27 +20,9 @@ const mailbox = /^[a-z\d.!#$%&'*+\/=?^_`{|}~-]+@[a-z\d-]+(?:\.[a-z\d-]+)+$/i;
 const overlaps = (a,b) => a.language === b.language && a.start < b.end && b.start < a.end;
 
 const standaloneEditionInstructions = 'Review the existing book and prepare a complete new edition, preserving its subject and attribution.';
-const wordSegments = new Intl.Segmenter(undefined, { granularity: 'word' });
 
-function suppliedTitle(values) {
-  return values.titles?.trim() || values.title?.trim();
-}
-
-function draftBookTitle(db, { metadata, files = [] }) {
-  const { kind, values } = metadata;
-  const document = files.find(file => file.role !== 'cover' && file.originalName);
-  const filename = document && path.basename(document.originalName.replaceAll('\\', '/'))
-    .replace(/\.(pdf|docx?)$/iu, '').replace(/_+/gu, ' ');
-  const brief = values.description?.trim() || values.prompt?.trim() || filename;
-  const label = brief?.trim().replace(/\s+/gu, ' ') || (kind === 'manuscript' ? 'Manuscript' : 'Book proposal');
-  const characters = Array.from(label);
-  let title = label;
-  if (characters.length > 72) {
-    const limit = characters.slice(0, 72).join('').length;
-    const segment = wordSegments.segment(label).containing(limit);
-    const end = segment?.isWordLike && segment.index > 0 ? segment.index : limit;
-    title = label.slice(0, end).trimEnd() + '…';
-  }
+function draftBookTitle(db, record) {
+  let title = provisionalTitle(record);
   const draft = title;
   const taken = db.prepare("SELECT 1 FROM books WHERE title=? AND origin='created' AND revision=0 LIMIT 1");
   for (let number = 2; taken.get(title); number++) title = `${draft} (${number})`;

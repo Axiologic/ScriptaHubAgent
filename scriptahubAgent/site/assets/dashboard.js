@@ -650,6 +650,27 @@ function catalogueTitle(bookId, fallback) {
   if (typeof title === 'string') return title || fallback;
   return title?.[document.documentElement.lang] || title?.en || Object.values(title || {}).find(Boolean) || fallback;
 }
+const taskKinds = { 'book-proposal': 'Book proposal', manuscript: 'Manuscript', edit: 'Edit', fork: 'Derived book', animation: 'Animation', translation: 'Translation', 'librarian-feedback': 'Library feedback' };
+
+function pendingBookCard(item, withCover = false) {
+  const title = item.title || t(taskKinds[item.kind]);
+  const details = [t(taskKinds[item.kind]), date(item.createdAt)];
+  if (item.documentCount) details.push(t('Documents') + ': ' + item.documentCount);
+  if (item.bookLanguage) details.push(new Intl.DisplayNames([document.documentElement.lang || 'en'], {type:'language'}).of(item.bookLanguage));
+  const subtitle = details.join(' · ');
+  if (!withCover) {
+    const row = card(title, 'Pending', subtitle);
+    row.classList.add('dashboard-task-card');
+    return row;
+  }
+  const { node, header, copy } = bookCardHeader(title, undefined, item.submissionId);
+  header.classList.add('dashboard-book-hero-request');
+  copy.classList.add('dashboard-pending-copy');
+  copy.append(element('p', subtitle, 'dashboard-meta'), element('span', t('Pending'), 'dashboard-state'));
+  node.dataset.searchTitle = searchableTitle(title);
+  return node;
+}
+
 function pendingBooks() {
   const admitted = new Set(data.changes.map(change => change.id));
   return (data.intake || []).filter(item => (item.own || data.canManageTasks)
@@ -658,8 +679,7 @@ function pendingBooks() {
 }
 
 function taskCard(task) {
-  const kinds = { 'book-proposal': 'Book proposal', manuscript: 'Manuscript', edit: 'Edit', fork: 'Derived book', animation: 'Animation', translation: 'Translation', 'librarian-feedback': 'Library feedback' };
-  const node = card(catalogueTitle(task.book_id, task.title), null, `${t(kinds[task.kind] || task.kind)} · ${date(task.created_at)}`);
+  const node = card(catalogueTitle(task.book_id, task.title), null, `${t(taskKinds[task.kind] || task.kind)} · ${date(task.created_at)}`);
   node.classList.add('dashboard-task-card');
   const header = node.querySelector('.dashboard-card-header');
   if (states[task.state]) {
@@ -866,11 +886,7 @@ function renderAdministration() {
     }
   } else {
     const pending = pendingBooks();
-    for (const item of pending) {
-      const row = card(item.title || t(requestTypes[item.kind]), 'Pending', item.title ? requestCaption(item) : date(item.createdAt));
-      row.classList.add('dashboard-task-card');
-      adminContent.append(row);
-    }
+    for (const item of pending) adminContent.append(pendingBookCard(item));
     if (!pending.length && !data.tasks.length) adminContent.append(element('div', t('No tasks.'), 'dashboard-empty'));
     for (const task of data.tasks) adminContent.append(taskCard(task));
   }
@@ -958,12 +974,7 @@ function renderBooks() {
   const libraryRequests = !data.canManageTasks && requestsByBook.get(null);
   const library = libraryRequests && requestGroup(libraryRequests, t('Library feedback'), 'books:library');
   content.querySelector(':scope > [data-security-firewall-intake]')?.remove();
-  const pendingCards = pendingBooks().map(item => {
-    const title = item.title || t(requestTypes[item.kind]);
-    const node = pendingRequestCard(title, 'Pending', date(item.createdAt), 'h2', item);
-    node.dataset.searchTitle = searchableTitle(title);
-    return node;
-  });
+  const pendingCards = pendingBooks().map(item => pendingBookCard(item, true));
   const pendingByBook = new Map(), standalone = [];
   for (const item of data.intake || []) {
     if (!item.own || item.duplicateOf || isPendingBookRequest(item)) continue;

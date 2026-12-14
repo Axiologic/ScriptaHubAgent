@@ -1,3 +1,4 @@
+import { suppliedTitle, provisionalTitle } from './book-request-title.mjs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -123,19 +124,19 @@ export async function quarantineOverview(dataDir, user, store) {
     }
     const receipt = await quarantinedReceipt(directory, record, { reviewer, store });
     const own = record.owner === user.id;
-    // Administrators see pending jobs without reading another user's unscanned payload.
-    if (!own && isPendingBookRequest({ ...receipt, kind: record.metadata.kind }) && receipt.state !== 'review') {
-      results.push({ submissionId: id, createdAt: record.createdAt, state: receipt.state,
-        kind: record.metadata.kind, own: false, findings: [], task: null });
-    } else if (own || reviewer && receipt.state === 'review') {
-      const knownBook = requestBookId(record.metadata);
-      const payload = own && receipt.state !== 'rejected' && !knownBook
-        ? await readRecord(directory).catch(missing) : null;
-      const metadata = payload?.id === record.id && payload.owner === record.owner ? payload.metadata : record.metadata;
-      const bookId = knownBook || requestBookId(metadata);
-      const title = !bookId && own ? (metadata.values?.titles || metadata.values?.title || '').trim() : '';
-      results.push({ ...receipt, kind: record.metadata.kind, own, ...(bookId && { bookId }), ...(title && { title }) });
-    }
+    const bookId = requestBookId(record.metadata);
+    const item = { ...receipt, kind: record.metadata.kind, own, ...(bookId && { bookId }) };
+    if (isPendingBookRequest(item)) {
+      // Only expose display fields from the verified record. Never send the raw form or files.
+      const payload = await readRecord(directory).catch(missing);
+      if (!payload || payload.id !== record.id || payload.owner !== record.owner ||
+          payload.metadata.kind !== item.kind || (decision?.state === 'review' && decision.recordProof !== payload.proof)) continue;
+      const { values } = payload.metadata;
+      item.title = suppliedTitle(values) || provisionalTitle(payload);
+      if (item.kind === 'manuscript') item.documentCount = payload.files.filter(file => file.role !== 'cover').length;
+      if (item.kind === 'book-proposal' && values.bookLanguage) item.bookLanguage = values.bookLanguage;
+    } else if (!own && receipt.state !== 'review') continue;
+    results.push(item);
   }
   return results;
 }
