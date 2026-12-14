@@ -64,8 +64,21 @@ export class PublicationTransfer {
       seen.add(file.path); bytes += file.size;
     }
     if (bytes > 512000000) publicationError('Publication package exceeds 512 MB');
+    if (task.type === 'scriptahub.animation') {
+      const film = files.find(file => file.path.endsWith('.shf'));
+      if (!/^[a-z]{2}$/.test(validation.animationLanguage) || files.length !== 3 || !film || validation.audit.scope !== 'shf' || validation.animationSha256 !== film.sha256)
+        publicationError('Missing animation validation');
+      const manifestHash = sha256(JSON.stringify([{path:'working/animation.shf',size:film.size,sha256:film.sha256}]));
+      const verified = this.store.db.prepare(`SELECT 1 FROM task_processing_jobs
+        WHERE execution_id=? AND state='succeeded' AND exit_code=0
+        AND json_extract(request,'$.skill')='shf-presentation-creator'
+        AND json_extract(request,'$.args')=? AND json_extract(request,'$.manifestSha256')=?`)
+        .get(executionId,JSON.stringify(['validate','tasks/'+task.taskId+'/working/animation.shf','--language='+validation.animationLanguage]),manifestHash);
+      if (!verified) publicationError('Validate the exact SHF file for this execution before staging');
+    }
     const cover = task.type === 'scriptahub.edit' ? task.editionCover : task.files.find(file => file.role === 'cover');
     const manifest = { executionId, catalogue, branch, baseCommit, bookId: task.bookId, taskType:task.type, coverRequired:task.type === 'scriptahub.edit' || Boolean(cover) || ['generate','upload'].includes(task.values?.coverMode),
+      ...(task.type === 'scriptahub.animation' && {requestedLanguage:task.language}),
       ...(cover?.sha256 && {coverSourceHash:cover.sha256}),
       ...(task.type === 'scriptahub.edit' && cover?.mode && {editionCoverMode:cover.mode}),
       ...(task.source ? {source:task.source} : {}), ...(task.publicationLicence && {publicationLicence:task.publicationLicence}), sourceHashes: task.files.filter(file => file.role !== 'cover').map(file => file.sha256), files: [...files].sort((a,b) => a.path.localeCompare(b.path)), validation };

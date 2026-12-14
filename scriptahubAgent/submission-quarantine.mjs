@@ -8,11 +8,12 @@ import { submissionCreditCost } from './points-policy.mjs';
 import { resolveSubmissionActor } from './identity.mjs';
 import { findingSummaries, reviewFindings } from './submission-review-context.mjs';
 import { attachmentPreview } from './submission-review-preview.mjs';
+import { isPendingBookRequest } from './site/assets/submission-policy.js';
 import { contributionKey } from './approval-cycles.mjs';
 
 export const submissionIdPattern = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 export const quarantineFolder = dataDir => path.join(dataDir, 'submission-quarantine');
-const queueFor = kind => kind === 'edit' ? 'edit-book' : 'add-books';
+const queueFor = kind => ['edit','animation'].includes(kind) ? 'edit-book' : 'add-books';
 const decisionFile = 'securityFirewall.json';
 const previousDecisionFile = 'watchdog.json';
 const controlFile = 'receipt.json';
@@ -122,7 +123,11 @@ export async function quarantineOverview(dataDir, user, store) {
     }
     const receipt = await quarantinedReceipt(directory, record, { reviewer, store });
     const own = record.owner === user.id;
-    if (own || reviewer && receipt.state === 'review') {
+    // Administrators see pending jobs without reading another user's unscanned payload.
+    if (!own && isPendingBookRequest({ ...receipt, kind: record.metadata.kind }) && receipt.state !== 'review') {
+      results.push({ submissionId: id, createdAt: record.createdAt, state: receipt.state,
+        kind: record.metadata.kind, own: false, findings: [], task: null });
+    } else if (own || reviewer && receipt.state === 'review') {
       const knownBook = requestBookId(record.metadata);
       const payload = own && receipt.state !== 'rejected' && !knownBook
         ? await readRecord(directory).catch(missing) : null;

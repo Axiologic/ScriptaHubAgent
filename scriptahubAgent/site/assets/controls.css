@@ -93,7 +93,7 @@
 :root body .instruction-custom { align-items: end; }
 
 /* Header groups use the same dimensions as the form controls. */
-:root body .site-header.header-unified :is(.header-navigation, .header-actions, .header-preferences) :is(a, button, select, .header-create, .header-account, .header-home) {
+:root body .site-header.header-unified :is(.header-navigation, .header-actions, .header-preferences) :is(a, button, select, .header-create, .header-account, .header-home):not(:where(.header-activity-entry)) {
   height: var(--control-height);
   min-height: var(--control-height);
   border-radius: var(--control-radius);

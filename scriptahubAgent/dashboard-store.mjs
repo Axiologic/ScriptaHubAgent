@@ -179,7 +179,7 @@ export class DashboardStore {
   }
   canRequestEdition(book,user) {
     return this.canManageBook(book,user) || Boolean(this.db.prepare(
-      "SELECT 1 FROM changes WHERE book_id=? AND author=? AND state='accepted' AND kind<>'edition-request' LIMIT 1"
+      "SELECT 1 FROM changes WHERE book_id=? AND author=? AND state='accepted' AND kind NOT IN ('edition-request','animation') LIMIT 1"
     ).get(book.id,user.id));
   }
   editionAccess(book,user) {
@@ -198,7 +198,7 @@ export class DashboardStore {
     }
   }
   pendingEditionChanges(bookId, {includeActive = false} = {}) {
-    const rows = this.db.prepare(`SELECT c.* FROM changes c WHERE c.book_id=? AND c.state='accepted' AND c.kind<>'edition-request'
+    const rows = this.db.prepare(`SELECT c.* FROM changes c WHERE c.book_id=? AND c.state='accepted' AND c.kind NOT IN ('edition-request','animation')
       AND (c.kind NOT IN ('manuscript','book-proposal','fork') OR json_extract(c.payload,'$.metadata.targetBookId') IS NOT NULL)
       ORDER BY c.created_at,c.rowid`).all(bookId);
     if (!rows.length) return [];
@@ -341,9 +341,9 @@ export class DashboardStore {
         cost,
         reward: meta.kind === 'edit' ? policy.correctionReward : meta.kind === 'manuscript' ? policy.bookReward : 0,
         validityDays:policy.rewardValidityDays,
-        phase: cost > 0 ? 'funding' : isNewBook ? 'active' : state === 'open' ? 'review' : meta.kind === 'edit' ? 'awaiting_publication' : 'completed',
+        phase: cost > 0 ? 'funding' : isNewBook ? 'active' : state === 'open' ? 'review' : meta.kind === 'edit' ? 'awaiting_publication' : 'active',
       });
-      if (state === 'accepted' && isNewBook) this.task(change, record.owner);
+      if (state === 'accepted' && (isNewBook || meta.kind === 'animation')) this.task(change, record.owner);
       return this.receipt(this.db.prepare('SELECT * FROM changes WHERE id=?').get(record.id));
     });
   }
@@ -387,7 +387,8 @@ export class DashboardStore {
         .run(state, now(), user.id, text(note), changeId);
       this.event(user.id, `change.${state}`, book.id, changeId);
       if (cycle && change.kind === 'animation') {
-        const phase = state === 'accepted' ? 'completed' : cycle.cost ? 'restoring' : 'rejected';
+        if (state === 'accepted') this.task(change,user.id,cycle.attempt === 1 ? change.id : `${change.id}-${cycle.attempt}`);
+        const phase = state === 'accepted' ? 'active' : cycle.cost ? 'restoring' : 'rejected';
         this.db.prepare('UPDATE approval_cycles SET phase=?,reviewer=?,updated_at=? WHERE id=?')
           .run(phase,user.id,now(),changeId);
         if (phase !== 'restoring') this.cycles.notify(cycle,
@@ -422,7 +423,7 @@ export class DashboardStore {
       return {taskId,state:previous.state,changeCount};
     }
     if (this.db.prepare(`SELECT 1 FROM tasks t JOIN changes c ON c.id=t.change_id
-      WHERE c.book_id=? AND t.state IN ('queued','running','stop_requested')`).get(bookId)) fail('This book already has a pending or running edition task.',409);
+      WHERE c.book_id=? AND t.kind<>'animation' AND t.state IN ('queued','running','stop_requested')`).get(bookId)) fail('This book already has a pending or running edition task.',409);
     if (recheck && recheck.revision !== book.revision) fail('The book has changed. Request the edition again.',409);
     const pending = this.pendingEditionChanges(bookId);
     const accepted = pending.flatMap(request => request.items.map(item => this.currentAnnotation(request,item,book.revision)).filter(Boolean));
@@ -542,7 +543,7 @@ export class DashboardStore {
       ${publicationQueued} AS publicationQueued,(SELECT ac.owner FROM approval_cycles ac WHERE ac.task_id=t.id) AS requester FROM tasks t JOIN changes c ON c.id=t.change_id
       JOIN books b ON b.id=c.book_id ORDER BY t.created_at DESC`).all() : [];
     const editionBooks = this.db.prepare(`SELECT b.* FROM books b WHERE ? OR owner=? OR EXISTS
-      (SELECT 1 FROM changes c WHERE c.book_id=b.id AND c.author=? AND c.state='accepted' AND c.kind<>'edition-request')`).all(Number(canManageTasks),user.id,user.id);
+      (SELECT 1 FROM changes c WHERE c.book_id=b.id AND c.author=? AND c.state='accepted' AND c.kind NOT IN ('edition-request','animation'))`).all(Number(canManageTasks),user.id,user.id);
     const needsRecheck = new Map();
     const editions = editionBooks.filter(visibleBook).map(book => {
       const pending = this.pendingEditionChanges(book.id);
@@ -550,9 +551,11 @@ export class DashboardStore {
         const ids = request.items.filter(item => !this.currentAnnotation(request,item,book.revision)).map(item => item.id);
         if (ids.length) needsRecheck.set(request.change.id,ids);
       }
-      const activeTask = this.db.prepare(`SELECT t.id,t.state, ${publicationQueued} AS publicationQueued FROM tasks t JOIN changes c ON c.id=t.change_id WHERE c.book_id=?
-        AND t.state IN ('queued','running','stop_requested') ORDER BY t.rowid DESC LIMIT 1`).get(book.id) || null;
-      return {bookId:book.id,title:book.title,pendingCount:pending.length,activeTask};
+      const active = this.db.prepare(`SELECT t.id,t.kind,t.state, ${publicationQueued} AS publicationQueued FROM tasks t JOIN changes c ON c.id=t.change_id WHERE c.book_id=?
+        AND t.state IN ('queued','running','stop_requested') ORDER BY t.rowid`).all(book.id);
+      const activeTask = active.find(task => task.kind !== 'animation') ?? null;
+      const activeAnimation = active.find(task => task.kind === 'animation');
+      return {bookId:book.id,title:book.title,pendingCount:pending.length,activeTask,...(activeAnimation && {activeAnimation})};
     });
     return { user: { id: user.id, name: user.displayName || user.email }, books, editions,
       changes: changes.map(({processing_state, processing_updated_at, processing_error, ...change}) => {

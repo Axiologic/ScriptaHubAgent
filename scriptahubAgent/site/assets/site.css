@@ -2280,15 +2280,29 @@ html[lang] :is(.workflow-hero-compact, .legal-hero) h1 {
   color: var(--on-accent, white); font-size: .72em; line-height: 1.15; text-align: center;
 }
 .header-activity-panel {
-  width: min(23rem, calc(100vw - 2rem)); max-width: none; padding: .7rem;
+  width: min(28rem, calc(100vw - 2rem)); max-width: none; padding: .7rem;
+  max-height: calc(100dvh - var(--header-height, 5rem) - 1rem);
+  box-sizing: border-box; overflow: auto; display: flex; flex-direction: column;
 }
-.header-activity-heading { display: flex; align-items: center; justify-content: space-between; gap: .6rem; }
+.header-activity-panel > :not(.header-activity-list) { flex-shrink: 0; }
+.header-activity-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem; }
 .header-activity-heading h2 { margin: 0; font-size: 1rem; }
-.header-activity-list { max-height: min(50vh, 23rem); overflow: auto; margin-block: .45rem; }
-.header-activity-entry { display: grid; gap: .18rem; white-space: normal; overflow-wrap: anywhere; }
+.header-activity-list { min-height: 0; overflow: auto; overscroll-behavior: contain; margin-block: .45rem; }
+.header-activity-entry {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .18rem .5rem;
+  align-items: baseline; padding: .55rem .65rem; border-radius: var(--control-radius);
+  font-size: var(--control-font-size); line-height: 1.4; color: var(--ink); text-decoration: none;
+  white-space: normal; overflow-wrap: anywhere;
+}
+.header-activity-entry + .header-activity-entry { margin-top: .25rem; }
+.header-activity-entry strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.header-activity-entry span {
+  grid-column: 1 / -1; display: -webkit-box; -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2; overflow: hidden; color: var(--content);
+}
 .header-activity-entry[data-unread] { border-inline-start: 2px solid var(--green); }
 .header-activity-entry:is(:hover,:focus-visible) { background: var(--field); color: var(--green); }
-.header-activity-entry small { opacity: .8; }
+.header-activity-entry small { grid-area: 1 / 2; white-space: nowrap; color: var(--muted); }
 .header-activity-panel .workflow-status:empty { display: none; }
 .header-activity-panel :is(button, span)[hidden], .header-activity-count[hidden] { display: none !important; }
 @media (max-width: 600px) {

@@ -1,3 +1,4 @@
+import {prepareAnimation} from './animation-package.mjs';
 import {uploadBlockSize} from './callback-budget.mjs';
 import {withExecutionLock} from './anchored-files.mjs';
 import fs from 'node:fs/promises';
@@ -333,7 +334,7 @@ async function main() {
   let client;
   try {
     const operation = process.argv[2];
-    if (process.argv.length !== 3 || (!operations[operation] && !['batch-start', 'batch-status', 'batch-next', 'batch-close', 'batch-defer', 'exec', 'exec-sequence', 'release-incomplete', 'discard-translation-job', 'download', 'choose', 'moderate-content', 'stage-publication', 'publish', 'retry-publication', 'queue-publication', 'publish-books', 'preflight', 'handoff', 'verify-package', 'prepare-reading-routes', 'stage-book-readers', 'shared-editorial', 'complete-phase', 'export-edition-pdfs'].includes(operation))) throw new Error('Use batch-start, batch-status, batch-next, batch-close, batch-defer, exec, exec-sequence, preflight, claim, status, moderate-content, download, choose, handoff, shared-editorial, prepare-reading-routes, stage-book-readers, export-edition-pdfs, verify-package, complete-phase, stage-publication, publish, retry-publication or finish. Use queue-publication to queue a validated package and publish-books in the scheduled workflow.');
+    if (process.argv.length !== 3 || (!operations[operation] && !['batch-start', 'batch-status', 'batch-next', 'batch-close', 'batch-defer', 'exec', 'exec-sequence', 'release-incomplete', 'discard-translation-job', 'download', 'choose', 'moderate-content', 'stage-publication', 'publish', 'retry-publication', 'queue-publication', 'publish-books', 'preflight', 'handoff', 'verify-package', 'prepare-animation', 'prepare-reading-routes', 'stage-book-readers', 'shared-editorial', 'complete-phase', 'export-edition-pdfs'].includes(operation))) throw new Error('Use batch-start, batch-status, batch-next, batch-close, batch-defer, exec, exec-sequence, preflight, claim, status, moderate-content, download, choose, handoff, shared-editorial, prepare-reading-routes, stage-book-readers, export-edition-pdfs, verify-package, complete-phase, stage-publication, publish, retry-publication or finish. Use queue-publication to queue a validated package and publish-books in the scheduled workflow.');
     const chunks = [];
     let size = 0;
     for await (const chunk of process.stdin) {
@@ -370,6 +371,11 @@ async function main() {
         timeoutMs: ['scriptahub_task_publish','scriptahub_task_moderate'].includes(tool) ? 600000 : 90000
     }));
     if (operation === 'claim' || operation === 'batch-next') await preflight(await call('scriptahub_skills_preflight',{}));
+    if (operation === 'prepare-animation') {
+        const staged = await prepareAnimation(input,call);
+        process.stdout.write(JSON.stringify(await publishPackage(call,staged,{stageOnly:true}))+'\n');
+        return;
+    }
     if (operation === 'exec') { process.exitCode = await runRemoteSkill(input,call); return; }
     if (operation === 'exec-sequence') { process.exitCode = await runRemoteSequence(input,call); return; }
     if (operation === 'discard-translation-job') { process.stdout.write(JSON.stringify(await discardTranslationJob(input,call))+'\n'); return; }

@@ -7,7 +7,7 @@ import { artworkRequirement } from './publication-artwork.mjs';
 
 const roles = ['comprehensive-summary', 'relevant-keywords', 'marketing-summary', 'short-description'];
 const steps = new Set(['resume-book','prepare-manuscript', ...roles, 'shared-editorial-analysis',
-  'process-content','translate-resources','review-correct','export-book-pdf','validate-final','claim-edit','apply-edit','prepare-edit-package','export-edition-pdf','validate-edit','submit-edit','publish-result','book-result']);
+  'process-content','translate-resources','review-correct','export-book-pdf','validate-final','claim-edit','prepare-animation','apply-edit','prepare-edit-package','export-edition-pdf','validate-edit','submit-edit','publish-result','book-result']);
 const terminal = ['completed', 'failed', 'cancelled'];
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 function requireEvidence(condition, message) {
@@ -64,7 +64,7 @@ export async function completeCreateBookPhase({directory, step}, call) {
     requireEvidence(modeMatches, 'The saved processing mode does not match the current service state: ' + state);
     if (step === 'resume-book' || step === 'claim-edit') {
       requireEvidence(savedStep === step, 'Save the service state and processing mode in the handoff');
-      if (step === 'claim-edit' && processingMode === 'process') await json(directory + '/run-state/edit.json', 'approved edit snapshot');
+      if (step === 'claim-edit' && task.type !== 'scriptahub.animation' && processingMode === 'process') await json(directory + '/run-state/edit.json', 'approved edit snapshot');
     }
     else if (processingMode === 'process') {
       requireEvidence(savedStep === step || savePackageHandoff, 'Save the completed ' + step + ' handoff');
@@ -79,7 +79,8 @@ export async function completeCreateBookPhase({directory, step}, call) {
     }});
     handoffBytes = await artifact(handoffPath, 'package handoff');
   }
-  const nextEdgeId = step === 'process-content' ? (processingMode === 'process' && ctx.translationRequest?.explicit
+  const nextEdgeId = step === 'claim-edit' ? (task.type === 'scriptahub.animation' ? 'claim-to-animation' : 'claim-to-apply')
+    : step === 'process-content' ? (processingMode === 'process' && ctx.translationRequest?.explicit
     && ctx.translationRequest.targets.length ? 'editorial-to-translations' : 'editorial-to-package') : undefined;
   return atomicJson(`${directory}/run-state/completed/${step}.json`, {
     step, status:'completed', taskId:task.taskId, executionId, runId:task.runId, bookId:task.bookId,
@@ -129,7 +130,8 @@ export async function completeCreateBookPhase({directory, step}, call) {
       }
       return;
     }
-    if (step === 'validate-edit') {
+    if (step === 'prepare-animation' || step === 'validate-edit') {
+      requireEvidence((step === 'prepare-animation') === (task.type === 'scriptahub.animation'), 'Incorrect edit route');
       await checkFinalApproval();
       return;
     }

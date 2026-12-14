@@ -22,7 +22,7 @@ Access events record the acting account and the recipient separately. Edition su
 
 The browser checks text fields and file signatures before sending a contribution. The service independently applies those checks and stores the original form and attachments in private `submission-quarantine`. The dashboard exposes the request's status without a download route for quarantined content.
 
-The managed securityFirewall phase of Add books or Edit book asks ScriptaHub to check its queue. A passed request enters the normal contribution and credit lifecycle. A rejected request shows the specific finding. Administrators review uncertain results in **Administration → Submission checks** using the findings. Raw attachments remain private during review. If a submission check cannot finish, the flow displays how many submissions remain for a later run and continues with those already admitted. The securityFirewall agent classifies the submitted text and imagery before a book workflow can claim the request. The generation instructions apply the editorial policy to new material.
+The managed securityFirewall phase of Add books or Edit book asks ScriptaHub to check its queue. A passed request enters the normal contribution and credit lifecycle. A rejected request shows the specific finding. Administrators review uncertain results in **Administration → Ethics & safety** using the findings. Raw attachments remain private during review. If a submission check cannot finish, the flow displays how many submissions remain for a later run and continues with those already admitted. The securityFirewall agent classifies the submitted text and imagery before a book workflow can claim the request. The generation instructions apply the editorial policy to new material.
 
 Submission UUIDs are idempotency keys. Immutable HMAC-signed intake records and document SHA-256 hashes remain in the private inbox. Database registration occurs after complete file publication; retrying the same submission recovers database registration if interrupted. Altered replays are rejected. Only approved SQLite tasks are eligible for execution; receipt files are not execution instructions.
 
@@ -193,7 +193,7 @@ The batch selectors confirm that their child workflow is runnable before reservi
 
 ### Content moderation
 
-securityFirewallAgent checks submitted forms, manuscripts and uploaded covers in quarantine. Technically valid submissions with uncertain content go to **Administration → Submission checks**. Administrators can read the flagged text and view rendered attachment previews while the original files remain in quarantine. The Create book and Edit edition workflows use the admitted request without a second moderation phase. See the [content policy for generation](skills/scriptahub-tasks/SKILL.md#content-policy-for-generation).
+securityFirewallAgent checks submitted forms, manuscripts and uploaded covers in quarantine. Technically valid submissions with uncertain content go to **Administration → Ethics & safety**. Administrators can read the flagged text and view rendered attachment previews while the original files remain in quarantine. The Create book and Edit edition workflows use the admitted request without a second moderation phase. See the [content policy for generation](skills/scriptahub-tasks/SKILL.md#content-policy-for-generation).
 
 ## Notifications
 

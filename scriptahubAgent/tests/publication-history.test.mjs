@@ -56,3 +56,16 @@ test('the previous Git document is mandatory and current edition references rema
   delete f.next.history.currentEdition;assert.throws(()=>checkPublicationPackage(f.manifest,f.target,f.pack(),f.previous,f.document),/current edition reference/);
   f.next.history.currentEdition='missing';assert.throws(()=>checkPublicationPackage(f.manifest,f.target,f.pack(),f.previous,f.document),/missing from its history/);
 });
+
+test('normal editions keep the same animation and cannot remove it or point at a different SHF',()=>{
+  const f=fixture(), alias='Animation/demo.shf';
+  f.document.metadata.animation={page:'Animation/index.html',shf:alias,language:'en',edition:'edition-1'};
+  for (const doc of [f.document,f.next]) doc.resources[alias]=root+'/'+alias;
+  f.previous.books[0].sha256=sha256(json(f.document));
+  const check=()=>checkPublicationPackage(f.manifest,f.target,f.pack(),f.previous,f.document);
+  assert.throws(check,/preserve the published animation/);
+  f.next.metadata.animation={...f.document.metadata.animation,shf:'Animation/absent.shf'};
+  assert.throws(check,/preserve the published animation/);
+  f.next.metadata.animation=structuredClone(f.document.metadata.animation);
+  check();
+});

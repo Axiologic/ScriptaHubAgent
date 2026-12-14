@@ -70,7 +70,8 @@ test('a normal edit reaches publication only after package preparation and valid
   assert.equal(parent.tasks.find(task=>task.id==='select-task').continueOnChildFailure,true);
   const chain=['claim-edit','apply-edit','prepare-edit-package','export-edition-pdf','validate-edit','submit-edit'];
   assert.equal(child.entryTaskId,chain[0]);
-  assert.deepEqual(child.edges.map(edge=>[edge.sourceTaskId,edge.targetTaskId]),chain.slice(1).map((id,index)=>[chain[index],id]));
+  assert.deepEqual(child.edges.map(edge=>[edge.sourceTaskId,edge.targetTaskId]),[...chain.slice(1).map((id,index)=>[chain[index],id]),
+    ['claim-edit','prepare-animation'],['prepare-animation','submit-edit']]);
   assert.ok(child.tasks.every(task=>!task.creator));
   assert.match(child.tasks.find(task=>task.id==='apply-edit').prompt,/native validate-book apply-annotations/);
   assert.match(child.tasks.find(task=>task.id==='export-edition-pdf').prompt,/call export-edition-pdfs/);

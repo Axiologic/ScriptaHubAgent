@@ -9,7 +9,7 @@ export const contributionFieldLabels = {
 };
 // Columns follow dashboardLanguages. Templates are rendered as text, never HTML.
 export const dashboardMessages = [
-  ['Submission checks','Verificarea cererilor','Vérification des demandes','Anfragen prüfen','Verificación de solicitudes','Verificação de pedidos','Verifica delle richieste','Weryfikacja zgłoszeń'],
+  ['Ethics & safety','Etică și siguranță','Éthique et sécurité','Ethik und Sicherheit','Ética y seguridad','Ética e segurança','Etica e sicurezza','Etyka i bezpieczeństwo'],
   ['Needs recheck','Necesită reverificare','À revérifier','Erneut prüfen','Requiere revisión','Requer nova revisão','Da ricontrollare','Wymaga ponownego sprawdzenia'],
   ['Select passage in current edition','Selectează pasajul din ediția curentă','Sélectionner le passage dans l’édition actuelle','Textstelle in aktueller Ausgabe auswählen','Selecciona el pasaje en la edición actual','Selecionar passagem na edição atual','Seleziona il passaggio nell’edizione corrente','Wybierz fragment w aktualnym wydaniu'],
   ['Confirm correction','Confirmă corectura','Confirmer la correction','Korrektur bestätigen','Confirmar corrección','Confirmar correção','Conferma correzione','Potwierdź poprawkę'],

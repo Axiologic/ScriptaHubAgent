@@ -49,6 +49,7 @@ Use `task.values` for the brief and editorial requirements and `task.files` for 
 | book-proposal | Generate the complete book as semantic HTML from description and instructions. |
 | fork | Start from the verified pinned source HTML, produce a distinct HTML book and retain task.source for attribution. |
 | manuscript | Preserve original uploads. Normalize uploaded DOC/DOCX through doc2pdf, or retain an uploaded PDF unchanged; use the verified manuscript PDF reference for pdf2html conversion. For DOCX, extract a private structure file using doc2pdf structure and pass it to pdf2html convert --word-structure with reflow layout. |
+| animation | Use the animation branch of edit-edition to attach a validated SHF to the current edition. |
 | edit | Apply the approved general instructions (`request.values`), passage corrections (`request.annotations`) and supporting documents (`request.files`) from each snapshotted request to immutable baseline HTML. Process both kinds of edits when present. Preserve book identity, attribution and edition history. |
 
 Book proposals publish semantic HTML and a PDF exported from the staged full reader for each included language. Use supplied manuscript PDFs as source references. Keep private briefs, downloaded fork sources, adapters and diagnostics outside the public package.
@@ -120,7 +121,7 @@ Include these limits explicitly in the instructions for drafting, revising, summ
 
 ## Acceptance and publication
 
-Stage a sparse schema 2 package in the task's package directory with collection.json, books/<slug>/book.json and the files declared in the book's resources map. Keep baselines, briefs and diagnostics outside the package. Preserve the catalogue entries of other books and the current book's published edition history, resource aliases and bytes. Record physical resource paths and SHA-256 checksums in book.json. Update its digest in collection.json. For new books, prepare-reading-routes initializes edition history and virtual reading routes. For edits, append an edition and retain the assets of earlier editions. Write review/package-inventory.json with executionId, baseCommit and files=[{path,sha256,size}] relative to the package root. Run verify-package to check the draft inventory and pinned destination. Upload uses the approved inventory. Final validation reads the frozen package.
+For new and revised editions, stage a sparse schema 2 package in the task's package directory with collection.json, books/<slug>/book.json and the files declared in the book's resources map. Keep baselines, briefs and diagnostics outside the package. Preserve the catalogue entries of other books and the current book's published edition history, resource aliases and bytes. Record physical resource paths and SHA-256 checksums in book.json. Update its digest in collection.json. For new books, prepare-reading-routes initializes edition history and virtual reading routes. For edits, append an edition and retain the assets of earlier editions. Write review/package-inventory.json with executionId, baseCommit and files=[{path,sha256,size}] relative to the package root. Run verify-package to check the draft inventory and pinned destination. Upload uses the approved inventory. Final validation reads the frozen package.
 
 Store the book's keywordIds and label arrays in book.json metadata. Keep existing IDs on edits, align each locale's labels with keywordIds and reuse the source label for untranslated keywords. ScriptaHub builds the catalogue-wide keyword index for display.
 
@@ -130,7 +131,7 @@ Store the book's keywordIds and label arrays in book.json metadata. Keep existin
 | Manuscript PDF reference | Audit-only validate-book preparation against the verified uploaded/converted manuscript PDF and staged HTML. Record scope=layout_and_structure. PDF/source overrides are audit-only CLI arguments. |
 | Revised edition | compare-edition against each immutable language baseline and its authorized changesPath. Require zero new errors; preserve existing findings as warnings. Record scope=edition_layout_regression, autoCorrect=false. |
 
-Use verify-package with finalize=true, the native audit evidence and the exact draft inventory for final approval. Save its returned approval paths. The helper writes the final report and approved inventory, binds their hashes, and uses the actual native findings and report hashes. A changed package requires fresh independent approval.
+For new and revised editions use verify-package with finalize=true, the native audit evidence and the exact draft inventory for final approval. Save its returned approval paths. The helper writes the final report and approved inventory, binds their hashes, and uses the actual native findings and report hashes. A changed package requires fresh independent approval.
 
 ### Queue the approved package
 
@@ -143,3 +144,7 @@ Owners/admins review correction proposals. UserPersisto manages balances and deb
 ## Shared module identity
 
 The four editorial skills and translate-html import scriptahub-tasks/shared/batch-io.mjs. Their descriptors declare the dependency; robot admission and installed runtime fingerprints include its hashes. Distribute that shared directory with dependent skill folders and use matching committed sources and runtime images.
+
+### Animation in edit-book
+
+The edit batch also reserves approved scriptahub.animation requests. In edit-edition use the claim-edit completion receipt's nextEdgeId. Only the animation branch uses prepare-animation. Pin the existing book catalogue via handoff at this step. Compile the direction with shf-presentation-creator via exec. Pass directory, executionId and the compiled working file path as film to prepare-animation. This operation validates and stages the SHF and two metadata files, keeping edition history unchanged. Complete prepare-animation with its staged receipt and continue to submit-edit for normal queued publication.

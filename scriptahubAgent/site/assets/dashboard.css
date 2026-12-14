@@ -7,7 +7,7 @@
 #dashboard-admin-content { min-width: 0; overflow-y: auto; overscroll-behavior: contain; }
 #dashboard-admin-content > .account-users { padding: 0; border: 0; border-radius: 0; overflow: visible; }
 #dashboard-admin-content > :first-child,
-#dashboard-admin-content .dashboard-users > :first-child > h2:first-child { margin-block-start: 0; }
+#dashboard-admin-content .dashboard-users > :first-child > h2:first-child { margin-block-start: 0; padding: 0 10px}
 .dashboard-page > #dashboard-content > :is(.account-users, .account-points) { height: 100%; min-height: 0; padding: 0; border: 0; border-radius: 0; overflow-y: auto; }
 .dashboard-page > #dashboard-content > :first-child,
 .dashboard-page > #dashboard-content > :is(.account-users, .account-points) > :first-child { margin-block-start: 0; }

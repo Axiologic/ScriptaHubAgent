@@ -19,7 +19,7 @@ export function installPlayer(target){
 export async function main(args=process.argv.slice(2)){
  if(Number(process.versions.node.split('.')[0])<22)throw new Error('SHF authoring requires Node.js 22 or later; see dependencies.md in the skill folder.');
  const [cmd,input,out,...flags]=args,opts=Object.fromEntries(flags.filter(x=>x.startsWith('--')).map(x=>x.slice(2).split('=')));
- if(!cmd){console.log('SHF toolkit\n  install-player TARGET_DIRECTORY\n  analyze SOURCE.txt ANALYSIS.json [--language=en] [--minutes=7] [--genre=auto]\n  compile DIRECTION.json OUTPUT_DIRECTORY\n  validate FILM.shf\n  voice-tasks DIRECTION.json TASKS.json\n  attach-voice DIRECTION.json RECEIPTS.json OUTPUT.json\n  catalog QUERY\n  music MOOD OUTPUT.wav\n  captions FILM.shf OUTPUT.vtt');return;}
+ if(!cmd){console.log('SHF toolkit\n  install-player TARGET_DIRECTORY\n  analyze SOURCE.txt ANALYSIS.json [--language=en] [--minutes=7] [--genre=auto]\n  compile DIRECTION.json OUTPUT_DIRECTORY\n  validate FILM.shf [--language=en]\n  voice-tasks DIRECTION.json TASKS.json\n  attach-voice DIRECTION.json RECEIPTS.json OUTPUT.json\n  catalog QUERY\n  music MOOD OUTPUT.wav\n  captions FILM.shf OUTPUT.vtt');return;}
  if(cmd==='install-player'){if(!input)throw new Error('Target directory required.');console.log(JSON.stringify(installPlayer(input),null,2));return;}
  if(cmd==='analyze'){if(!out)throw new Error('Output required.');write(out,analyzeText(fs.readFileSync(input,'utf8'),{title:path.basename(input),language:opts.language||'en',targetMinutes:Number(opts.minutes||7),genre:opts.genre||'auto'}));return;}
  if(cmd==='catalog'){const q=(input||'').toLowerCase();console.log(JSON.stringify(CATALOG.filter(x=>JSON.stringify(x).toLowerCase().includes(q)),null,2));return;}
@@ -27,7 +27,13 @@ export async function main(args=process.argv.slice(2)){
  if(cmd==='attach-voice'){const [output]=flags;if(!output)throw new Error('Output direction path required after receipts.');const result=attachVoice(readJSON(input),readJSON(out),path.dirname(path.resolve(out)));write(output,result.direction);write(output+'.audio-report.json',result.report);return;}
  if(cmd==='music'){if(!out)throw new Error('WAV output required.');const score=compose(input),render=renderWav(score);write(out,render.bytes);write(out+'.score.json',score);write(out+'.metrics.json',render.metrics);return;}
  const f=await readFilm(input);
- if(cmd==='validate'){console.log(JSON.stringify(C.validate(f),null,2));return;}
+ if(cmd==='validate'){
+   if(out!==undefined && (!out.startsWith('--language=') || !out.slice(11) || f.language!==out.slice(11))) {
+     throw new Error('Film language '+(f.language || '(missing)')+' does not match '+out+'.');
+   }
+   console.log(JSON.stringify(C.validate(f),null,2));
+   return;
+ }
  if(cmd==='captions'){write(out,captionsVTT(f));return;}
  if(cmd==='compile'){if(!out)throw new Error('Output directory required.');write(path.join(out,f.id+'.shf'),C.packFilm(f));write(path.join(out,f.id+'.html'),standalone([f]));write(path.join(out,f.id+'.vtt'),captionsVTT(f));write(path.join(out,'validation.json'),C.validate(f));console.log(JSON.stringify({id:f.id,durationMs:f.scenes.reduce((a,s)=>a+s.durationMs,0),output:path.resolve(out)},null,2));return;}
  throw new Error('Unknown command '+cmd);

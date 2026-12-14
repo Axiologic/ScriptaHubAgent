@@ -1,8 +1,8 @@
-import { contributionFieldLabels } from './dashboard-copy.js?v=securityFirewall-context-1';
+import { contributionFieldLabels } from './dashboard-copy.js?v=ethics-safety-1';
 
 const copy = {
   en: {
-    title: 'Submission checks', empty: 'No submissions are waiting for review.',
+    empty: 'No submissions are waiting for review.',
     review: 'Needs review',
     approve: 'Approve request', reject: 'Reject request', confirm: 'Approve this request and allow it to enter processing?',
     inspect: 'Preview attachment', inspectText: 'Read full field', previous: 'Previous', next: 'Next', loading: 'Loading preview…',
@@ -38,7 +38,7 @@ const copy = {
     },
   },
   ro: {
-    title: 'Verificarea cererilor', empty: 'Nicio cerere în așteptarea verificării.',
+    empty: 'Nicio cerere în așteptarea verificării.',
     review: 'Necesită verificare',
     approve: 'Aprobă cererea', reject: 'Respinge cererea', confirm: 'Aprobi cererea și permiți trimiterea ei la procesare?',
     inspect: 'Previzualizează atașamentul', inspectText: 'Vezi textul complet', previous: 'Anterior', next: 'Următor', loading: 'Se încarcă previzualizarea…',
@@ -130,7 +130,7 @@ export function renderSecurityFirewall(items, { element, card, button, mutate, r
   const text = copy[language] || copy.en;
   const container = element('section', undefined, confirmDecision ? 'dashboard-change-group' : 'dashboard-book-list');
   if (confirmDecision) {
-    container.append(element('h2', text.title));
+    container.append(element('h2', t('Ethics & safety')));
     if (!items.length) container.append(element('p', text.empty, 'dashboard-empty'));
   }
   for (const item of items) {

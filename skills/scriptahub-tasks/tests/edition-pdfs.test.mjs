@@ -52,12 +52,16 @@ test('edition PDF export runs languages in order, resumes the matching journal a
   }
   const landingOnly = {book:'fr/book.html'};
   document.metadata.editions.fr = landingOnly;
-  const pinnedMetadata = JSON.stringify(document);
+  const animation = {edition:'edition-1',language:'en',page:'Animation/index.html',shf:'Animation/story.shf'};
+  const filmPath = 'books/one/Animation/story.shf';
+  const pinnedMetadata = JSON.stringify({...document,metadata:{...document.metadata,animation},
+    resources:{...resources,[animation.shf]:filmPath},resourceChecksums:{[filmPath]:digest('original film')}});
   const pinnedCatalogue = JSON.stringify({schemaVersion:2,books:[{id:bookId,path:'books/one/book.json',sha256:digest(pinnedMetadata)}]});
   const fetchImpl = async url => {
     const prefix = 'https://raw.githubusercontent.com/example/books/'+baseCommit+'/';
     assert.ok(url.startsWith(prefix));
     const file = url.slice(prefix.length);
+    if (file===filmPath) return new Response('original film');
     assert.ok(['collection.json','books/one/book.json'].includes(file));
     return new Response(file === 'collection.json' ? pinnedCatalogue : pinnedMetadata);
   };
@@ -81,12 +85,16 @@ test('edition PDF export runs languages in order, resumes the matching journal a
   await save(metadataPath,JSON.stringify(withoutLanding));
   await assert.rejects(exportEditionPdfs(input,null,{run,fetchImpl}), /preserve the published route for fr/);
   assert.equal(commands.length,0);
-  await save(metadataPath,pinnedMetadata);
+  await save(metadataPath,JSON.stringify(document));
   const result = await exportEditionPdfs(input,null,{run,fetchImpl});
   assert.deepEqual(result.exports.map(item=>item.language),['en','ro']);
   const metadata = await fs.readFile(metadataPath);
   assert.equal(JSON.parse(await fs.readFile(cataloguePath)).books[0].sha256,digest(metadata));
   const updated = JSON.parse(metadata);
+  assert.deepEqual(updated.metadata.animation,animation);
+  assert.equal(updated.resources[animation.shf],filmPath);
+  assert.equal(updated.resourceChecksums[filmPath],digest('original film'));
+  assert.equal(await fs.readFile(packageRoot+filmPath,'utf8'),'original film');
   assert.deepEqual(updated.metadata.editions.fr,landingOnly);
   assert.equal(updated.history.editions.at(-1).pdf.fr,undefined);
   const checksums = updated.resourceChecksums;

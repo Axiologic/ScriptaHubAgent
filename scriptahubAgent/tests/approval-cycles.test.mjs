@@ -475,7 +475,7 @@ test('an unpaid edition displays the current shortfall and can resume after a gr
       pathname:'/api/dashboard',
       dataDir:dir,
       verifyUser:async () => ({...admin,userAgentCall}),
-      getStore:() => store, rememberMember:async () => {}, pointsPolicy:async () => ({editionCost:8}),
+      getStore:() => store, catalogue:()=>[{id:'bk-source'}], rememberMember:async () => {}, pointsPolicy:async () => ({editionCost:8}),
     });
     return result;
   };
@@ -597,4 +597,68 @@ test('manuscript creation is free and rewards its author only after publication'
   await advanceCycles(store,worker);
   await advanceCycles(store,worker);
   assert.deepEqual(operations,[['manuscript','reward',10]]);
+});
+
+test('approved animation uses the edit batch, refunds failure and retries without a new edition',async t=>{
+  const {store,executorApi}=await fixture(t);
+  const request=store.submit(record('animation',author,{feedback:'Map the journey'},'bk-source'),{animationCost:5},author);
+  const charges=[];
+  const tick=()=>advanceCycles(store,{apply:async(row,op,value)=>{charges.push([op,value]);return {};},
+    send:async()=>({providerMessageId:'sent'}),report:message=>assert.fail(message)});
+  await tick();
+  store.decide(admin,request.submissionId,'accept');
+  assert.deepEqual(store.pendingEditionChanges('bk-source'),[]);
+  assert.equal(executorApi.claim(executor,{runId:'add',taskType:'add-book'}).task,null);
+  const {task}=executorApi.claim(executor,{runId:'film',taskType:'edit'});
+  assert.equal(task.type,'scriptahub.animation');
+  assert.equal(task.values.feedback,'Map the journey');
+  executorApi.finish(executor,{executionId:task.executionId,state:'failed',error:'Interrupted'});
+  await tick(); await tick();
+  store.transaction(()=>store.cycles.retry(author,request.submissionId,1));
+  await tick(); await tick();
+  const next=executorApi.claim(executor,{runId:'film2',taskType:'edit'}).task;
+  assert.notEqual(next.taskId,task.taskId);
+  assert.deepEqual(charges,[['debit',5],['refund',5],['debit',5]]);
+});
+
+test('two animations for one book cannot reserve the same publication baseline',async t=>{
+  const {store,executorApi}=await fixture(t);
+  for(const feedback of ['First','Second']) store.submit(record('animation',admin,{feedback},'bk-source'),{animationCost:0},admin);
+  const first=executorApi.claim(executor,{runId:'one',taskType:'edit'}).task;
+  assert.equal(first.values.feedback,'First');
+  assert.equal(executorApi.claim(executor,{runId:'two',taskType:'edit'}).task,null);
+  assert.deepEqual(executorApi.snapshot(executor,{batchId:'parallel',taskType:'edit'}).taskIds,[]);
+  store.cancel(admin,first.taskId);
+  executorApi.finish(executor,{executionId:first.executionId,state:'cancelled'});
+  assert.equal(executorApi.claim(executor,{runId:'two',taskType:'edit'}).task.values.feedback,'Second');
+});
+
+for (const animationFirst of [true,false]) test('edition and animation run in queue order, animation first: '+animationFirst,async t=>{
+  const {store,executorApi}=await fixture(t);
+  const submit=kind=>store.submit(record(kind,admin,{feedback:kind+' request'},'bk-source'),{animationCost:0},admin);
+  const edition=()=>store.submitEdition(admin,'bk-source',crypto.randomUUID(),2);
+  const tick=()=>advanceCycles(store,{apply:async()=>({}),send:async()=>({providerMessageId:'sent'}),report:m=>assert.fail(m)});
+  const claim=runId=>executorApi.claim(executor,{runId,taskType:'edit'}).task;
+  submit('edit');
+  if (animationFirst) submit('animation'); else edition();
+  await tick();
+  const first=claim('first');
+  assert.equal(first.type,animationFirst?'scriptahub.animation':'scriptahub.edit');
+  if (animationFirst) {
+    const before=store.overview(admin).editions[0];
+    assert.equal(before.activeTask,null);
+    assert.equal(before.pendingCount,1);
+    edition();
+  } else submit('animation');
+  await tick();
+  const view=store.overview(admin).editions[0];
+  assert.equal(view.activeTask.kind,'edit');
+  assert.equal(view.activeAnimation.kind,'animation');
+  assert.equal(edition().taskId,view.activeTask.id);
+  assert.equal(claim('second'),null);
+  store.cancel(admin,first.taskId);
+  executorApi.finish(executor,{executionId:first.executionId,state:'cancelled'});
+  const second=claim('second');
+  assert.equal(second.type,animationFirst?'scriptahub.edit':'scriptahub.animation');
+  assert.deepEqual((animationFirst?second:first).requests.map(r=>r.kind),['edit']);
 });

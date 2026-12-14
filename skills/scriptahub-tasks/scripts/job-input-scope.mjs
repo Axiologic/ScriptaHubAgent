@@ -18,6 +18,9 @@ function withAccessors(scope) {
 }
 
 export async function jobInputScope(root, {skill,args,taskDirectory,virtualCwd,savedScope}) {
+  if (skill === 'shf-presentation-creator' && args[0] === 'validate' && args[1] === taskDirectory + '/working/animation.shf') {
+    return withAccessors({files:['working/animation.shf'],trees:[]});
+  }
   const applyingAnnotations = skill === 'validate-book' && args[0] === 'apply-annotations';
   if ((!parallelSkills.has(skill) && !applyingAnnotations) || ['doctor','--help','repair'].includes(args[0])) return null;
   if (savedScope) {

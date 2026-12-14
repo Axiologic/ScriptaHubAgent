@@ -60,7 +60,8 @@ export function checkPublicationPackage(manifest, target, bytes, oldCollection, 
     || !Array.isArray(collection.books) || collection.bookCount !== collection.books.length) fail('Publication requires catalogue schema 2 with a valid book count');
   const ids = collection.books.map(book => book.id);
   if (ids.some(id => typeof id !== 'string') || new Set(ids).size !== ids.length || !ids.includes(manifest.bookId)) fail('Invalid catalogue identities');
-  const editing = manifest.taskType === 'scriptahub.edit';
+  const animation = manifest.taskType === 'scriptahub.animation';
+  const editing = animation || manifest.taskType === 'scriptahub.edit';
   const fork = manifest.taskType === 'scriptahub.fork';
   const generated = fork || manifest.taskType === 'scriptahub.book-proposal';
   if(generated && [...bytes.keys()].some(name=>/\.docx?$/i.test(name))) fail('Generated books cannot publish DOCX intermediates');
@@ -160,12 +161,42 @@ export function checkPublicationPackage(manifest, target, bytes, oldCollection, 
   let document;
   try { document = validateContentBook(metadata); }
   catch (error) { fail(error.message); }
+  if (animation) {
+    const {language,shf} = document.metadata.animation || {};
+    const languages = readingEditionEntries(previousDocument.metadata.editions).map(([code])=>code);
+    const expectedLanguage = languages.includes(manifest.requestedLanguage) ? manifest.requestedLanguage : languages[0];
+    if (language !== expectedLanguage || language !== manifest.validation?.animationLanguage)
+      fail('Animation language differs from the validated film or source reader');
+    const digest = manifest.validation?.animationSha256;
+    const alias = 'Animation/' + digest + '.shf';
+    const resource = previousDocument.contentDirectory + '/' + alias;
+    const film = bytes.get(target.root + resource);
+    const expected = structuredClone(previousDocument);
+    expected.metadata.animation = {language,edition:expected.metadata.currentEdition || expected.history.currentEdition,
+      page:'Animation/index.html',shf:alias};
+    if (!expected.metadata.animation.edition) delete expected.metadata.animation.edition;
+    expected.resources[alias] = resource;
+    expected.resourceChecksums ??= {};
+    expected.resourceChecksums[resource] = digest;
+    const expectedCollection = structuredClone(oldCollection);
+    expectedCollection.books.find(item=>item.id===book.id).sha256 = sha256(bytes.get(metadataPath));
+    if (bytes.size !== 3 || !film || film[0] !== 0x50 || film[1] !== 0x4b || sha256(film)!==digest || shf!==alias
+        || !document.metadata.editions[language]?.fullContent || document.id!==book.id
+        || !isDeepStrictEqual(expected,document) || !isDeepStrictEqual(expectedCollection,collection))
+      fail('Animation publication may only attach the validated film to the existing book');
+    return collection;
+  }
   requireForkSource(document.provenance?.fork);
   if (!editing && manifest.publicationLicence && document.metadata.license !== manifest.publicationLicence) {
     fail('The book must record the licence in its accepted contribution agreement');
   }
   if (editing) {
     preserveEditionHistory(previousDocument,document,manifest.bookId);
+    const originalFilm = previousDocument.metadata.animation;
+    if (!isDeepStrictEqual(originalFilm,document.metadata.animation)
+        || (originalFilm && !document.resources[originalFilm.shf])) {
+      fail('Edition publication must preserve the published animation',409);
+    }
     if (previousDocument.metadata.license === 'CC0-1.0' && document.metadata.license !== 'CC0-1.0') {
       fail('Publication cannot remove the book’s CC0 1.0 declaration',409);
     }

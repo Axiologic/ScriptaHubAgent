@@ -1,9 +1,9 @@
 import { catalogue } from "./catalogue-client.js";
 import { showToast } from './notifications.js';
 import './reading.js';
-import { duplicateContributionMessage, hasRevisionInstructions, newSubmissionId } from './submission-policy.js?v=duplicate-receipt-1';
-import { contributionFieldLabels, dashboardText } from './dashboard-copy.js?v=securityFirewall-context-1';
-import { renderSecurityFirewall } from './securityFirewall-review.js?v=request-card-1';
+import { duplicateContributionMessage, hasRevisionInstructions, isPendingBookRequest, newSubmissionId } from './submission-policy.js?v=pending-books-1';
+import { contributionFieldLabels, dashboardText } from './dashboard-copy.js?v=ethics-safety-1';
+import { renderSecurityFirewall } from './securityFirewall-review.js?v=ethics-safety-1';
 import { currentChangeStatus } from './change-status.js';
 const root = new URL('../', import.meta.url);
 const seenDuplicateNotices = new Set();
@@ -320,7 +320,7 @@ function bookCard(book, edition, editionCycle, requests, pending = []) {
       actions.append(suggestChange);
     }
   }
-  const editionMessages = edition && (edition.pendingCount > 0 || edition.activeTask || editionCycle)
+  const editionMessages = edition && (edition.pendingCount > 0 || edition.activeTask || edition.activeAnimation || editionCycle)
     && appendEditionActions(actions, edition, editionCycle);
   const notices = element('div', undefined, 'dashboard-book-notices');
   if (!publishedBook && (status || cycle?.phase === 'retryable' || creation?.error)) {
@@ -511,8 +511,10 @@ function changeCard(change, {showBookLink, showStatus, openDetails}) {
     && (data.canManageTasks || change.owner === data.user.id)
     && (change.kind !== 'animation' || !change.cycle || change.cycle.phase === 'review')
     && (!editorial || (data.canManageTasks && change.cycle.phase === 'review'));
+  const retryActions = change.kind === 'animation' ? element('div', undefined, 'dashboard-actions') : null;
   addCycleState(node,change.cycle,change.author === data.user.id
-    || (Boolean(change.book_id) && change.cycle?.cost === 0 && (data.canManageTasks || change.owner === data.user.id)));
+    || (Boolean(change.book_id) && change.cycle?.cost === 0 && (data.canManageTasks || change.owner === data.user.id)), retryActions);
+  if (retryActions?.childElementCount) node.append(retryActions);
   const decisions={...(change.payload.annotationDecisions || {})}, selected=new Set();
   if (annotations.length) {
     const controls=element('div',undefined,'dashboard-actions dashboard-annotation-bulk');
@@ -648,6 +650,13 @@ function catalogueTitle(bookId, fallback) {
   if (typeof title === 'string') return title || fallback;
   return title?.[document.documentElement.lang] || title?.en || Object.values(title || {}).find(Boolean) || fallback;
 }
+function pendingBooks() {
+  const admitted = new Set(data.changes.map(change => change.id));
+  return (data.intake || []).filter(item => (item.own || data.canManageTasks)
+    && isPendingBookRequest(item) && !admitted.has(item.submissionId))
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
 function taskCard(task) {
   const kinds = { 'book-proposal': 'Book proposal', manuscript: 'Manuscript', edit: 'Edit', fork: 'Derived book', animation: 'Animation', translation: 'Translation', 'librarian-feedback': 'Library feedback' };
   const node = card(catalogueTitle(task.book_id, task.title), null, `${t(kinds[task.kind] || task.kind)} · ${date(task.created_at)}`);
@@ -693,6 +702,11 @@ function appendEditionActions(actions, edition, cycle) {
   const messages = element('div', undefined, 'dashboard-book-notice');
   messages.id = `dashboard-edition-status-${edition.bookId}`;
   messages.dataset.tone = cycle?.issue ? (cycle.missing ? 'warning' : 'error') : 'info';
+  if (edition.activeAnimation) {
+    const animation = edition.activeAnimation;
+    const status = animation.publicationQueued ? 'Awaiting publication' : states[animation.state];
+    messages.append(element('p', t('Book animation') + ' · ' + t(status), 'dashboard-meta'));
+  }
   if (edition.activeTask) {
     const label = edition.activeTask.state === 'running' && edition.activeTask.publicationQueued
       ? 'Awaiting publication' : 'An edition is already pending or running.';
@@ -851,7 +865,13 @@ function renderAdministration() {
       adminContent.append(requestGroup(requests, label, `review:${bookId || 'library'}`));
     }
   } else {
-    if (!data.tasks.length) adminContent.append(element('div', t('No tasks.'), 'dashboard-empty'));
+    const pending = pendingBooks();
+    for (const item of pending) {
+      const row = card(item.title || t(requestTypes[item.kind]), 'Pending', item.title ? requestCaption(item) : date(item.createdAt));
+      row.classList.add('dashboard-task-card');
+      adminContent.append(row);
+    }
+    if (!pending.length && !data.tasks.length) adminContent.append(element('div', t('No tasks.'), 'dashboard-empty'));
     for (const task of data.tasks) adminContent.append(taskCard(task));
   }
 }
@@ -924,9 +944,12 @@ function renderBooks() {
   const editions = new Map(data.editions.map(edition => [edition.bookId, edition]));
   const cycles = new Map(data.editionCycles?.map(cycle => [cycle.bookId, cycle]));
   const publishedIds = new Set(publishedBooks.map(book => book.id));
-  const books = new Map(data.books.filter(book => publishedIds.has(book.id)
-    || (!data.canManageTasks && book.origin === 'created' && book.revision === 0))
-    .map(book => [book.id, book]));
+  const books = new Map(data.books.filter(book => {
+    if (publishedIds.has(book.id)) return true;
+    if (book.origin !== 'created' || book.revision !== 0 || !book.creation) return false;
+    return data.canManageTasks ? ['queued','running','stop_requested'].includes(book.creation.state)
+      : book.creation.state !== 'completed';
+  }).map(book => [book.id, book]));
 
   // The dashboard also returns a contributor's own requests for books outside their workspace list.
   for (const [bookId, requests] of requestsByBook) {
@@ -935,16 +958,23 @@ function renderBooks() {
   const libraryRequests = !data.canManageTasks && requestsByBook.get(null);
   const library = libraryRequests && requestGroup(libraryRequests, t('Library feedback'), 'books:library');
   content.querySelector(':scope > [data-security-firewall-intake]')?.remove();
+  const pendingCards = pendingBooks().map(item => {
+    const title = item.title || t(requestTypes[item.kind]);
+    const node = pendingRequestCard(title, 'Pending', date(item.createdAt), 'h2', item);
+    node.dataset.searchTitle = searchableTitle(title);
+    return node;
+  });
   const pendingByBook = new Map(), standalone = [];
   for (const item of data.intake || []) {
-    if (!item.own || item.duplicateOf || (data.canManageTasks && !publishedIds.has(item.bookId))) continue;
+    if (!item.own || item.duplicateOf || isPendingBookRequest(item)) continue;
+    if (item.bookId && !publishedIds.has(item.bookId)) continue;
     if (!books.has(item.bookId) || item.state === 'rejected') { standalone.push(item); continue; }
     if (!pendingByBook.has(item.bookId)) pendingByBook.set(item.bookId, []);
     pendingByBook.get(item.bookId).push(item);
   }
   const intakeSection = standalone.length ? renderSecurityFirewall(standalone, { element, card: pendingRequestCard, requestTypes, t, date }) : null;
   if (intakeSection) intakeSection.dataset.securityFirewallIntake = '';
-  if (!books.size) {
+  if (!books.size && !pendingCards.length) {
     bookSearchInput.value = '';
     content.replaceChildren(...[intakeSection, library].filter(Boolean));
     if (!content.firstElementChild) content.append(element('div', t('No books yet. Create a book to get started.'), 'dashboard-empty'));
@@ -956,7 +986,7 @@ function renderBooks() {
 
   bookSearchLabel.textContent = t('Search books');
   bookSearchInput.placeholder = t('Book title');
-  bookList.replaceChildren(...orderedBooks.map(book => {
+  bookList.replaceChildren(...pendingCards, ...orderedBooks.map(book => {
     const title = catalogueTitle(book.id, book.title);
     const node = bookCard(book, editions.get(book.id), cycles.get(book.id), requestsByBook.get(book.id), pendingByBook.get(book.id));
     node.dataset.searchTitle = searchableTitle(title + ' ' + (book.title || ''));
@@ -1041,8 +1071,9 @@ void refresh();
 setInterval(()=>{
   const activeAdminView = view === 'admin' && ['tasks','reviews'].includes(adminView);
   if (!mutation && !refreshing && data && (view === 'books' || activeAdminView) && document.visibilityState === 'visible'
-    && (data.editionCycles.some(cycle => cycle.phase !== 'retryable')
-      || (view === 'books' && data.editions.some(item => item.activeTask))
+    && (data.intake?.some(item => isPendingBookRequest(item) && item.state !== 'review')
+      || data.editionCycles.some(cycle => cycle.phase !== 'retryable')
+      || (view === 'books' && data.editions.some(item => item.activeTask || item.activeAnimation))
       || data.changes.some(item => ['funding','active','restoring','published'].includes(item.cycle?.phase))
       || (activeAdminView && data.tasks.some(task => ['queued','running','stop_requested'].includes(task.state))))) void refresh({background:true});
 },5000);

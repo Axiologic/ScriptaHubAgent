@@ -469,7 +469,7 @@ export class TaskPublication extends PublicationTransfer {
     const originalBook = original?.books.find(book => book.id === manifest.bookId);
     const editable = new Set([target.collection]);
     let previousDocument;
-    if (manifest.taskType === 'scriptahub.edit' && originalBook) {
+    if (['scriptahub.edit','scriptahub.animation'].includes(manifest.taskType) && originalBook) {
       const metadata = target.root + packagePath(originalBook.path);
       editable.add(metadata);
       previousDocument = await read(base,metadata);

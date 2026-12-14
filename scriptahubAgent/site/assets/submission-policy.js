@@ -1,6 +1,11 @@
 // Shared by the browser forms and the server. MB denotes decimal bytes.
 export const contributionAgreementVersion = '2026-12-09';
 export const contributionLicence = 'CC0-1.0';
+export function isPendingBookRequest(item) {
+  return ['manuscript', 'book-proposal', 'fork'].includes(item.kind) && !item.bookId && !item.duplicateOf
+    && ['waiting_for_security_firewall', 'review'].includes(item.state);
+}
+
 export const documentExtensions = Object.freeze(['.pdf', '.docx']);
 export const documentFormatMessage = 'Only PDF and DOCX manuscripts are accepted';
 const duplicateMessages = {

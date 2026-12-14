@@ -98,6 +98,7 @@ async function updateEditionDownloads(taskDirectory, task, exports, previous) {
     }
     for (const filename of artworkCopies.keys()) delete metadataFile.resourceChecksums[filename];
   }
+  await previous.restoreAnimation(metadataFile);
   const saved = await atomicJson(metadataPath,metadataFile);
   book.sha256 = saved.sha256;
   await atomicJson(cataloguePath,catalogue);
@@ -125,7 +126,29 @@ async function openPreviousEdition(task, taskDirectory, destination, fetchImpl) 
     const bytes = await load(relative,true);
     return bytes?.length && bytes.equals(await read(packageRoot+'/'+contentPath(stagedPath))) ? {reference,relative,bytes} : null;
   };
-  return {document,pdfFor,artworkFor,hasPublishedAlias: alias => Object.hasOwn(resources, alias)};
+  const restoreAnimation = async candidate => {
+    const animation = metadata.animation;
+    if (!animation) {
+      delete candidate.metadata.animation;
+      return;
+    }
+    const resource = contentPath(resources[animation.shf]);
+    const file = packageRoot+'/'+resource;
+    const staged = await readOptional(file);
+    const expected = document.resourceChecksums?.[resource];
+    if (!staged || !expected || digest(staged)!==expected) {
+      const original = await load(resource);
+      if (!original?.length || (expected && digest(original)!==expected)) throw Error('Invalid pinned animation');
+      if (!staged?.equals(original)) await atomicFile(file,original);
+    }
+    candidate.metadata.animation = animation;
+    candidate.resources[animation.shf] = resource;
+    if (expected) {
+      candidate.resourceChecksums ??= {};
+      candidate.resourceChecksums[resource] = expected;
+    }
+  };
+  return {document,pdfFor,artworkFor,restoreAnimation,hasPublishedAlias: alias => Object.hasOwn(resources, alias)};
 }
 
 export async function exportEditionPdfs({executionId,taskDirectory},call,{run = runRemoteSkill, fetchImpl = fetch} = {}) {

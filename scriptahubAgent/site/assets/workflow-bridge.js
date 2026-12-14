@@ -114,7 +114,7 @@
       if (received.duplicateOf || received.cycle || received.state === 'waiting_for_security_firewall') {
         const link = document.createElement('a');
         const language = lang();
-        const query = { lang: language, ...(metadata.kind === 'animation' && { tab: 'changes' }),
+        const query = { lang: language, ...(metadata.kind === 'animation' && { tab: 'books', book: metadata.bookId, dialog: 'requests' }),
           ...(received.duplicateOf && received.bookId && { tab: 'books', book: received.bookId, dialog: 'requests' }) };
         link.href = new URL('account/dashboard.html?' + new URLSearchParams(query), root);
         link.textContent = language === 'ro' ? 'Vezi starea cererii' : 'View request status';

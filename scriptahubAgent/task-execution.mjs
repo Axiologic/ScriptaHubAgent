@@ -16,9 +16,15 @@ const fail = (message, status = 400) => { throw Object.assign(new Error(message)
 const identifier = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(value);
 const timestamp = () => new Date().toISOString();
 const editionRequestFiles = payload => payload.generalDecision === 'reject' ? [] : payload.files;
+// An animation and an edition both update the same book.json. Reserve only the oldest
+// pending writer per book, including while its commit awaits publication.
+const firstBookEdit = `(t.kind NOT IN ('edit','animation') OR NOT EXISTS (
+  SELECT 1 FROM tasks prior JOIN changes source ON source.id=prior.change_id
+  WHERE source.book_id=c.book_id AND prior.rowid<t.rowid
+    AND prior.kind IN ('edit','animation') AND prior.state IN ('queued','running','stop_requested')))`;
 const taskKinds = new Map([
   ['manuscript', ['manuscript']], ['book-proposal', ['book-proposal']],
-  ['add-book', ['manuscript', 'book-proposal', 'fork']], ['edit', ['edit']],
+  ['add-book', ['manuscript', 'book-proposal', 'fork']], ['edit', ['edit','animation']],
 ]);
 export const executionTools = new Set(['scriptahub_task_batch_snapshot', 'scriptahub_task_batch_settle', 'scriptahub_task_batch_close', 'scriptahub_task_claim', 'scriptahub_task_status', 'scriptahub_task_document_read', 'scriptahub_task_finish', 'scriptahub_task_moderate', 'scriptahub_task_package_prepare', 'scriptahub_task_package_upload', 'scriptahub_task_publish', 'scriptahub_skills_preflight', 'scriptahub_skill_job_prepare', 'scriptahub_skill_job_upload', 'scriptahub_skill_job_start', 'scriptahub_skill_job_status', 'scriptahub_skill_job_result', 'scriptahub_skill_job_read', 'scriptahub_skill_job_cancel', 'scriptahub_skill_job_release']);
 
@@ -127,9 +133,9 @@ export class TaskExecution {
       else {
         this.store.db.prepare('INSERT INTO task_batches(id,executor,task_type,created_at) VALUES(?,?,?,?)').run(batchId,executor,taskType,timestamp());
         const tasks=this.store.db.prepare(`SELECT t.id FROM tasks t JOIN changes c ON c.id=t.change_id
-          WHERE t.state='queued' AND c.state='accepted' AND t.kind IN (?,?,?)
+          WHERE t.state='queued' AND c.state='accepted' AND t.kind IN (?,?,?) AND ${firstBookEdit}
           AND NOT EXISTS (SELECT 1 FROM approval_cycles ac WHERE ac.task_id=t.id AND ac.phase<>'active') AND NOT EXISTS
-          (SELECT 1 FROM task_batch_items i WHERE i.task_id=t.id AND i.released=0) ORDER BY t.created_at,t.id`).all(firstKind,secondKind,thirdKind);
+          (SELECT 1 FROM task_batch_items i WHERE i.task_id=t.id AND i.released=0) ORDER BY t.created_at,t.rowid`).all(firstKind,secondKind,thirdKind);
         const insert=this.store.db.prepare('INSERT INTO task_batch_items(batch_id,task_id,position) VALUES(?,?,?)');
         tasks.forEach((task,index)=>insert.run(batchId,task.id,index));
         batch=this.batch(executor,batchId);
@@ -195,9 +201,9 @@ export class TaskExecution {
         return {task};
       }
       const task = this.store.db.prepare(`SELECT t.* FROM tasks t JOIN changes c ON c.id=t.change_id JOIN books b ON b.id=c.book_id
-        WHERE t.state='queued' AND c.state='accepted' AND t.kind IN (?,?,?)
+        WHERE t.state='queued' AND c.state='accepted' AND t.kind IN (?,?,?) AND ${firstBookEdit}
           AND NOT EXISTS (SELECT 1 FROM approval_cycles ac WHERE ac.task_id=t.id AND ac.phase<>'active') AND (? IS NULL OR t.id=?) AND NOT EXISTS (SELECT 1 FROM task_batch_items i WHERE i.task_id=t.id AND i.released=0 AND (? IS NULL OR i.batch_id<>?))
-        ORDER BY t.created_at,t.id LIMIT 1`).get(firstKind, secondKind, thirdKind, taskId ?? null, taskId ?? null, batchId ?? null, batchId ?? null);
+        ORDER BY t.created_at,t.rowid LIMIT 1`).get(firstKind, secondKind, thirdKind, taskId ?? null, taskId ?? null, batchId ?? null, batchId ?? null);
       if (!task) return { task: null };
       const id = crypto.randomUUID(), time = timestamp();
       const changed = this.store.db.prepare("UPDATE tasks SET state='running',updated_at=? WHERE id=? AND state='queued'").run(time, task.id);
@@ -542,7 +548,7 @@ export class TaskExecution {
           .run(time,'system:moderation',error,rejectedChange,row.task_id);
         if (rejected.changes) this.store.db.prepare('UPDATE tasks SET moderation_rejected=1 WHERE id=?').run(row.task_id);
       }
-      if (state === 'completed') {
+      if (state === 'completed' && row.kind !== 'animation') {
         this.store.db.prepare('UPDATE books SET revision=revision+1 WHERE id=?').run(change.book_id);
         this.store.cycles.rewardPublishedEdition(row.task_id,change.book_id,this.store.book(change.book_id).revision);
       }

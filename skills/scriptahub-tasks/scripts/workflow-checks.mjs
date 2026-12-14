@@ -39,7 +39,7 @@ async function resolveDestination(catalogue, task, fetchCatalogue) {
   });
   heads.sort((a,b) => b.branch.length - a.branch.length);
   const head = heads[0];
-  if (!head && (refs || task.type === 'scriptahub.edit')) throw Error('The configured catalogue branch is missing');
+  if (!head && (refs || ['scriptahub.edit','scriptahub.animation'].includes(task.type))) throw Error('The configured catalogue branch is missing');
   const branch = head?.branch ?? refPath.split('/')[0];
   await readGit(process.cwd(), ['check-ref-format','refs/heads/' + branch]);
   const baseCommit = head?.baseCommit ?? null;
@@ -56,7 +56,7 @@ async function resolveDestination(catalogue, task, fetchCatalogue) {
     if (collection?.schemaVersion !== 2 || !Array.isArray(collection.books)) {
       throw Error('The publication catalogue at the pinned commit must use schema 2');
     }
-    if (task.type === 'scriptahub.edit' && !collection.books.some(book => book?.id === task.bookId)) {
+    if (['scriptahub.edit','scriptahub.animation'].includes(task.type) && !collection.books.some(book => book?.id === task.bookId)) {
       throw Error('The edited book is missing from the pinned publication catalogue');
     }
   }
@@ -240,7 +240,7 @@ export async function readManuscriptEditorial(context, directory, language, read
 }
 
 export async function writeHandoff(input, {fetchCatalogue = fetch} = {}) {
-  const steps = ['claim-edit','apply-edit','prepare-edit-package','export-edition-pdf','validate-edit','submit-edit','resume-book','prepare-manuscript','comprehensive-summary','relevant-keywords','shared-editorial-analysis','marketing-summary','short-description','process-content','translate-resources','review-correct','export-book-pdf','validate-final','publish-result','book-result'];
+  const steps = ['claim-edit','prepare-animation','apply-edit','prepare-edit-package','export-edition-pdf','validate-edit','submit-edit','resume-book','prepare-manuscript','comprehensive-summary','relevant-keywords','shared-editorial-analysis','marketing-summary','short-description','process-content','translate-resources','review-correct','export-book-pdf','validate-final','publish-result','book-result'];
   if (!steps.includes(input.step) || !input.context || typeof input.context !== 'object' || Array.isArray(input.context)) throw new Error('Provide the step and a context object');
   for (const key of ['executionId','runId','taskId','bookId']) if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(input.context[key] || '')) throw new Error('Invalid handoff identity: '+key);
   const handoffPath = itemArtifact(input.directory,'handoff.json');
@@ -254,7 +254,7 @@ export async function writeHandoff(input, {fetchCatalogue = fetch} = {}) {
   }
   let destination = pinned;
   if (input.catalogue !== undefined) {
-    if (!['process-content','apply-edit'].includes(input.step)) throw Error('Select the catalogue in the destination selection phase');
+    if (!['process-content','apply-edit','prepare-animation'].includes(input.step)) throw Error('Select the catalogue in the destination selection phase');
     if (pinned && pinned.catalogue !== input.catalogue) throw Error('The publication catalogue is already pinned');
     if (!pinned) {
       const {task} = await jsonArtifact(itemArtifact(input.directory,'claimed.json'),Infinity);
@@ -347,7 +347,7 @@ export async function readPinnedEdition({catalogue,branch,baseCommit,schemaVersi
   if (!bytes || hash(bytes) !== book.sha256) throw Error('Pinned book metadata checksum mismatch');
   const document = validateContentBook(JSON.parse(bytes));
   if (document.id !== bookId) throw Error('Pinned metadata belongs to another book');
-  return {document, load, prefix};
+  return {document, load, prefix, collection, book};
 }
 
 export function requireEditionFormats(previous, candidate) {
@@ -422,6 +422,13 @@ export async function verifyPackage(input,{hook=async()=>{},fetchImpl=fetch}={})
   if (editing) {
     const {document:previous} = await readPinnedEdition(destination,input.bookId,fetchImpl);
     requireEditionFormats(previous,document);
+    const animation = previous.metadata.animation;
+    if (!isDeepStrictEqual(animation,document.metadata.animation)) throw Error('Edition must preserve the published animation');
+    if (animation) {
+      const file = previous.resources[animation.shf];
+      if (!file || document.resources[animation.shf] !== file || !names.has(path.posix.join(destination.contentRoot,file)))
+        throw Error('Missing published animation resource');
+    }
   }
   const requirePdf = editing || task?.type === 'scriptahub.fork' || input.requirePdf === true;
   const editionPdfs = new Map();

@@ -57,11 +57,15 @@ export async function advanceCycles(store, { apply = points, send = sendEmail, r
             const cycle = cycles.read(row.id);
             if (cycle?.phase !== 'funding' || cycle.attempt !== row.attempt) return;
             const book = store.book(row.book_id);
-            if (book.owner === row.owner) {
-              db.prepare("UPDATE changes SET state='accepted',decided_at=?,decided_by=? WHERE id=?")
-                .run(timestamp(),row.owner,row.change_id);
-              store.event(row.owner,'change.accepted',row.book_id,row.change_id);
-              transition('completed');
+            const change = db.prepare('SELECT * FROM changes WHERE id=?').get(row.change_id);
+            if (book.owner === row.owner || change.state === 'accepted') {
+              if (change.state !== 'accepted') {
+                db.prepare("UPDATE changes SET state='accepted',decided_at=?,decided_by=? WHERE id=?")
+                  .run(timestamp(),row.owner,row.change_id);
+                store.event(row.owner,'change.accepted',row.book_id,row.change_id);
+              }
+              store.task(change,row.owner,row.attempt === 1 ? row.id : `${row.id}-${row.attempt}`);
+              transition('active');
             } else {
               transition('review');
             }
@@ -90,7 +94,7 @@ export async function advanceCycles(store, { apply = points, send = sendEmail, r
       } else if (row.phase === 'restoring') {
         if (row.cost) await apply(row,'refund',row.cost);
         store.transaction(() => {
-          if (row.kind === 'animation') {
+          if (row.kind === 'animation' && !row.task_id) {
             const notice = cycles.notify(row,'Animation suggestion declined','Your animation suggestion was declined. The credits were returned.');
             transition('rejected',null,null,notice);
             return;
@@ -111,7 +115,8 @@ export async function advanceCycles(store, { apply = points, send = sendEmail, r
       } else if (row.task_state === 'completed') {
         store.transaction(() => {
           const warning=taskTranslationWarning(store,row.task_id);
-          if (warning) cycles.notify(row,'Book published with incomplete translations',warning);
+          if (row.kind === 'animation') cycles.notify(row,'Animation published','Your animation is available on the book page.');
+          else if (warning) cycles.notify(row,'Book published with incomplete translations',warning);
           else if (!row.reward) cycles.notify(row,'Book processing complete','Your book request has completed.');
           transition(row.reward ? 'rewarding' : 'completed');
         });

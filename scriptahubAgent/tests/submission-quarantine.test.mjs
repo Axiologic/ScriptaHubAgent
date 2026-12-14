@@ -154,7 +154,10 @@ test('securityFirewall keeps uploads and text out of tasks, database and downloa
   assert.equal(waiting.find(item => item.submissionId === slowId).title, 'A manuscript still being scanned');
   assert.equal(waiting.find(item => item.submissionId === rejectedId).title, undefined);
   const adminInbox = await quarantineOverview(dataDir, {id:'user:reviewer', roles:['admin']}, store);
-  assert.ok(adminInbox.every(item => item.state === 'review'));
+  assert.deepEqual(adminInbox.filter(item => item.state !== 'review'), [{
+    submissionId: slowId, createdAt: waiting.find(item => item.submissionId === slowId).createdAt,
+    kind: 'manuscript', own: false, state: 'waiting_for_security_firewall', task: null, findings: [],
+  }]);
   assert.ok(adminInbox.every(item => !item.title));
 
   assert.deepEqual(await quarantineOverview(dataDir, { id: 'user:unrelated' }), []);
@@ -248,4 +251,29 @@ test('securityFirewall keeps uploads and text out of tasks, database and downloa
     ? { state: 'passed', findings: [] } : scan(directory, record) })).deferred, 0);
   for (const id of [lockedId, unavailableId]) assert.equal((await details(id)).state, 'accepted');
   assert.equal(store.db.prepare('SELECT state FROM changes WHERE id=?').get(slowId).state, 'accepted');
+});
+
+test('animation input is inspected by edit-book only, before charging',async t=>{
+  const dataDir=await fs.mkdtemp(path.join(os.tmpdir(),'scripta-animation-intake-'));
+  const user={id:'user:owner',email:'owner@example.test',roles:['admin'],installationAdministratorId:'user:owner'};
+  const server=createSiteServer(dataDir,{dataDir,manageApprovals:true,quarantineSubmissions:true,verifyUser:async()=>user});
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(async()=>{await new Promise(resolve=>server.close(resolve));await fs.rm(dataDir,{recursive:true,force:true});});
+  const store=server.getDashboardStore(), bookId='bk-abc', submissionId=randomUUID();
+  store.remember(user,[{id:bookId,title:'A book'}]);
+  const body=new FormData();
+  body.set('metadata',JSON.stringify({submissionId,bookId,kind:'animation',language:'en',agreementAccepted:true,
+    agreementVersion:contributionAgreementVersion,confirmedCost:defaultPoints.animationCost,values:{feedback:'Animate a journey'}}));
+  const result=await fetch('http://127.0.0.1:'+server.address().port+'/api/submissions',{method:'POST',body});
+  assert.equal(result.status,202,await result.text());
+  const scans=[];
+  const check=queue=>processQuarantine({dataDir,queue,store,policy:defaultPoints,inspect:true,resolveActor:async()=>user,
+    lock:process.platform==='linux'?undefined:async(_file,callback)=>callback(),
+    scan:async(_directory,record)=>{scans.push(record.id);return {state:'passed',findings:[]};}});
+  await check('add-books');
+  assert.deepEqual(scans,[]);
+  assert.equal(store.cycles.read(submissionId),undefined);
+  await check('edit-book');
+  assert.deepEqual(scans,[submissionId]);
+  assert.equal(store.cycles.read(submissionId).phase,'funding');
 });

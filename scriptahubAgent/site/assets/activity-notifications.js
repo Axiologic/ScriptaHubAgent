@@ -84,6 +84,7 @@ function mount(menu, root, language) {
         const entry = node('a','','account-menu-link header-activity-entry');
         entry.href = href;
         entry.dataset.unread = '';
+        entry.title = [item.title, item.message !== item.title && item.message].filter(Boolean).join('\n');
         entry.append(node('strong',item.title));
         if (item.message !== item.title) entry.append(node('span',item.message));
         entry.append(node('small',new Date(item.created).toLocaleString(dateLocale(language))));
