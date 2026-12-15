@@ -14,7 +14,45 @@ function requireEvidence(condition, message) {
   if (!condition) throw new Error(message);
 }
 
-export async function completeCreateBookPhase({directory, step}, call) {
+const createBookPredecessor = {
+  'prepare-manuscript':'resume-book',
+  'comprehensive-summary':'prepare-manuscript',
+  'relevant-keywords':'comprehensive-summary',
+  'shared-editorial-analysis':'relevant-keywords',
+  'marketing-summary':'shared-editorial-analysis',
+  'short-description':'marketing-summary',
+  'process-content':'short-description',
+  'translate-resources':'process-content',
+  'export-book-pdf':'review-correct',
+  'validate-final':'export-book-pdf',
+  'publish-result':'validate-final',
+  'book-result':'publish-result',
+};
+const identityKeys = ['taskId','executionId','runId','bookId'];
+const sameIdentity = (task, context) => identityKeys.every(key => task?.[key] && task[key] === context?.[key]);
+
+export async function resumeCreateBookPhase({directory}, call) {
+  requireEvidence(/^tasks\/[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(directory || ''), 'Invalid task directory');
+  const read = async name => JSON.parse(await fs.readFile(await insideRun(directory + '/run-state/' + name), 'utf8'));
+  const {task,processingSettings} = await read('claimed.json');
+  const {context} = await read('handoff.json');
+  requireEvidence(sameIdentity(task, context) && directory === 'tasks/' + task.taskId, 'Claim and handoff identify different requests');
+  const status = await call('scriptahub_task_status', {executionId:task.executionId});
+  requireEvidence(status.taskId === task.taskId && status.executionId === task.executionId, 'Service status identifies a different request');
+  const processingMode = terminal.includes(status.state) ? 'terminal'
+    : status.publicationPending ? 'publication-recovery'
+    : status.state === 'stop_requested' ? 'cancel' : 'process';
+  requireEvidence(processingMode !== 'process' || status.state === 'running', 'Unexpected service state: ' + status.state);
+  const handoff = await writeHandoff({directory,step:'resume-book', context:{
+    ...context, task, taskDirectory:directory, claimedPath:directory + '/run-state/claimed.json',
+    ...(processingSettings && {processingSettings}), repositories:task.repositories ?? context.repositories ?? [],
+    serviceState:status.state, processingMode,
+  }});
+  const receipt = await completeCreateBookPhase({directory,step:'resume-book'}, async () => status);
+  return {handoffPath:handoff.path,completionPath:receipt.path,processingMode};
+}
+
+export async function completeCreateBookPhase({directory, step}, call, {checkPredecessor = false} = {}) {
   requireEvidence(steps.has(step), 'Unknown book phase');
   requireEvidence(/^tasks\/[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(directory || ''), 'Invalid task directory');
   const outputs = new Map();
@@ -37,9 +75,25 @@ export async function completeCreateBookPhase({directory, step}, call) {
   let handoffBytes = await artifact(handoffPath, 'handoff');
   const {step: savedStep, context: ctx} = JSON.parse(handoffBytes);
   const {task} = await json(directory + '/run-state/claimed.json', 'claim');
-  requireEvidence(['taskId', 'executionId', 'runId', 'bookId'].every(key => task?.[key] && task[key] === ctx?.[key])
+  requireEvidence(sameIdentity(task,ctx)
     && directory === 'tasks/' + task.taskId, 'Claim and handoff identify different requests');
   const {executionId, processingMode} = ctx;
+  if (checkPredecessor && !['scriptahub.edit','scriptahub.animation'].includes(task.type)) {
+    const predecessor = async phase => {
+      const file = await insideRun(directory + '/run-state/completed/' + phase + '.json');
+      const receipt = JSON.parse(await fs.readFile(file,'utf8'));
+      requireEvidence(receipt.step === phase && receipt.status === 'completed' && sameIdentity(task, receipt),
+        'Invalid completion receipt for ' + phase);
+      return receipt;
+    };
+    if (step === 'translate-resources' || step === 'review-correct') {
+      const editorial = await predecessor('process-content');
+      if (step === 'translate-resources') {
+        requireEvidence(editorial.nextEdgeId === 'editorial-to-translations', 'Translations were not routed for this request');
+      } else if (editorial.nextEdgeId === 'editorial-to-translations') await predecessor('translate-resources');
+      else requireEvidence(editorial.nextEdgeId === 'editorial-to-package', 'Package preparation was not routed');
+    } else if (createBookPredecessor[step]) await predecessor(createBookPredecessor[step]);
+  }
   const exportsNewPdf = ['scriptahub.book-proposal','scriptahub.fork'].includes(task.type);
   const status = await call('scriptahub_task_status', {executionId});
   requireEvidence(status.executionId === executionId && status.taskId === task.taskId, 'Service status identifies a different request');

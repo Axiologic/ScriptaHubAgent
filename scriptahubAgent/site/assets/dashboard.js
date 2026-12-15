@@ -978,6 +978,8 @@ function renderBooks() {
   const books = new Map(data.books.filter(book => {
     if (publishedIds.has(book.id)) return true;
     if (book.origin !== 'created' || book.revision !== 0 || !book.creation) return false;
+    if (book.creation.cycle?.phase === 'retryable' &&
+        (book.owner === data.user.id || (data.canManageTasks && book.creation.cycle.cost === 0))) return true;
     return data.canManageTasks ? ['queued','running','stop_requested'].includes(book.creation.state)
       : book.creation.state !== 'completed';
   }).map(book => [book.id, book]));
@@ -1106,6 +1108,9 @@ setInterval(()=>{
   if (!mutation && !refreshing && data && (view === 'books' || activeAdminView) && document.visibilityState === 'visible'
     && (data.intake?.some(item => isPendingBookRequest(item) && item.state !== 'review')
       || data.editionCycles.some(cycle => cycle.phase !== 'retryable')
+      || (view === 'books' && data.books.some(book =>
+        ['funding','active','restoring'].includes(book.creation?.cycle?.phase)
+        || ['queued','running','stop_requested'].includes(book.creation?.state)))
       || (view === 'books' && data.editions.some(item => item.activeTask || item.activeAnimation))
       || data.changes.some(item => ['funding','active','restoring','published'].includes(item.cycle?.phase))
       || (activeAdminView && data.tasks.some(task => ['queued','running','stop_requested'].includes(task.state))))) void refresh({background:true});

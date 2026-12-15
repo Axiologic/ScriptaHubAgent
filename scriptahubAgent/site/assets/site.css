@@ -536,7 +536,7 @@ button, select { cursor: pointer; }
 .form-field input:focus, .form-field textarea:focus, .form-field select:focus { border-color: var(--green); box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 18%, transparent); outline: 0; }
 .form-file-note, .workflow-note, .workflow-status { margin: 9px 0 0; color: var(--muted); font-size: .75rem; line-height: 1.5; }
 .workflow-submit { margin-top: 20px; border: 1px solid var(--green); border-radius: 7px; background: var(--button-bg); color: var(--button-ink); padding: 11px 17px; font-size: var(--action-font-size); font-weight: 760; }
-.workflow-submit:hover, .workflow-submit:focus-visible { background: var(--button-hover); outline: 0; }
+.workflow-submit:enabled:is(:hover, :focus-visible) { background: var(--button-hover); outline: 0; }
 .workflow-submit:disabled { border-color: var(--line); background: var(--field); color: var(--muted); cursor: not-allowed; opacity: .68; }
 .workflow-context { align-self: start; padding: 20px; }
 .workflow-context img { display: block; width: min(100%, 190px); aspect-ratio: 2 / 3; margin-bottom: 18px; object-fit: cover; box-shadow: 8px 11px 28px rgba(0, 0, 0, .2); }
@@ -1394,7 +1394,7 @@ body[data-book-workflow] .workflow-context h2 { font-size: 1.05rem; line-height:
 :root:not(:is([data-theme="dark"],[data-theme="dark-orange"])) :is(.button-quiet, .site-header .header-tools > .header-home, [data-intro-start], .intro-choice-actions [data-intro-start-voice], .librarian-home .mission-librarian .librarian-dictate) {
   background: var(--button-bg); border-color: var(--button-bg); color: var(--button-ink);
 }
-:root:not(:is([data-theme="dark"],[data-theme="dark-orange"])) :is(.button, .workflow-submit, .librarian-search-form button, .site-header .header-tools > .header-home, [data-intro-start], [data-intro-start-voice], [data-intro-librarian], [data-librarian-button], .librarian-home .mission-librarian .librarian-dictate):is(:hover, :focus-visible) {
+:root:not(:is([data-theme="dark"],[data-theme="dark-orange"])) :is(.button, .workflow-submit, .librarian-search-form button, .site-header .header-tools > .header-home, [data-intro-start], [data-intro-start-voice], [data-intro-librarian], [data-librarian-button], .librarian-home .mission-librarian .librarian-dictate):not(:where(:disabled)):is(:hover, :focus-visible) {
   background: var(--button-hover); border-color: var(--button-hover); color: var(--button-ink);
 }
 
@@ -1510,9 +1510,9 @@ shf-player {
  --mascot-medium:#898989;--mascot-dark:#383838;--mascot-deep:#242424;
  --mascot-light:#e0e0e0;--mascot-vest:#ff7900;--mascot-book:#c95f00;
 }
-:root[data-theme="dark-orange"] :is(.button,.workflow-submit,.header-create,[data-intro-librarian],[data-librarian-button],.librarian-dictate){color:var(--button-ink)}
+:root[data-theme="dark-orange"] :is(.button,.workflow-submit,.header-create,[data-intro-librarian],[data-librarian-button],.librarian-dictate):not(:where(:disabled)){color:var(--button-ink)}
 :root[data-theme="dark-orange"] :is(.button-quiet,[data-intro-start],.librarian-dictate){color:var(--green)}
-:root[data-theme="dark-orange"] :is(.button,.button-quiet,.workflow-submit,.header-create,[data-intro-start],[data-intro-librarian],[data-librarian-button],.librarian-dictate):is(:hover,:focus-visible){background:var(--button-hover);border-color:var(--button-hover);color:var(--button-ink)}
+:root[data-theme="dark-orange"] :is(.button,.button-quiet,.workflow-submit,.header-create,[data-intro-start],[data-intro-librarian],[data-librarian-button],.librarian-dictate):not(:where(:disabled)):is(:hover,:focus-visible){background:var(--button-hover);border-color:var(--button-hover);color:var(--button-ink)}
 :root:is([data-theme="dark"],[data-theme="dark-orange"]) body{background:#000000}
 :root[data-theme="dark-orange"] .site-footer{background:#ff7900;color:#21160c}
 :root[data-theme="dark-orange"] .form-file-button{background:var(--button-bg);color:var(--button-ink)}
@@ -2306,9 +2306,39 @@ html[lang] :is(.workflow-hero-compact, .legal-hero) h1 {
   box-sizing: border-box; overflow: auto; display: flex; flex-direction: column;
 }
 .header-activity-panel > :not(.header-activity-list) { flex-shrink: 0; }
-.header-activity-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem; }
-.header-activity-heading h2 { margin: 0; font-size: 1rem; }
-.header-activity-list { min-height: 0; overflow: auto; overscroll-behavior: contain; margin-block: .45rem; }
+.header-activity-heading {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  column-gap: .5rem; padding-inline: .4rem; border-bottom: 1px solid var(--line);
+}
+.header-activity-heading h2 { margin: 0; padding-block: .4rem; font-size: 1rem; }
+:root body .site-header.header-unified .header-account-options.header-activity-panel button {
+  height: auto; min-height: 2rem; max-width: 100%; padding: .3rem .5rem;
+  border: 0; background: transparent; box-shadow: none;
+  color: var(--green); font-size: .75rem; font-weight: 500; line-height: 1.35;
+  white-space: normal; text-align: start;
+}
+:root body .site-header.header-unified .header-activity-panel button:is(:hover, :focus-visible):not(:disabled) {
+  background: var(--button-hover);
+  color: var(--button-ink);
+}
+:root body .site-header.header-unified .header-activity-panel button:focus-visible:not(:disabled) {
+  outline: 2px solid var(--green);
+  outline-offset: 2px;
+}
+.header-activity-heading > button { margin-inline-start: auto; }
+.header-activity-panel > button { align-self: flex-end; }
+.header-activity-panel:has(> button:not([hidden])) .header-activity-list {
+  border-bottom: 1px solid var(--line); padding-bottom: .35rem;
+}
+.header-activity-list { min-height: 0; overflow: auto; overscroll-behavior: contain; margin-block: .35rem; }
+.header-activity-list > p {
+  margin: 0; padding: .75rem .45rem; color: var(--muted); font-size: .85rem;
+}
+@media (pointer: coarse) {
+  :root body .site-header.header-unified .header-account-options.header-activity-panel button {
+    min-height: 44px;
+  }
+}
 .header-activity-entry {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .18rem .5rem;
   align-items: baseline; padding: .55rem .65rem; border-radius: var(--control-radius);

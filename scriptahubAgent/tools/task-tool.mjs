@@ -1,3 +1,4 @@
+import { recheckBatchIntake } from '../batch-intake.mjs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { DashboardStore } from '../dashboard-store.mjs';
@@ -38,7 +39,8 @@ try {
     catch {throw Object.assign(new Error('ScriptaHub processing preflight is unavailable'),{status:503});}
     if(receipt.ok!==true)throw Object.assign(new Error('ScriptaHub processing preflight is unavailable'),{status:503});
     result = service.claimConfigured(executor, args, config);
-  } else if (tool === 'scriptahub_task_package_prepare') result = publisher.prepare(executor,args,config);
+  } else if (tool === 'scriptahub_task_batch_snapshot' && args.recheckIntake === true) result = await recheckBatchIntake(service,executor,args);
+  else if (tool === 'scriptahub_task_package_prepare') result = publisher.prepare(executor,args,config);
   else if (tool === 'scriptahub_task_package_upload') result = publisher.upload(executor,args);
   else if (tool === 'scriptahub_task_publish') result = await publisher.publish(executor,args,config);
   else if (tool === 'scriptahub_task_moderate' && (args.action ?? 'next') === 'next') {

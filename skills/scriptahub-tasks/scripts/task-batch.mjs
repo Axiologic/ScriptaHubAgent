@@ -88,7 +88,7 @@ export async function runBatchOperation(call,operation,input,{root=process.cwd()
   }
   // Startup may inherit an open batch whose last item became terminal while the
   // previous flow was stopped. Close that exhausted traversal before reserving
-  // today's queue. Do not refresh from batch-next: arrivals during traversal wait.
+  // today's queue. Batch-next can admit only the previously pending scans at exhaustion.
   if (operation === 'batch-start' && !fresh && !snapshot.closed) {
     if (!Array.isArray(snapshot.items)) throw new Error('ScriptaHub did not return the reserved batch items');
     const exhausted = snapshot.items.every(item => !item.publicationPending && (item.released || terminal.has(item.state)));
@@ -114,37 +114,48 @@ export async function runBatchOperation(call,operation,input,{root=process.cwd()
   if (operation !== 'batch-next') throw new Error('Unknown batch operation');
   if (!Array.isArray(snapshot.items)) throw new Error('ScriptaHub did not return the reserved batch items');
   if (snapshot.closed) return {batchId:state.batchId,task:null,closed:true};
-  for (const item of snapshot.items) {
-    if (!identifier(item.taskId)) throw new Error('Invalid reserved task identity');
-    if (item.released) continue;
-    const runId = itemRunId(state.batchId,item.taskId);
-    if (item.runId && item.runId !== runId) throw new Error('Reserved task belongs to a different execution');
-    if (terminal.has(item.state)) {
-      await call('scriptahub_task_batch_settle',{batchId:state.batchId,taskId:item.taskId,runId});
-      continue;
+  const takeNext = async items => {
+    for (const item of items) {
+      if (!identifier(item.taskId)) throw new Error('Invalid reserved task identity');
+      if (item.released) continue;
+      const runId = itemRunId(state.batchId,item.taskId);
+      if (item.runId && item.runId !== runId) throw new Error('Reserved task belongs to a different execution');
+      if (terminal.has(item.state)) {
+        await call('scriptahub_task_batch_settle',{batchId:state.batchId,taskId:item.taskId,runId});
+        continue;
+      }
+      const taskDirectory = 'tasks/' + item.taskId;
+      if (item.deferredExecutionId) continue;
+      if (item.publicationPending) {
+        if (!identifier(item.executionId)) throw new Error('Invalid pending publication identity');
+        return {batchId:state.batchId,publicationPending:true,taskId:item.taskId,executionId:item.executionId,taskDirectory};
+      }
+      await directory(root,taskDirectory);
+      const claimed = await call('scriptahub_task_claim',{...state,taskId:item.taskId,runId});
+      if (!claimed.task) throw new Error('Reserved task could not be claimed');
+      if (claimed.task.taskId!==item.taskId || claimed.task.runId!==runId
+        || item.executionId && claimed.task.executionId!==item.executionId) throw new Error('Claimed execution does not match the reserved item');
+      await directory(root,taskDirectory+'/run-state');
+      const claimedPath = taskDirectory+'/run-state/claimed.json';
+      const handoffPath = taskDirectory+'/run-state/handoff.json';
+      const result = {...claimed,batchId:state.batchId,taskDirectory,claimedPath,handoffPath};
+      await ensureHandoff(root,result,item.state==='queued' && !item.executionId);
+      const temporary = path.join(root,claimedPath)+'.'+crypto.randomUUID()+'.tmp';
+      try {
+        await fs.writeFile(temporary,JSON.stringify(result)+'\n',{flag:'wx',mode:0o600});
+        await fs.rename(temporary,path.join(root,claimedPath));
+      } finally { await fs.rm(temporary,{force:true}); }
+      return result;
     }
-    const taskDirectory = 'tasks/' + item.taskId;
-    if (item.deferredExecutionId) continue;
-    if (item.publicationPending) {
-      if (!identifier(item.executionId)) throw new Error('Invalid pending publication identity');
-      return {batchId:state.batchId,publicationPending:true,taskId:item.taskId,executionId:item.executionId,taskDirectory};
-    }
-    await directory(root,taskDirectory);
-    const claimed = await call('scriptahub_task_claim',{...state,taskId:item.taskId,runId});
-    if (!claimed.task) throw new Error('Reserved task could not be claimed');
-    if (claimed.task.taskId!==item.taskId || claimed.task.runId!==runId
-      || item.executionId && claimed.task.executionId!==item.executionId) throw new Error('Claimed execution does not match the reserved item');
-    await directory(root,taskDirectory+'/run-state');
-    const claimedPath = taskDirectory+'/run-state/claimed.json';
-    const handoffPath = taskDirectory+'/run-state/handoff.json';
-    const result = {...claimed,batchId:state.batchId,taskDirectory,claimedPath,handoffPath};
-    await ensureHandoff(root,result,item.state==='queued' && !item.executionId);
-    const temporary = path.join(root,claimedPath)+'.'+crypto.randomUUID()+'.tmp';
-    try {
-      await fs.writeFile(temporary,JSON.stringify(result)+'\n',{flag:'wx',mode:0o600});
-      await fs.rename(temporary,path.join(root,claimedPath));
-    } finally { await fs.rm(temporary,{force:true}); }
-    return result;
+  };
+  const next = await takeNext(snapshot.items);
+  if (next) return next;
+  if (state.taskType === 'add-book') {
+    snapshot = await call('scriptahub_task_batch_snapshot',{...state,recheckIntake:true});
+    if (snapshot.closed) return {batchId:state.batchId,task:null,closed:true};
+    if (!Array.isArray(snapshot.items)) throw new Error('ScriptaHub did not return the rechecked batch items');
+    const admitted = await takeNext(snapshot.items);
+    if (admitted) return admitted;
   }
   return {...await call('scriptahub_task_batch_close',{batchId:state.batchId,...(snapshot.deferred?.length ? {retainActive:true} : {})}),task:null,...(snapshot.deferred?.length ? {deferred:snapshot.deferred} : {})};
 }

@@ -9,7 +9,7 @@ import {queuePublication,publishQueuedBooks} from './robot-publication.mjs';
 import {runRemoteSkill,runRemoteSequence,releaseIncompleteRemote,discardTranslationJob,guardRemoteBackups} from './remote-skill.mjs';
 import {localRenderingFiles} from './publication-files.mjs';
 import {atomicJson,insideRun,preflight,preparedPackage,writeHandoff,verifyPackage,requirePreflight} from './workflow-checks.mjs';
-import {completeCreateBookPhase} from './create-book-completion.mjs';
+import {completeCreateBookPhase,resumeCreateBookPhase} from './create-book-completion.mjs';
 import {exportEditionPdfs} from './edition-pdfs.mjs';
 import { constants } from 'node:fs';
 import path from 'node:path';
@@ -334,7 +334,7 @@ async function main() {
   let client;
   try {
     const operation = process.argv[2];
-    if (process.argv.length !== 3 || (!operations[operation] && !['batch-start', 'batch-status', 'batch-next', 'batch-close', 'batch-defer', 'exec', 'exec-sequence', 'release-incomplete', 'discard-translation-job', 'download', 'choose', 'moderate-content', 'stage-publication', 'publish', 'retry-publication', 'queue-publication', 'publish-books', 'preflight', 'handoff', 'verify-package', 'prepare-animation', 'prepare-reading-routes', 'stage-book-readers', 'shared-editorial', 'complete-phase', 'export-edition-pdfs'].includes(operation))) throw new Error('Use batch-start, batch-status, batch-next, batch-close, batch-defer, exec, exec-sequence, preflight, claim, status, moderate-content, download, choose, handoff, shared-editorial, prepare-reading-routes, stage-book-readers, export-edition-pdfs, verify-package, complete-phase, stage-publication, publish, retry-publication or finish. Use queue-publication to queue a validated package and publish-books in the scheduled workflow.');
+    if (process.argv.length !== 3 || (!operations[operation] && !['batch-start', 'batch-status', 'batch-next', 'batch-close', 'batch-defer', 'exec', 'exec-sequence', 'release-incomplete', 'discard-translation-job', 'download', 'choose', 'moderate-content', 'stage-publication', 'publish', 'retry-publication', 'queue-publication', 'publish-books', 'preflight', 'handoff', 'verify-package', 'prepare-animation', 'prepare-reading-routes', 'stage-book-readers', 'shared-editorial', 'resume-book', 'complete-phase', 'export-edition-pdfs'].includes(operation))) throw new Error('Use batch-start, batch-status, batch-next, batch-close, batch-defer, exec, exec-sequence, preflight, claim, status, moderate-content, download, choose, handoff, shared-editorial, prepare-reading-routes, stage-book-readers, export-edition-pdfs, verify-package, complete-phase, stage-publication, publish, retry-publication or finish. Use queue-publication to queue a validated package and publish-books in the scheduled workflow.');
     const chunks = [];
     let size = 0;
     for await (const chunk of process.stdin) {
@@ -383,7 +383,8 @@ async function main() {
     if (operation === 'preflight') { const receipt = await call('scriptahub_skills_preflight',{}); await preflight(receipt); process.stdout.write(JSON.stringify(receipt)+'\n'); return; }
     const result = operation.startsWith('batch-') ? await runBatchOperation(call,operation,input)
       : operation === 'export-edition-pdfs' ? await exportEditionPdfs(input,call)
-      : operation === 'complete-phase' ? await completeCreateBookPhase(input,call)
+      : operation === 'resume-book' ? await resumeCreateBookPhase(input,call)
+      : operation === 'complete-phase' ? await completeCreateBookPhase(input,call,{checkPredecessor:true})
       : operation === 'download' ? await downloadDocument(call,input)
       : operation === 'moderate-content' ? await moderateContent(call,input)
       : operation === 'stage-publication' ? await publishPackage(call,input,{stageOnly:true})

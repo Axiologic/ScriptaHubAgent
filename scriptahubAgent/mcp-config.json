@@ -672,6 +672,7 @@
           "batchId": {
             "type": "string"
           },
+          "recheckIntake": { "type": "boolean" },
           "taskType": {
             "type": "string",
             "enum": [

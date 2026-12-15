@@ -332,11 +332,22 @@ async function reviewItem(directory, control, decision) {
   return { submissionId: control.id, createdAt: control.createdAt, kind: control.metadata.kind, state: decision.state, findings };
 }
 
-export async function processQuarantine({ dataDir, store, policy, queue, inspect, after, scan = inspectSubmission, lock = withFileLock, resolveActor = resolveSubmissionActor }) {
+export async function pendingBookScanIds(dataDir, cutoff) {
+  const root = path.join(dataDir, 'security-firewall-input');
+  const ids = await fs.readdir(root).catch(error => error.code === 'ENOENT' ? [] : Promise.reject(error));
+  const pending = [];
+  for (const id of ids.filter(id => submissionIdPattern.test(id)).sort()) {
+    const input = await fs.stat(path.join(root,id,'input.json')).catch(missing);
+    if (input?.isFile() && input.mtimeMs <= cutoff) pending.push(id);
+  }
+  return pending;
+}
+
+export async function processQuarantine({ dataDir, store, policy, queue, inspect, after, submissionIds, scan = inspectSubmission, lock = withFileLock, resolveActor = resolveSubmissionActor }) {
   if (!['add-books', 'edit-book'].includes(queue) || typeof inspect !== 'boolean'
       || (after != null && !submissionIdPattern.test(after))) throw Error('Invalid intake queue');
   const root = quarantineFolder(dataDir);
-  const items = await fs.readdir(root).catch(error => error.code === 'ENOENT' ? [] : Promise.reject(error));
+  const items = submissionIds ?? await fs.readdir(root).catch(error => error.code === 'ENOENT' ? [] : Promise.reject(error));
   let deferred = 0;
   let awaitingReview = 0;
   const reviewItems = [];
@@ -358,7 +369,10 @@ export async function processQuarantine({ dataDir, store, policy, queue, inspect
         }
         continue;
       }
-      const outcome = await lock(path.join(directory, scanLock), () => inspectOne({ directory, dataDir, store, policy, inspect, scan, resolveActor }));
+      const outcome = await lock(path.join(directory, scanLock), async () => {
+        if (submissionIds && !await fs.stat(path.join(dataDir,'security-firewall-input',id,'input.json')).catch(missing)) return;
+        return inspectOne({ directory, dataDir, store, policy, inspect, scan, resolveActor });
+      });
       if (outcome === 'review' || outcome === 'rejected') {
         if (outcome === 'review') awaitingReview++;
         const item = await reviewItem(directory, record, await readDecision(directory));

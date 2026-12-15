@@ -1,3 +1,4 @@
+import { createBatchIntakeTable } from './batch-intake.mjs';
 import {activeModerationArtifact, approvedArtifactFile, artifactFileReview, clearModerationArtifact, createModerationArtifactTables, moderationArtifact} from './moderation-artifacts.mjs';
 import { blockedMessage, categories, policyVersion, portableVisualKey, prepareReviewUnits } from './content-moderation.mjs';
 import { approvedAnnotations, editionAnnotations } from './annotations.mjs';
@@ -59,6 +60,7 @@ export class TaskExecution {
         execution_id TEXT NOT NULL, reason TEXT NOT NULL, created_at TEXT NOT NULL,
         PRIMARY KEY(batch_id,task_id), FOREIGN KEY(batch_id,task_id) REFERENCES task_batch_items(batch_id,task_id));
       CREATE UNIQUE INDEX IF NOT EXISTS task_batch_exclusive ON task_batch_items(task_id) WHERE released=0;`);
+    createBatchIntakeTable(store.db);
     store.db.exec(`CREATE TABLE IF NOT EXISTS task_moderation (
       execution_id TEXT NOT NULL REFERENCES task_executions(id), stage TEXT NOT NULL,
       policy_version INTEGER NOT NULL, package_digest TEXT NOT NULL DEFAULT '',

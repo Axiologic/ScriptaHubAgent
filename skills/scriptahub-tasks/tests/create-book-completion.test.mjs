@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { completeCreateBookPhase } from '../scripts/create-book-completion.mjs';
+import { completeCreateBookPhase, resumeCreateBookPhase } from '../scripts/create-book-completion.mjs';
 import { atomicJson, writeHandoff } from '../scripts/workflow-checks.mjs';
 
 test('phase completion persists an identified handoff before the next phase reads it, without a runtime token', async t => {
@@ -233,4 +233,36 @@ test('multilingual summary requires the accepted output and passing receipt for 
   await completeDraft();
   await write('sources/generated.html', '<main>Changed after audit</main>');
   await assert.rejects(completeDraft, /changed en source/);
+});
+
+
+test('resume-book reads service status once and finalizes only its own phase', async t => {
+  const previous = process.cwd();
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'book-resume-'));
+  process.chdir(root);
+  t.after(async () => {
+    process.chdir(previous);
+    await fs.rm(root, {recursive:true, force:true});
+  });
+  const directory = 'tasks/one';
+  const task = {taskId:'one', executionId:'execution-one', runId:'run-one', bookId:'book-one', type:'scriptahub.manuscript'};
+  await atomicJson(directory + '/run-state/claimed.json', {task});
+  const handoffPath = directory + '/run-state/handoff.json';
+  await atomicJson(handoffPath, {step:'select-task', context:{...task}});
+  let calls = 0;
+  const call = (tool, args) => {
+    calls++;
+    assert.equal(tool,'scriptahub_task_status');
+    assert.deepEqual(args,{executionId:task.executionId});
+    return {...task,state:'running'};
+  };
+  const result = await resumeCreateBookPhase({directory},call);
+  assert.equal(calls,1);
+  assert.deepEqual(result,{handoffPath,completionPath:directory + '/run-state/completed/resume-book.json',processingMode:'process'});
+  assert.equal(JSON.parse(await fs.readFile(handoffPath,'utf8')).step,'resume-book');
+  assert.deepEqual(await fs.readdir(directory + '/run-state/completed'),['resume-book.json']);
+
+  await assert.rejects(completeCreateBookPhase({directory,step:'comprehensive-summary'},call,{checkPredecessor:true}),
+    /prepare-manuscript[.]json/);
+  assert.equal(calls,1);
 });

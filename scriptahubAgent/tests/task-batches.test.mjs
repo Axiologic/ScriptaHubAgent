@@ -345,3 +345,50 @@ test('a strict service refusal during exhausted-batch cleanup preserves the acti
   assert.equal(f.service.status(executor,{executionId:claimed.task.executionId}).state,'running');
   assert.equal(f.service.snapshot(executor,{batchId:initial.batchId,taskType:'add-book'}).closed,false);
 });
+
+test('add-books takes a newly cleared scan once before closing the original batch', async t => {
+  const {runBatchOperation} = await import('../../skills/scriptahub-tasks/scripts/task-batch.mjs');
+  const {recheckBatchIntake} = await import('../batch-intake.mjs');
+  const f = await fixture(t);
+  const ready = crypto.randomUUID(), slow = crypto.randomUUID(), late = crypto.randomUUID();
+  const scanRoot = path.join(f.root,'security-firewall-input');
+  const stageInput = async (id, when) => {
+    const dir = path.join(scanRoot,id);
+    await fs.mkdir(dir,{recursive:true});
+    const manifest = path.join(dir,'input.json');
+    await fs.writeFile(manifest,'{}');
+    await fs.utimes(manifest,when,when);
+  };
+  await stageInput(ready,new Date(0));
+  await stageInput(slow,new Date(0));
+  const methods = {scriptahub_task_batch_snapshot:'snapshot',scriptahub_task_batch_close:'closeBatch',
+    scriptahub_task_batch_settle:'settle',scriptahub_task_claim:'claim'};
+  let rechecks = 0;
+  const inspect = async ({submissionIds}) => {
+    rechecks++;
+    assert.deepEqual(new Set(submissionIds),new Set([ready,slow]));
+    f.store.submit({id:ready,owner:'user:owner',createdAt:new Date().toISOString(),
+      metadata:{kind:'manuscript',values:{title:'Ready from firewall'}},files:[]});
+  };
+  const run = (op,input={}) => runBatchOperation(async (tool,args) => {
+    if (args.recheckIntake) return recheckBatchIntake(f.service,executor,args,{inspect,policy:async()=>({})});
+    return f.service[methods[tool]](executor,args);
+  },op,input,{root:f.root});
+  const first = f.add('book-proposal');
+  const initial = await run('batch-start',{taskType:'add-book'});
+  await stageInput(late,new Date(Date.now()+60_000));
+  const arrival = f.add('book-proposal');
+  const claimed = await run('batch-next');
+  assert.equal(claimed.task.taskId,first.task.id);
+  assert.equal(rechecks,0);
+  f.service.finish(executor,{executionId:claimed.task.executionId,state:'failed',error:'Terminal test result'});
+  const newlyReady = await run('batch-next');
+  assert.equal(newlyReady.batchId,initial.batchId);
+  assert.equal(newlyReady.task.taskId,ready);
+  assert.equal(rechecks,1);
+  f.service.finish(executor,{executionId:newlyReady.task.executionId,state:'failed',error:'Terminal test result'});
+  const closed = await run('batch-next');
+  assert.equal(closed.closed,true);
+  assert.equal(rechecks,1);
+  assert.deepEqual(f.service.snapshot(executor,{batchId:'later-batch',taskType:'add-book'}).taskIds,[arrival.task.id]);
+});

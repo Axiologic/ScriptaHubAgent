@@ -19,6 +19,15 @@ test('only requested translation may branch and every publication path passes va
   assert.equal(paths.filter(path=>path.includes('translate-resources')).length,1,'translation must be bypassable');
   const stages=['comprehensive-summary','relevant-keywords','shared-editorial-analysis','marketing-summary','short-description'];
   const required=['resume-book','prepare-manuscript',...stages,'process-content','review-correct','export-book-pdf','validate-final','publish-result','book-result'];
+  const resume = graph.tasks.find(node => node.id === 'resume-book');
+  assert.match(resume.prompt, /scripts\/run[.]mjs resume-book/);
+  assert.match(resume.prompt, /End this phase immediately/);
+  assert.ok(!resume.skillsets.some(skill => skill.endsWith('/doc2pdf')));
+  assert.ok(graph.tasks.find(node => node.id === 'prepare-manuscript').skillsets.includes('ScriptaHubAgent/doc2pdf'));
+  for (const phase of graph.tasks.filter(node => node.id !== 'resume-book')) {
+    assert.match(phase.prompt, /It is the last operation of this phase/);
+  }
+
   for(const path of paths)assert.deepEqual(path.filter(id=>id!=='translate-resources'),required);
   const translated=paths.find(path=>path.includes('translate-resources'));
   assert.ok(translated.indexOf('process-content')<translated.indexOf('translate-resources'));
