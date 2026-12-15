@@ -231,7 +231,7 @@ function os2Table(tables, { bold = false, italic = false } = {}) {
   return table;
 }
 
-function unicodeCmap(cmap) {
+function unicodeCmap(cmap, pdfEncoding) {
   if (!cmap || cmap.length < 4) return cmap;
   const n = cmap.readUInt16BE(2);
   let unicode = false, mac = null;
@@ -242,12 +242,23 @@ function unicodeCmap(cmap) {
     if (platform === 3 && (encoding === 1 || encoding === 10) || platform === 0) unicode = true;
     if (platform === 1 && encoding === 0 && format === 0 && cmap.length >= offset + 262) mac = cmap.subarray(offset + 6, offset + 262);
   }
-  if (unicode || !mac) return cmap;
+  if (!mac || (unicode && !pdfEncoding)) return cmap;
   const pairs = [];
-  for (let code = 0; code < 256; code++) {
-    const glyph = mac[code];
-    if (!glyph) continue;
-    pairs.push([code < 128 ? code : macRoman[code - 128], glyph]);
+  if (pdfEncoding) {
+    const mapped = new Map();
+    for (const [code, character] of pdfEncoding) {
+      const glyph = mac[code];
+      if (!glyph) return null;
+      if (mapped.has(character) && mapped.get(character) !== glyph) return null;
+      mapped.set(character, glyph);
+    }
+    pairs.push(...mapped);
+  } else {
+    for (let code = 0; code < 256; code++) {
+      const glyph = mac[code];
+      if (!glyph) continue;
+      pairs.push([code < 128 ? code : macRoman[code - 128], glyph]);
+    }
   }
   pairs.sort((a, b) => a[0] - b[0]);
   const segments = [];
@@ -270,6 +281,12 @@ function unicodeCmap(cmap) {
     table.writeUInt16BE(s.start, 16 + segCount * 2 + i * 2);
     table.writeUInt16BE((s.startGlyph - s.start) & 0xffff, 16 + segCount * 4 + i * 2);
   });
+  if (pdfEncoding) {
+    const header = Buffer.alloc(12);
+    header.writeUInt16BE(1, 2);
+    header.writeUInt16BE(3, 4); header.writeUInt16BE(1, 6); header.writeUInt32BE(12, 8);
+    return Buffer.concat([header, table]);
+  }
   const header = Buffer.alloc(4 + (n + 1) * 8);
   header.writeUInt16BE(n + 1, 2);
   header.writeUInt16BE(3, 4); header.writeUInt16BE(1, 6); header.writeUInt32BE(cmap.length + 8, 8);
@@ -358,11 +375,44 @@ export function browserLoadableTrueType(bytes, flags = {}) {
     tables.push({ tag, data: Buffer.from(input.subarray(start, start + length)) });
   }
   const cmap = tables.find(t => t.tag === 'cmap');
-  if (cmap) cmap.data = unicodeCmap(cmap.data);
+  if (flags.pdfEncoding && !cmap) return null;
+  if (cmap) {
+    const data = unicodeCmap(cmap.data, flags.pdfEncoding);
+    if (!data || (flags.pdfEncoding && data === cmap.data)) return null;
+    cmap.data = data;
+  }
   const name = tables.find(t => t.tag === 'name');
   if (name) name.data = windowsNameTable(name.data);
   if (!tables.some(t => t.tag === 'OS/2')) tables.push({ tag: 'OS/2', data: os2Table(tables, flags) });
   return rebuildTrueType(tables);
+}
+
+// Simple symbolic PDF fonts may index glyphs by PDF character code in a Mac
+// cmap. ToUnicode supplies the actual characters when exporting to the web.
+export function simplePdfEncoding(cmap, first, last) {
+  if (!Number.isInteger(first) || !Number.isInteger(last) || first < 0 || last > 255 || first > last) return null;
+  const pairs = new Map();
+  const add = (code, value) => {
+    if (value >= 0xffff || (value >= 0xd800 && value <= 0xdfff) || pairs.has(code)) return false;
+    pairs.set(code, value);
+    return true;
+  };
+  const blocks = cmap.matchAll(/\b(\d+)\s+beginbf(char|range)\s+([\s\S]*?)\bendbf\2\b/g);
+  for (const [, count, kind, body] of blocks) {
+    const entry = kind === 'char' ? /<([\da-f]{2})>\s*<([\da-f]{4})>/gi : /<([\da-f]{2})>\s*<([\da-f]{2})>\s*<([\da-f]{4})>/gi;
+    const entries = [...body.matchAll(entry)];
+    if (entries.length !== Number(count) || body.replace(entry, '').trim()) return null;
+    for (const [, start, endOrValue, value] of entries) {
+      const from = parseInt(start, 16), to = value ? parseInt(endOrValue, 16) : from;
+      if (to < from) return null;
+      for (let code = from; code <= to; code++) {
+        if (!add(code, parseInt(value ?? endOrValue, 16) + code - from)) return null;
+      }
+    }
+  }
+  // Code zero may be reserved for .notdef and absent from ToUnicode.
+  for (let code = Math.max(1, first); code <= last; code++) if (!pairs.has(code)) return null;
+  return pairs.size ? pairs : null;
 }
 
 export async function extractFonts(path, qpdf, destination) {
@@ -381,8 +431,17 @@ export async function extractFonts(path, qpdf, destination) {
     const extension = descriptor['/FontFile2'] ? 'ttf' : 'otf';
     const extracted = (await run('qpdf', [`--show-object=${stream.split(' ')[0]}`, '--filtered-stream-data', path], { encoding: 'buffer' })).stdout;
     const flags = emphasis(name);
+    const symbolic = font['/Subtype'] === '/TrueType' && (descriptor['/Flags'] & 4) !== 0;
+    if (symbolic) {
+      const unicode = font['/ToUnicode'];
+      if (!unicode || font['/Encoding']) continue;
+      const cmap = (await run('qpdf', [`--show-object=${unicode.split(' ')[0]}`, '--filtered-stream-data', path])).stdout;
+      flags.pdfEncoding = simplePdfEncoding(cmap, font['/FirstChar'], font['/LastChar']);
+      if (!flags.pdfEncoding) continue;
+    }
     const bytes = extension === 'ttf' ? browserLoadableTrueType(extracted, flags) : extracted;
-    const digest = createHash('sha256').update(extracted).digest('hex').slice(0, 12);
+    if (!bytes) continue;
+    const digest = createHash('sha256').update(symbolic ? bytes : extracted).digest('hex').slice(0, 12);
     const familyName = name.split('+').at(-1).replace(/[-_ ]?(?:regular|roman|bold|semibold|demibold|italic|oblique)$/i, '').toLowerCase();
     const familyDigest = createHash('sha256').update(familyName).digest('hex').slice(0, 12);
     await writeFile(resolve(destination, `font-${digest}.${extension}`), bytes);

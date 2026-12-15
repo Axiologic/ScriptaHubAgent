@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkAssets } from '../src/pdf2html/conversion-checks.mjs';
-import { inspectSource, emphasis, browserLoadableTrueType } from '../src/pdf2html/source.mjs';
+import { inspectSource, emphasis, browserLoadableTrueType, simplePdfEncoding } from '../src/pdf2html/source.mjs';
 import { captionIsBelow } from '../src/pdf2html/images.mjs';
 import { parseHtml } from '../src/pdf2html/dom.mjs';
 import { inferLanguage, expandInputs, convertMany } from '../src/pdf2html/batch.mjs';
@@ -35,6 +35,37 @@ test('TrueType streams missing OS/2 receive a Chromium-loadable table',()=>{
   for(let i=0;i<count;i++)tags.push(out.subarray(12+i*16,16+i*16).toString('ascii'));
   assert(tags.includes('OS/2'));
   assert.equal(browserLoadableTrueType(out,{bold:true}).length,out.length);
+});
+test('symbolic TrueType exports PDF codes as their declared Unicode characters',()=>{
+  const cmap = Buffer.alloc(274);
+  cmap.writeUInt16BE(1, 2);
+  cmap.writeUInt16BE(1, 4);
+  cmap.writeUInt32BE(12, 8);
+  cmap.writeUInt16BE(262, 14);
+  cmap[18 + 5] = 5;
+  cmap[18 + 10] = 10;
+  cmap[18 + 32] = 32;
+  const stream = Buffer.alloc(28 + cmap.length);
+  stream.writeUInt32BE(0x00010000, 0);
+  stream.writeUInt16BE(1, 4);
+  stream.write('cmap', 12);
+  stream.writeUInt32BE(28, 20);
+  stream.writeUInt32BE(cmap.length, 24);
+  cmap.copy(stream, 28);
+  const pdfEncoding = simplePdfEncoding('3 beginbfchar\n<05> <0020>\n<0A> <002E>\n<20> <0067>\nendbfchar', 5, 5);
+  const rebuilt = browserLoadableTrueType(stream, {pdfEncoding});
+  const table = rebuilt.readUInt32BE(36);
+  const format4 = table + rebuilt.readUInt32BE(table + 8);
+  assert.equal(rebuilt.readUInt16BE(table + 2), 1);
+  assert.equal(rebuilt.readUInt16BE(format4), 4);
+  const segments = rebuilt.readUInt16BE(format4 + 6) / 2;
+  const glyphAt = index => (rebuilt.readUInt16BE(format4 + 16 + segments * 2 + index * 2) +
+    rebuilt.readUInt16BE(format4 + 16 + segments * 4 + index * 2)) & 0xffff;
+  assert.deepEqual([glyphAt(0), glyphAt(1), glyphAt(2)], [5, 10, 32]);
+  assert.equal(browserLoadableTrueType(stream, {pdfEncoding: new Map([[99, 32]])}), null);
+  assert.deepEqual([...simplePdfEncoding('1 beginbfrange\n<01> <03> <0041>\nendbfrange', 1, 3)], [[1, 65], [2, 66], [3, 67]]);
+  assert.equal(simplePdfEncoding('1 beginbfchar\n<01> <00660069>\nendbfchar', 1, 1), null);
+  assert.equal(simplePdfEncoding('1 beginbfchar\n<01> <0041>\nendbfchar', 1, 2), null);
 });
 test('caption position uses source lines',()=>{
   assert.equal(captionIsBelow([{text:'Figure 1. A diagram',top:80}],'Figure 1. A diagram',100,300),false);

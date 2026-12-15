@@ -501,7 +501,7 @@ export class DashboardStore {
     const visibleBook = book => !catalogueIds || catalogueIds.has(book.id)
       || (book.origin === 'created' && book.revision === 0);
     const books = this.db.prepare(`SELECT b.*, c.id AS creation_id, c.kind AS creation_kind,
-      t.state AS creation_state, t.error AS creation_error,
+      t.id AS creation_task_id, t.state AS creation_state, t.error AS creation_error,
       ${publicationQueued} AS creation_publication_queued
       FROM books b LEFT JOIN changes c ON c.id=(SELECT initial.id FROM changes initial
         WHERE initial.book_id=b.id AND initial.kind IN ('book-proposal','manuscript','fork')
@@ -511,9 +511,9 @@ export class DashboardStore {
       WHERE ? OR b.owner=? OR EXISTS (SELECT 1 FROM collaborators member WHERE member.book_id=b.id AND member.user_id=?)
       ORDER BY b.created_at DESC,b.rowid DESC`).all(Number(canManageTasks), user.id, user.id)
       .filter(visibleBook)
-      .map(({creation_id,creation_kind,creation_state,creation_error,creation_publication_queued,...book})=>({
+      .map(({creation_id,creation_kind,creation_task_id,creation_state,creation_error,creation_publication_queued,...book})=>({
         ...book,
-        ...(creation_id && {creation:{kind:creation_kind,state:creation_state,error:creation_error,publicationQueued:Boolean(creation_publication_queued),
+        ...(creation_id && {creation:{kind:creation_kind,taskId:creation_task_id,state:creation_state,error:creation_error,publicationQueued:Boolean(creation_publication_queued),
           cycle:this.canManageBook(book,user) ? this.cycles.present(this.cycles.read(creation_id)) : null}})
       }));
     const changes = this.db.prepare(`SELECT c.*,b.title,b.owner,b.revision AS book_revision,t.state AS processing_state,t.updated_at AS processing_updated_at, t.error AS processing_error,

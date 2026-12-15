@@ -330,7 +330,7 @@ function bookCard(book, edition, editionCycle, requests, pending = []) {
     }
   }
   const editionMessages = edition && (edition.pendingCount > 0 || edition.activeTask || edition.activeAnimation || editionCycle)
-    && appendEditionActions(actions, edition, editionCycle);
+    && appendEditionActions(actions, edition, editionCycle, publishedBook ? null : creation?.taskId);
   const notices = element('div', undefined, 'dashboard-book-notices');
   if (!publishedBook && (status || cycle?.phase === 'retryable' || creation?.error)) {
     const notice = element('div', undefined, 'dashboard-book-notice');
@@ -727,7 +727,7 @@ async function requestEdition(bookId) {
   if(!editionSubmissionIds.has(bookId))editionSubmissionIds.set(bookId,newSubmissionId());
   if(await mutate('/editions',{bookId,submissionId:editionSubmissionIds.get(bookId),confirmedCost}))editionSubmissionIds.delete(bookId);
 }
-function appendEditionActions(actions, edition, cycle) {
+function appendEditionActions(actions, edition, cycle, creationTaskId) {
   const messages = element('div', undefined, 'dashboard-book-notice');
   messages.id = `dashboard-edition-status-${edition.bookId}`;
   messages.dataset.tone = cycle?.issue ? (cycle.missing ? 'warning' : 'error') : 'info';
@@ -736,7 +736,7 @@ function appendEditionActions(actions, edition, cycle) {
     const status = animation.publicationQueued ? 'Awaiting publication' : states[animation.state];
     messages.append(element('p', t('Book animation') + ' · ' + t(status), 'dashboard-meta'));
   }
-  if (edition.activeTask) {
+  if (edition.activeTask && edition.activeTask.id !== creationTaskId) {
     const label = edition.activeTask.state === 'running' && edition.activeTask.publicationQueued
       ? 'Awaiting publication' : 'An edition is already pending or running.';
     messages.append(element('p', t(label), 'dashboard-meta'));
@@ -751,7 +751,7 @@ function appendEditionActions(actions, edition, cycle) {
     messages.append(element('p', t('Edition cost: {count} credits', {count:cycle?.cost ?? (data.pointsPolicy?.editionCost || 0)}), 'dashboard-meta'));
   }
   if (edition.pendingCount > 0) actions.append(submit);
-  return messages;
+  return messages.childElementCount ? messages : null;
 }
 
 function groupRequests(changes) {
