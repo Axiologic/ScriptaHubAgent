@@ -40,6 +40,7 @@ export async function recheckBatchIntake(service, executor, {batchId, taskType},
     if (read.get(batchId).finished || service.batch(executor,batchId).closed_at) return;
     const queued = db.prepare(`SELECT t.id FROM tasks t JOIN changes c ON c.id=t.change_id
       WHERE t.change_id=? AND t.state='queued' AND c.state='accepted' AND t.kind IN ('manuscript','book-proposal','fork')
+      AND NOT EXISTS (SELECT 1 FROM document_enrollments d WHERE d.submission_id=t.change_id)
       AND NOT EXISTS (SELECT 1 FROM approval_cycles ac WHERE ac.task_id=t.id AND ac.phase<>'active')
       AND NOT EXISTS (SELECT 1 FROM task_batch_items i WHERE i.task_id=t.id AND (i.released=0 OR i.batch_id=?))
       ORDER BY t.created_at,t.rowid`);
