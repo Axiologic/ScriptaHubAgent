@@ -1,3 +1,4 @@
+import { wordConversion } from '../manuscript-conversion.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -18,7 +19,7 @@ import { sha256 } from '../publication-transfer.mjs';
 import { sealRecord } from '../record-integrity.mjs';
 const exec = promisify(execFile), agent = 'agent:test/processor';
 process.env.SCRIPTA_RECORD_KEY = 'publication-tests-record-key-012345678901234567890';
-async function fixture(t, { kind = 'manuscript', manageApprovals = false, coverMode, coverImage, approvePackage = true } = {}) {
+async function fixture(t, { kind = 'manuscript', manageApprovals = false, coverMode, coverImage, wordSource, approvePackage = true } = {}) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(),'scripta-publication-'));
   const remote = path.join(root,'remote.git'), seed = path.join(root,'seed'), data = path.join(root,'data');
   const git = async (cwd,...args) => (await exec('git',args,{cwd,env:{...process.env,GIT_CONFIG_GLOBAL:'/dev/null',GIT_CONFIG_NOSYSTEM:'1',GIT_AUTHOR_NAME:'Test',GIT_AUTHOR_EMAIL:'test@example.test',GIT_COMMITTER_NAME:'Test',GIT_COMMITTER_EMAIL:'test@example.test'}})).stdout.trim();
@@ -33,7 +34,7 @@ async function fixture(t, { kind = 'manuscript', manageApprovals = false, coverM
   const source = Buffer.from('%PDF-1.7\nOriginal manuscript\n');
   const submitted = store.submit(sealRecord({id:crypto.randomUUID(),owner:'user:owner',contact:{email:'owner@example.test'},
     metadata:{kind,language:'en',values:{description:kind==='book-proposal'?'A book about gardens':'Process the original manuscript',...(coverMode?{coverMode}:{})}},
-    files:[...(kind==='manuscript'?[{name:crypto.randomUUID()+'.pdf',originalName:'source.pdf',sha256:sha256(source)}]:[]),
+    files:[...(kind==='manuscript'?[{name:crypto.randomUUID()+(wordSource?'.docx':'.pdf'),originalName:wordSource?'source.docx':'source.pdf',sha256:sha256(wordSource ?? source)}]:[]),
       ...(coverImage?[{role:'cover',name:crypto.randomUUID()+'.png',originalName:'cover.png',sha256:sha256(coverImage)}]:[])],createdAt:new Date().toISOString(),state:'received',task:null}));
   const task = service.claim(agent,{runId:'run-publication',taskType:kind}).task;
   service.saveModeration(task.executionId,'submission');
@@ -654,6 +655,43 @@ test('a conflicting change to the current book restores a paid edition before re
   assert.deepEqual(operations,[['debit',8],['refund',8]]);
   assert.equal(notices.filter(subject => subject.endsWith('Request restored')).length,1);
   assert.notEqual(f.store.transaction(() => f.store.cycles.retry(user,request.id,1)).taskId,task.taskId);
+});
+
+test('a DOCX manuscript publishes only its verified conversion as a download PDF', async t => {
+  const f = await fixture(t, {wordSource: Buffer.from('Uploaded DOCX bytes'), approvePackage:false});
+  const execution = f.task.executionId;
+  const pdfPath = f.directory + '/en/book.pdf';
+  const pdfSha256 = sha256(f.files.get(pdfPath));
+  const prepare = () => f.publisher.prepare(agent, f.input, f.config);
+  assert.throws(prepare, /verified manuscript PDF/);
+
+  const cwd = '/workspace/book', prefix = 'tasks/' + f.task.taskId + '/';
+  const request = {skill:'doc2pdf', virtualCwd:cwd,
+    args:['convert', prefix+'source.docx', '--output='+cwd+'/'+prefix+'converted.pdf']};
+  const sourceSha256 = f.task.files[0].sha256;
+  const evidence = wordConversion(request, f.task.taskId, [{path:'source.docx',sha256:sourceSha256}],
+    [{path:'converted.pdf', sha256:pdfSha256}]);
+  assert.deepEqual(evidence, {sourceSha256,pdfSha256});
+  assert.equal(wordConversion(request, f.task.taskId, [], [{path:'converted.pdf',sha256:pdfSha256}]), null);
+  new ProcessingStore(f.service);
+  const insert = f.store.db.prepare(`INSERT INTO task_processing_jobs
+    (execution_id,job_id,executor_agent_id,request,digest,state,runtime_id,exit_code,created_at,updated_at,manuscript_conversion)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?)`);
+  const addJob = (id, state, conversion) => insert.run(execution,id,agent,JSON.stringify(request),id,state,
+    'runtime',state==='succeeded'?0:1,'now','now',JSON.stringify(conversion));
+  addJob('failed','failed',evidence);
+  addJob('unrelated','succeeded',{...evidence,sourceSha256:'0'.repeat(64)});
+  assert.throws(prepare, /verified manuscript PDF/);
+  addJob('converted','succeeded',evidence);
+  prepare();
+
+  assert.ok([...f.files.keys()].every(name => !name.endsWith('.docx')));
+  const manifest = JSON.parse(f.publisher.row(execution).manifest);
+  const target = publicationTarget(f.input.catalogue, 'main');
+  assert.deepEqual(manifest.verifiedPdfHashes,[pdfSha256]);
+  checkPublicationPackage(manifest,target,f.files,f.previous);
+  assert.throws(() => checkPublicationPackage({...manifest,verifiedPdfHashes:['0'.repeat(64)]},target,f.files,f.previous),
+    /verified source manuscript PDF/);
 });
 
 test('scope checks refuse other books, unrelated files and a missing original manuscript', async t => {

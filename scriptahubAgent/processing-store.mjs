@@ -16,7 +16,7 @@ export function createProcessingTables(store) {
     created_at TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY(execution_id,job_id));
     CREATE UNIQUE INDEX IF NOT EXISTS task_processing_active ON task_processing_jobs(execution_id)
       WHERE state IN (${active});`);
-  for (const [name,definition] of [['result_digest','TEXT'],['diagnostics_complete','INTEGER'],
+  for (const [name,definition] of [['manuscript_conversion','TEXT'],['result_digest','TEXT'],['diagnostics_complete','INTEGER'],
     ['cleanup_requested','INTEGER NOT NULL DEFAULT 0'],['released_at','TEXT']]) {
     if(store.db.prepare('PRAGMA table_info(task_processing_jobs)').all().some(column=>column.name===name))continue;
     try {store.db.exec(`ALTER TABLE task_processing_jobs ADD COLUMN ${name} ${definition}`);}

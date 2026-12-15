@@ -1,3 +1,4 @@
+import { wordConversion } from './manuscript-conversion.mjs';
 import {INPUT_CACHE_CHANGED,ProcessingInputCache,inputCacheBytes} from './processing-input-cache.mjs';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -481,8 +482,12 @@ export class ProcessingService {
     count(directory);
     const exitCode=Number.isInteger(code)?code:null;
     const resultDigest=this.resultDigest(row,state,exitCode,reason,files);
-    this.store.transaction(()=>this.store.db.prepare('UPDATE task_processing_jobs SET state=?,reason=?,exit_code=?,reserved_bytes=?,result_digest=?,diagnostics_complete=?,updated_at=? WHERE execution_id=? AND job_id=?')
-      .run(state,reason,exitCode,bytes,resultDigest,complete?1:0,time(),row.execution_id,row.job_id));
+    const request = JSON.parse(row.request);
+    const conversion = state === 'succeeded' && complete && request.skill === 'doc2pdf' && request.args[0] === 'convert'
+      ? wordConversion(request, this.tasks.execution(row.executor_agent_id, row.execution_id).task_id, this.manifest(row).entries, files)
+      : null;
+    this.store.transaction(()=>this.store.db.prepare('UPDATE task_processing_jobs SET state=?,reason=?,exit_code=?,reserved_bytes=?,result_digest=?,diagnostics_complete=?,manuscript_conversion=?,updated_at=? WHERE execution_id=? AND job_id=?')
+      .run(state,reason,exitCode,bytes,resultDigest,complete?1:0,conversion && JSON.stringify(conversion),time(),row.execution_id,row.job_id));
   }
   resultDigest(row,state,exitCode,reason,files,ignoreLogErrors=false) {
     const directory=this.directory(row),logs={};

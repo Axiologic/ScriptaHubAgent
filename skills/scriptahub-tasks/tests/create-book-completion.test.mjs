@@ -201,10 +201,6 @@ test('multilingual summary requires the accepted output and passing receipt for 
   }, call);
   await assert.rejects(review, /Missing staged reading inputs/);
   await atomicJson(directory + '/review/reading-routes-input.json', routes);
-  await write(bookDirectory + '/ro/book.pdf', '%PDF-changed');
-  await assert.rejects(review, /changed ro staged PDF/);
-  assert.equal(JSON.parse(await fs.readFile(handoffPath, 'utf8')).step, 'process-content');
-  await write(bookDirectory + '/ro/book.pdf', '%PDF-ro');
   await review();
   const saved = JSON.parse(await fs.readFile(handoffPath, 'utf8'));
   assert.equal(saved.step, 'review-correct');

@@ -93,7 +93,7 @@ function generatedCssEvidence(audit) {
   return resources;
 }
 
-export async function verifySourceAudit(directory, source, reference, pdf) {
+export async function verifySourceAudit(directory, source, reference, pdf, checkedPdfHash) {
   const report = reference?.path;
   const auditDirectory = directory + '/validation/source-layout/' + source.language + '/';
   if (typeof report !== 'string' || !report.startsWith(auditDirectory) || !report.endsWith('/report.json')
@@ -128,7 +128,7 @@ export async function verifySourceAudit(directory, source, reference, pdf) {
   const jobPath = path.posix.join(path.posix.dirname(report), 'job.json');
   const nativeJob = await jsonArtifact(jobPath);
   const referencePdf = await insideRun(pdf);
-  const referenceSha256 = hash(await fs.readFile(referencePdf));
+  const referenceSha256 = checkedPdfHash ?? hash(await fs.readFile(referencePdf));
   if (hash(await fs.readFile(await insideRun(jobPath))) !== reference.jobSha256
       || audit.scope !== 'layout_and_structure' || audit.corrections?.length || !isDeepStrictEqual(nativeJob.result, audit)
       || audit.documents?.length !== 1 || audit.documents[0].file !== html || !Array.isArray(nativeJob.inputs)
@@ -401,6 +401,13 @@ export async function verifyPackage(input,{hook=async()=>{},fetchImpl=fetch}={})
   const document = validateContentBook(JSON.parse(contents));
   if (document.id !== book.id || hash(contents) !== book.sha256) throw Error('Book metadata integrity mismatch');
   if (document.contentDirectory && document.contentDirectory + '/book.json' !== book.path) throw Error('Book metadata path mismatch');
+  if (input.prepareOnly === true) {
+    if (input.finalize || !input.directory || !destination) throw Error('Draft registration requires the pinned publication destination');
+    const report = {ok:true, draftOnly:true, executionId:input.executionId, bookId:input.bookId,
+      packageRoot:input.packageRoot, inventory:{path:input.inventory,sha256:draftSha256}};
+    await atomicJson(itemArtifact(input.directory,'package-check.json'),report);
+    return report;
+  }
   const names = await publicationFiles(collectionPath, collection, input.bookId, candidates, read);
   const files = inventory.files.filter(entry => names.has(entry.path));
   let bytes = 0;
@@ -455,12 +462,32 @@ export async function verifyPackage(input,{hook=async()=>{},fetchImpl=fetch}={})
     const entries = input.audits ?? (input.audit ? [{report: input.audit}] : []);
     if (input.audit && input.audits || !Array.isArray(entries) || !entries.length) throw Error('Provide the independent native audit reports');
     let directEditions = new Map();
+    const manuscriptPdfHashes = new Map();
     if (readers && task.type === 'scriptahub.manuscript') {
       const {context} = await jsonArtifact(itemArtifact(input.directory, 'handoff.json'), Infinity);
       if (context.executionId !== task.executionId || context.bookId !== task.bookId) {
         throw Error('Manuscript handoff belongs to another task');
       }
       directEditions = new Map(manuscriptEditions(context, input.directory ?? '.'));
+      if (input.finalize) {
+        const references = directEditions.size ? directEditions
+          : new Map([[context.editorialSource?.language ?? input.sourceLanguage, { referencePdf: context.referencePdf ?? input.referencePdf }]]);
+        const packageHashes = new Map(files.map(file => [file.path, file.sha256]));
+        for (const [language, edition] of references) {
+          const resource = document.resources[document.metadata.editions[language]?.pdf];
+          const download = resource && path.posix.join(path.posix.dirname(collectionPath), resource);
+          const reference = await fs.readFile(await insideRun(edition.referencePdf));
+          const referenceHash = hash(reference);
+          if (edition.referencePdfSha256 && referenceHash !== edition.referencePdfSha256) {
+            throw Error('Pinned manuscript source changed for ' + language);
+          }
+          if (!names.has(download) || !/\.pdf$/i.test(download) ||
+              reference.subarray(0, 5).toString() !== '%PDF-' || packageHashes.get(download) !== referenceHash) {
+            throw Error('Download PDF differs from the verified manuscript PDF for ' + language);
+          }
+          manuscriptPdfHashes.set(language, referenceHash);
+        }
+      }
       const directReaders = [...directEditions.keys()].map(language => readers.get(language));
       if (directReaders.some(name => !name) || new Set(directReaders).size !== directReaders.length) {
         throw Error('Publication must contain a distinct reader for every pinned manuscript edition');
@@ -533,10 +560,10 @@ export async function verifyPackage(input,{hook=async()=>{},fetchImpl=fetch}={})
         }
         const pdf = generated ? null : direct?.referencePdf ?? sourceContext.referencePdf;
         if (!generated && !pdf) throw Error('Missing pinned PDF for ' + language);
-        if (direct && hash(await fs.readFile(await insideRun(pdf))) !== direct.referencePdfSha256) {
+        if (direct && (manuscriptPdfHashes.get(language) ?? hash(await fs.readFile(await insideRun(pdf)))) !== direct.referencePdfSha256) {
           throw Error('Pinned manuscript PDF changed for ' + language);
         }
-        const evidence = await verifySourceAudit(input.directory, source, previous, pdf);
+        const evidence = await verifySourceAudit(input.directory, source, previous, pdf, manuscriptPdfHashes.get(language));
         const reader = readers.get(language);
         await verifyStagedSource(root, names, reader, evidence, language);
         if (generated) {
@@ -591,7 +618,7 @@ export async function verifyPackage(input,{hook=async()=>{},fetchImpl=fetch}={})
           const language = edition?.language ?? input.sourceLanguage;
           if (!readers.get(language) || !audited.includes(readers.get(language))) throw Error('Manuscript audit does not cover the published source edition: ' + language);
           const source = await insideRun(edition?.referencePdf ?? input.referencePdf);
-          const sourceSha256 = hash(await fs.readFile(source));
+          const sourceSha256 = manuscriptPdfHashes.get(language) ?? hash(await fs.readFile(source));
           if (edition && (sourceSha256 !== edition.referencePdfSha256
             || hash(await fs.readFile(await insideRun(edition.path))) !== edition.sha256)) {
             throw Error('Pinned manuscript source changed for ' + language);

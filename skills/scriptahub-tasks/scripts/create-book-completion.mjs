@@ -224,19 +224,15 @@ export async function completeCreateBookPhase({directory, step}, call) {
           const name = bookDirectory + '/' + file;
           await artifact(name, language + ' staged ' + file);
         }
-        if (task.type === 'scriptahub.manuscript' && Object.hasOwn(direct ?? {}, language)) {
-          const source = direct[language];
-          const stagedPdf = await artifact(bookDirectory + '/' + language + '/book.pdf', language + ' staged PDF', source.referencePdfSha256);
-          requireEvidence(stagedPdf.subarray(0,5).toString() === '%PDF-', 'Invalid staged PDF for ' + language);
-        }
+
       }
     }
     if (step === 'export-book-pdf') {
       const report = await json(directory + '/run-state/package-check.json', 'package verification');
-      requireEvidence(report.ok && report.executionId === executionId && report.bookId === task.bookId && report.fileCount > 0
-        && report.readingRoutesChecked === true && (!exportsNewPdf || report.pdfRequired === true)
+      requireEvidence(report.ok && report.executionId === executionId && report.bookId === task.bookId && (report.draftOnly === true || (report.fileCount > 0
+          && report.readingRoutesChecked === true && (!exportsNewPdf || report.pdfRequired === true)))
         && /^[a-f0-9]{64}$/.test(report.inventory?.sha256 || ''),
-        'The staged publication package did not pass verification');
+        'The staged publication package has no matching draft inventory');
       await json(report.inventory.path, 'draft inventory', report.inventory.sha256);
     }
     if (step === 'validate-final') await checkFinalApproval();

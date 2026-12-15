@@ -1,3 +1,4 @@
+import { manuscriptPdfHashes } from './manuscript-conversion.mjs';
 import {translationOutcome} from './translation-outcome.mjs';
 import crypto from 'node:crypto';
 import path from 'node:path';
@@ -76,8 +77,17 @@ export class PublicationTransfer {
         .get(executionId,JSON.stringify(['validate','tasks/'+task.taskId+'/working/animation.shf','--language='+validation.animationLanguage]),manifestHash);
       if (!verified) publicationError('Validate the exact SHF file for this execution before staging');
     }
+    const verifiedPdfHashes = task.type === 'scriptahub.manuscript'
+      ? manuscriptPdfHashes(this.store.db, executionId, task.files) : undefined;
+    if (verifiedPdfHashes && files.some(file => /\.docx?$/i.test(file.path))) {
+      publicationError('Keep Word manuscripts private and publish their verified PDF downloads');
+    }
+    if (verifiedPdfHashes && !files.some(file => /\.pdf$/i.test(file.path) && verifiedPdfHashes.includes(file.sha256))) {
+      publicationError('The package must contain a verified manuscript PDF');
+    }
     const cover = task.type === 'scriptahub.edit' ? task.editionCover : task.files.find(file => file.role === 'cover');
     const manifest = { executionId, catalogue, branch, baseCommit, bookId: task.bookId, taskType:task.type, coverRequired:task.type === 'scriptahub.edit' || Boolean(cover) || ['generate','upload'].includes(task.values?.coverMode),
+      ...(verifiedPdfHashes && {verifiedPdfHashes}),
       ...(task.type === 'scriptahub.animation' && {requestedLanguage:task.language}),
       ...(cover?.sha256 && {coverSourceHash:cover.sha256}),
       ...(task.type === 'scriptahub.edit' && cover?.mode && {editionCoverMode:cover.mode}),

@@ -595,7 +595,7 @@ test('each published manuscript edition requires its own pinned PDF and reader a
       const validationDir = directory + '/validation/' + language;
       const reader = bookDirectory + '/' + language + '.html';
       const html = '<link rel="stylesheet" href="' + language + '.css"><main>' + language + '</main>';
-      const pdf = 'PDF fixture ' + language;
+      const pdf = '%PDF-1.7 fixture ' + language;
       const source = sourceDir + '/source.html';
       const referencePdf = sourceDir + '/source.pdf';
       await fs.mkdir(sourceDir, {recursive: true});
@@ -608,7 +608,9 @@ test('each published manuscript edition requires its own pinned PDF and reader a
       await stage(reader, html);
       await stage(book, '<main>Book</main>');
       await stage(shortContent, '<meta name="summary-generator" content="comprehensivesummary-skill">');
-      editions[language] = {fullContent:reader, book, shortContent};
+      const download = bookDirectory + '/' + language + '.pdf';
+      await stage(download, pdf);
+      editions[language] = {fullContent:reader, book, shortContent,pdf:download};
       manuscriptEditions[language] = {language, path: source, sha256: digest(html), referencePdf, referencePdfSha256: digest(pdf)};
       const candidate = path.join(root, packageRoot, reader);
       const report = validationDir + '/report.json';
@@ -651,7 +653,9 @@ test('each published manuscript edition requires its own pinned PDF and reader a
     await save(inventory, {executionId:context.executionId, baseCommit:null, files});
     const input = {...context, directory, packageRoot, inventory, finalize:true,
       catalogue:'https://github.com/example/books/blob/main/collection.json', branch:'main'};
-    await verifyPackage({...input,finalize:false});
+    const draft = await verifyPackage({...input,finalize:false,prepareOnly:true});
+    assert.equal(draft.draftOnly, true);
+    assert.equal(draft.approval, undefined);
     await assert.rejects(verifyPackage({...input, audits:[audits[0]]}), /cover every required edition/);
     await assert.rejects(verifyPackage({...input, audits:[audits[0], {...audits[1], report:audits[0].report}]}),
       /does not cover the published source edition: ro/);
@@ -666,6 +670,19 @@ test('each published manuscript edition requires its own pinned PDF and reader a
     await verifyPackage({...input,finalize:false});
     await assert.rejects(verifyPackage({...input, audits:earlyAudits}), /resources changed for ro/);
     assert.ok((await verifyPackage({...input, audits:[earlyAudits[0], audits[1]]})).approval);
+    const downloadPath = editions.ro.pdf;
+    const mismatchedPdf = '%PDF-1.7 another file';
+    await fs.writeFile(packageRoot + '/' + downloadPath, mismatchedPdf);
+    Object.assign(files.find(file => file.path === downloadPath),
+      {size:Buffer.byteLength(mismatchedPdf), sha256:digest(mismatchedPdf)});
+    const rebuilt = schemaPackage(bookDirectory,{editions,aboutBook,keywordIds:[],keywords:emptyKeywords},files);
+    for (const [file,bytes] of Object.entries(rebuilt)) {
+      await fs.writeFile(packageRoot + '/' + file, bytes);
+      Object.assign(files.find(entry => entry.path === file), {size:Buffer.byteLength(bytes),sha256:digest(bytes)});
+    }
+    await save(inventory, {executionId:context.executionId,baseCommit:null,files});
+    await verifyPackage({...input,finalize:false,prepareOnly:true});
+    await assert.rejects(verifyPackage({...input,audits}), /Download PDF differs from the verified manuscript PDF for ro/);
     await fs.appendFile(manuscriptEditions.ro.referencePdf, 'changed');
     await assert.rejects(verifyPackage({...input, audits}), /Pinned manuscript source changed for ro/);
   } finally {

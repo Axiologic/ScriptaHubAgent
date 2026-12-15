@@ -221,7 +221,15 @@ export function checkPublicationPackage(manifest, target, bytes, oldCollection, 
   for (const name of bytes.keys()) if (name !== target.collection && name !== metadataPath && !resources.has(name)) fail(`File is outside the claimed book: ${name}`, 403);
   if (generated && !fork && manifest.sourceHashes.length) fail('A book proposal cannot replace an uploaded source manuscript');
   if (fork && manifest.sourceHashes.some(hash => [...bytes.values()].some(value => sha256(value) === hash))) fail('Publish the derived edition without copying the source HTML as a separate resource');
-  if (!editing && !generated && !manifest.sourceHashes.some(hash => [...bytes.values()].some(value => sha256(value) === hash))) fail('The package does not contain the verified source manuscript');
+  if (!editing && !generated) {
+    const verified = manifest.verifiedPdfHashes ?? manifest.sourceHashes;
+    const matches = Object.values(document.metadata.editions || {}).some(edition => {
+      const resource = document.resources[edition.pdf];
+      const pdf = resource && /\.pdf$/i.test(resource) && bytes.get(target.root + packagePath(resource));
+      return pdf && pdf.subarray(0, 5).toString() === '%PDF-' && verified.includes(sha256(pdf));
+    });
+    if (!matches) fail('The package does not contain the verified source manuscript PDF as a download');
+  }
   return collection;
 }
 
