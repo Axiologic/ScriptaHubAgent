@@ -1,6 +1,21 @@
 {
   "tools": [
     {
+      "name": "scriptahub_document_operation",
+      "description": "Internal signed text proposal operation.",
+      "command": "node",
+      "args": ["tools/document-operation.mjs"],
+      "cwd": "/code",
+      "timeoutMs": 30000,
+      "tags": ["internal"],
+      "inputSchema": {
+        "type": "object",
+        "properties": { "payload": { "type": "string", "maxLength": 525000 } },
+        "required": ["payload"],
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "workflow_intake_admit",
       "description": "Admit pending input for a ScriptaHub workflow. Called by the RoboTeam workflow engine.",
       "command": "node",

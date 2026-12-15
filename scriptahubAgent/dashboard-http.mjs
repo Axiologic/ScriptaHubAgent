@@ -173,7 +173,7 @@ export async function handleDashboard({ req, res, url, pathname, verifyUser, get
   else if (req.method === 'GET' && pathname === '/api/dashboard/intake-preview') {
     const { searchParams } = url;
     const index = searchParams.get('index');
-    result = await previewQuarantine({ dataDir, user, submissionId: searchParams.get('submissionId'),
+    result = await previewQuarantine({ dataDir, store, user, submissionId: searchParams.get('submissionId'),
       field: searchParams.get('field'), index: index === null ? NaN : Number(index), unit: Number(searchParams.get('unit') || 0) });
     if (!result) throw Object.assign(Error('The preview is no longer available.'), { status: 404 });
   }
@@ -194,7 +194,8 @@ export async function handleDashboard({ req, res, url, pathname, verifyUser, get
   } else if (req.method === 'POST') {
     const input = JSON.parse(body.toString());
     if (pathname === '/api/dashboard/intake-review') {
-      result = await decideQuarantine({ dataDir, store, policy, user, submissionId: input.submissionId, decision: input.decision });
+      result = await decideQuarantine({ dataDir, store, policy, user, submissionId: input.submissionId,
+        decision: input.decision, reviewId: input.reviewId });
     } else if (pathname === '/api/dashboard/review') result = store.decide(user, input.changeId, input.decision, input.note, input.annotationDecisions, input.attempt);
     else if (pathname === '/api/dashboard/editions') {
       const {editionCost} = policy;

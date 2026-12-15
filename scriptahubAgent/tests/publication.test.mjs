@@ -125,6 +125,33 @@ function queueSecondBook(f) {
   return next;
 }
 
+test('queue-only admission checks identity and bytes without reconciling earlier entries',async t=>{
+  const f = await fixture(t,{kind:'book-proposal'});
+  const first = f.upload();
+  const next = queueSecondBook(f);
+  const firstId = f.task.executionId, nextId = next.executionId;
+  const args = (id,digest) => ({executionId:id,packageDigest:digest,catalogue:f.input.catalogue,branch:'main'});
+  f.publisher.enqueueOnly(agent,args(firstId,first.packageDigest),f.config);
+  f.store.db.prepare("UPDATE task_publications SET commit_id=?,push_state='attempting' WHERE execution_id=?").run('a'.repeat(40),firstId);
+  const previous = f.publisher.row(firstId);
+  const digest = f.publisher.row(nextId).digest;
+  assert.throws(()=>f.publisher.enqueueOnly(agent,args(nextId,'0'.repeat(64)),f.config),/package changed/);
+  assert.throws(()=>f.publisher.enqueueOnly(agent,{...args(nextId,digest),branch:'other'},f.config),/destination changed/);
+  assert.throws(()=>f.publisher.enqueueOnly('agent:other',args(nextId,digest),f.config),/Execution not found/);
+  f.store.db.prepare('UPDATE task_publications SET lease_until=? WHERE execution_id=?').run(Date.now()+60000,nextId);
+  assert.throws(()=>f.publisher.enqueueOnly(agent,args(nextId,digest),f.config),/unavailable/);
+  f.store.db.prepare('UPDATE task_publications SET lease_until=0 WHERE execution_id=?').run(nextId);
+  f.publisher.gitFactory = () => { throw Error('Git must not run'); };
+  f.publisher.enqueueOnly(agent,args(nextId,digest),f.config);
+  const queued = f.publisher.row(nextId);
+  f.publisher.enqueueOnly(agent,args(nextId,digest),f.config);
+  assert.deepEqual(f.publisher.row(nextId),queued);
+  assert.deepEqual(f.publisher.row(firstId),previous);
+  assert.ok(queued.queued_at > previous.queued_at);
+  f.store.db.prepare('UPDATE task_publication_chunks SET data=? WHERE execution_id=? AND file_path=(SELECT file_path FROM task_publication_chunks WHERE execution_id=? LIMIT 1)').run(Buffer.from('corrupt'),nextId,nextId);
+  assert.throws(()=>f.publisher.enqueueOnly(agent,args(nextId,digest),f.config),/checksum mismatch/);
+});
+
 test('the scheduled publisher serializes one clone and preserves both validated catalogue entries across retries',async t=>{
   const f = await fixture(t,{kind:'book-proposal'});
   f.upload();

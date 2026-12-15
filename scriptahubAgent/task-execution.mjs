@@ -27,7 +27,7 @@ const taskKinds = new Map([
   ['manuscript', ['manuscript']], ['book-proposal', ['book-proposal']],
   ['add-book', ['manuscript', 'book-proposal', 'fork']], ['edit', ['edit','animation']],
 ]);
-export const executionTools = new Set(['scriptahub_task_batch_snapshot', 'scriptahub_task_batch_settle', 'scriptahub_task_batch_close', 'scriptahub_task_claim', 'scriptahub_task_status', 'scriptahub_task_document_read', 'scriptahub_task_finish', 'scriptahub_task_moderate', 'scriptahub_task_package_prepare', 'scriptahub_task_package_upload', 'scriptahub_task_publish', 'scriptahub_skills_preflight', 'scriptahub_skill_job_prepare', 'scriptahub_skill_job_upload', 'scriptahub_skill_job_start', 'scriptahub_skill_job_status', 'scriptahub_skill_job_result', 'scriptahub_skill_job_read', 'scriptahub_skill_job_cancel', 'scriptahub_skill_job_release']);
+export const executionTools = new Set(['scriptahub_document_operation', 'scriptahub_task_batch_snapshot', 'scriptahub_task_batch_settle', 'scriptahub_task_batch_close', 'scriptahub_task_claim', 'scriptahub_task_status', 'scriptahub_task_document_read', 'scriptahub_task_finish', 'scriptahub_task_moderate', 'scriptahub_task_package_prepare', 'scriptahub_task_package_upload', 'scriptahub_task_publish', 'scriptahub_skills_preflight', 'scriptahub_skill_job_prepare', 'scriptahub_skill_job_upload', 'scriptahub_skill_job_start', 'scriptahub_skill_job_status', 'scriptahub_skill_job_result', 'scriptahub_skill_job_read', 'scriptahub_skill_job_cancel', 'scriptahub_skill_job_release']);
 
 // The envelope is supplied by AgentServer only after secure-wire verification.
 // Do not call this with browser headers or client-provided identity fields.
@@ -79,7 +79,7 @@ export class TaskExecution {
   execution(executor, executionId) {
     if (!identifier(executionId)) fail('Invalid execution ID');
     const row = this.store.db.prepare(`SELECT e.*,t.state,t.change_id,t.kind,t.base_revision,t.result,t.error FROM task_executions e
-      JOIN tasks t ON t.id=e.task_id WHERE e.id=? AND e.executor_agent_id=?`).get(executionId, executor);
+      JOIN tasks t ON t.id=e.task_id WHERE e.id=? AND e.executor_agent_id=? AND NOT EXISTS (SELECT 1 FROM document_enrollments d WHERE d.submission_id=t.change_id)`).get(executionId, executor);
     return row || fail('Execution not found', 404);
   }
   present(row) {
@@ -135,7 +135,7 @@ export class TaskExecution {
       else {
         this.store.db.prepare('INSERT INTO task_batches(id,executor,task_type,created_at) VALUES(?,?,?,?)').run(batchId,executor,taskType,timestamp());
         const tasks=this.store.db.prepare(`SELECT t.id FROM tasks t JOIN changes c ON c.id=t.change_id
-          WHERE t.state='queued' AND c.state='accepted' AND t.kind IN (?,?,?) AND ${firstBookEdit}
+          WHERE t.state='queued' AND c.state='accepted' AND t.kind IN (?,?,?) AND NOT EXISTS (SELECT 1 FROM document_enrollments d WHERE d.submission_id=t.change_id) AND ${firstBookEdit}
           AND NOT EXISTS (SELECT 1 FROM approval_cycles ac WHERE ac.task_id=t.id AND ac.phase<>'active') AND NOT EXISTS
           (SELECT 1 FROM task_batch_items i WHERE i.task_id=t.id AND i.released=0) ORDER BY t.created_at,t.rowid`).all(firstKind,secondKind,thirdKind);
         const insert=this.store.db.prepare('INSERT INTO task_batch_items(batch_id,task_id,position) VALUES(?,?,?)');
@@ -203,7 +203,7 @@ export class TaskExecution {
         return {task};
       }
       const task = this.store.db.prepare(`SELECT t.* FROM tasks t JOIN changes c ON c.id=t.change_id JOIN books b ON b.id=c.book_id
-        WHERE t.state='queued' AND c.state='accepted' AND t.kind IN (?,?,?) AND ${firstBookEdit}
+        WHERE t.state='queued' AND c.state='accepted' AND t.kind IN (?,?,?) AND NOT EXISTS (SELECT 1 FROM document_enrollments d WHERE d.submission_id=t.change_id) AND ${firstBookEdit}
           AND NOT EXISTS (SELECT 1 FROM approval_cycles ac WHERE ac.task_id=t.id AND ac.phase<>'active') AND (? IS NULL OR t.id=?) AND NOT EXISTS (SELECT 1 FROM task_batch_items i WHERE i.task_id=t.id AND i.released=0 AND (? IS NULL OR i.batch_id<>?))
         ORDER BY t.created_at,t.rowid LIMIT 1`).get(firstKind, secondKind, thirdKind, taskId ?? null, taskId ?? null, batchId ?? null, batchId ?? null);
       if (!task) return { task: null };

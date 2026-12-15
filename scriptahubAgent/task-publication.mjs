@@ -4,7 +4,7 @@ import { constants } from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { PublicationTransfer, packagePath, publicationError as fail } from './publication-transfer.mjs';
+import { PublicationTransfer, packagePath, sha256, publicationError as fail } from './publication-transfer.mjs';
 import { publicationTarget, checkPublicationPackage, previousEditionPaths, verifyCatalogueBranch } from './publication-policy.mjs';
 import { publicationGit, writePackageFile, gitObjectId as objectId } from './publication-git.mjs';
 import { requireNoActiveProcessing } from './processing-store.mjs';
@@ -223,15 +223,51 @@ export class TaskPublication extends PublicationTransfer {
     return this.store.db.prepare(`SELECT p.*,e.executor_agent_id,t.state FROM task_publications p
       JOIN task_executions e ON e.id=p.execution_id JOIN tasks t ON t.id=e.task_id
       WHERE e.executor_agent_id=? AND e.finished_at IS NULL AND p.queued_at IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM tasks t JOIN document_enrollments d ON d.submission_id=t.change_id WHERE t.id=e.task_id)
       ORDER BY p.queued_at,p.rowid`).all(executor);
   }
 
   listQueued(executor) {
     const pending = this.store.db.prepare(`SELECT p.execution_id FROM task_publications p
       JOIN task_executions e ON e.id=p.execution_id WHERE e.executor_agent_id=? AND e.finished_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM tasks t JOIN document_enrollments d ON d.submission_id=t.change_id WHERE t.id=e.task_id)
       AND p.queued_at IS NULL AND (p.retry_at IS NOT NULL OR p.receipt IS NOT NULL)
       ORDER BY p.rowid`).all(executor);
     return {executions:[...pending,...this.queueRows(executor)].map(row => row.execution_id)};
+  }
+
+  // Internal admission only. Callers must supply the identity they independently validated.
+  enqueueOnly(executor, {executionId, packageDigest, catalogue, branch, author}, config) {
+    return this.store.transaction(() => {
+      this.running(executor, executionId);
+      const row = this.row(executionId);
+      if (!row || row.digest !== packageDigest || sha256(row.manifest) !== packageDigest) fail('Publication package changed',409);
+      const manifest = JSON.parse(row.manifest);
+      if (manifest.executionId !== executionId || manifest.catalogue !== catalogue || manifest.branch !== branch
+        || !config.repositories.includes(catalogue)) fail('Publication destination changed',409);
+      const target = publicationTarget(catalogue,branch);
+      const key = JSON.stringify([target.remote.toLowerCase(),target.branch]);
+      if (row.receipt || row.lease_until > Date.now()) fail('Publication is unavailable',409);
+      requireNoActiveProcessing(this.store,executionId);
+      if (!Array.isArray(manifest.files) || !manifest.files.length) fail('Invalid publication inventory',409);
+      const seen = new Set();
+      for (const entry of manifest.files) {
+        packagePath(entry.path);
+        if (seen.has(entry.path) || !Number.isSafeInteger(entry.size) || entry.size < 0 || !/^[a-f0-9]{64}$/.test(entry.sha256 || '')) fail('Invalid publication inventory',409);
+        seen.add(entry.path);
+        this.bytes(executionId,entry);
+      }
+      const uploaded = this.store.db.prepare('SELECT DISTINCT file_path FROM task_publication_chunks WHERE execution_id=?').all(executionId);
+      if (uploaded.some(({file_path}) => !seen.has(file_path))) fail('Invalid publication inventory',409);
+      if (row.queued_at !== null) {
+        if (row.target_key !== key) fail('Publication destination changed',409);
+        return;
+      }
+      const db = this.store.db;
+      const time = Math.max(Date.now(),(db.prepare('SELECT max(queued_at) AS time FROM task_publications').get().time ?? 0)+1);
+      db.prepare('UPDATE task_publications SET queued_at=?,retry_at=?,target_key=?,author=? WHERE execution_id=? AND queued_at IS NULL')
+        .run(time,time,key,author ? JSON.stringify(author) : null,executionId);
+    });
   }
 
   async queuedPublication(executor,{executionId,action,commit,author},config) {
@@ -248,6 +284,10 @@ export class TaskPublication extends PublicationTransfer {
     if (author && (typeof author.name !== 'string' || typeof author.email !== 'string'
       || !author.name.trim() || !author.email.trim() || /[<>\r\n\0]/.test(author.name + author.email))) fail('Configure the robot Git name and email',409);
     if ((action === 'enqueue' || (action === 'ready' && row.retry_at !== null)) && row.queued_at === null) {
+      if (execution.state === 'running') {
+        if (row.lease_until > Date.now()) return status();
+        this.enqueueOnly(executor,{executionId,packageDigest:row.digest,catalogue:manifest.catalogue,branch:manifest.branch,author},config);
+      } else {
       this.store.transaction(() => {
         if (!(row.retry_at !== null && execution.state === 'stop_requested')) this.running(executor,executionId);
         if (this.row(executionId).lease_until > Date.now()) return;
@@ -258,6 +298,7 @@ export class TaskPublication extends PublicationTransfer {
         db.prepare(`UPDATE task_publications SET queued_at=?,retry_at=?,target_key=?,author=? WHERE execution_id=? AND queued_at IS NULL`)
           .run(time,time,JSON.stringify([target.remote.toLowerCase(),target.branch]),author ? JSON.stringify(author) : null,executionId);
       });
+      }
       row = this.row(executionId);
       if (row.queued_at === null) return status();
     }
@@ -549,6 +590,7 @@ export class TaskPublication extends PublicationTransfer {
   async resume(loadConfig, report = console.error) {
     const rows = this.store.db.prepare(`SELECT p.execution_id,e.executor_agent_id,p.target_key,p.receipt FROM task_publications p
       JOIN task_executions e ON e.id=p.execution_id WHERE e.finished_at IS NULL AND p.queued_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM tasks t JOIN document_enrollments d ON d.submission_id=t.change_id WHERE t.id=e.task_id)
       AND (p.receipt IS NOT NULL OR p.retry_at<=? OR (p.retry_at IS NULL AND p.commit_id IS NOT NULL)) AND p.lease_until<=?
       ORDER BY p.retry_at,p.execution_id`).all(Date.now(),Date.now());
     if (!rows.length) return;

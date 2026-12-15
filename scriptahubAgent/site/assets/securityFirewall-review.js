@@ -1,6 +1,14 @@
 import { copy, findingMessage } from './intake-review-reason.js';
 import { contributionFieldLabels } from './dashboard-copy.js?v=ethics-safety-1';
 
+const holdCopy = {
+  en: { held: 'Security check on hold', pilot: 'This proposal cannot enter the isolated draft pilot. An administrator can reject it so the author can submit a new request.', retry: 'Your files are saved. The next processing run will check again.', check: 'Verification needs attention. Check the scanner version and availability before retrying.' },
+  ro: { held: 'Verificarea de securitate este suspendată', pilot: 'Această propunere nu este eligibilă pentru redactarea izolată. Un administrator o poate respinge pentru ca autorul să trimită o cerere nouă.', retry: 'Fișierele tale sunt păstrate. Verificarea se va relua la următoarea procesare.', check: 'Verificarea necesită atenție. Verifică versiunea și disponibilitatea scanerului înainte de a reîncerca.' },
+};
+export function pendingStatus(item) {
+  return item.holdReason ? (holdCopy[document.documentElement.lang] || holdCopy.en).held : 'Pending';
+}
+
 function fieldLabel(field, kind, t, language) {
   const annotation = /^annotations\.(\d+)\.(\w+)$/.exec(field);
   if (annotation) {
@@ -53,16 +61,22 @@ function preview(item, query, label, name, { element, button, loadPreview, text 
 
 export function renderSecurityFirewall(items, { element, card, button, mutate, requestTypes, t, date, confirmDecision, loadPreview }) {
   const language = document.documentElement.lang;
-  const text = copy[language] || copy.en;
+  const text = { ...(copy[language] || copy.en), ...(holdCopy[language] || holdCopy.en) };
   const container = element('section', undefined, confirmDecision ? 'dashboard-change-group' : 'dashboard-book-list');
   if (confirmDecision) {
     container.append(element('h2', t('Ethics & safety')));
     if (!items.length) container.append(element('p', text.empty, 'dashboard-empty'));
   }
   for (const item of items) {
-    const status = item.state === 'rejected' ? t('Rejected')
+    const status = item.holdReason ? text.held : item.state === 'rejected' ? t('Rejected')
       : confirmDecision && item.state === 'review' ? text.review : t('Pending');
     const row = card(item.title || t(requestTypes[item.kind] || 'Library feedback'), status, date(item.createdAt), 'h3', item);
+    if (item.holdReason) {
+      row.append(element('p', confirmDecision ? text.check : text.retry, 'dashboard-meta'));
+      container.append(row);
+      continue;
+    }
+    if (item.pilotOnly) row.append(element('p', text.pilot, 'dashboard-meta'));
     const fields = new Set();
     for (const finding of item.findings) {
       const reason = findingMessage(finding, language);
@@ -95,7 +109,7 @@ export function renderSecurityFirewall(items, { element, card, button, mutate, r
         row.append(context);
       }
     }
-    if (confirmDecision && item.state === 'review') {
+    if (confirmDecision && item.state === 'review' && item.reviewId) {
       const options = { element, button, loadPreview, text };
       for (const field of fields) {
         const label = fieldLabel(field, item.kind, t, language);
@@ -104,14 +118,15 @@ export function renderSecurityFirewall(items, { element, card, button, mutate, r
       for (const { index, name } of item.reviewAttachments ?? []) {
         row.append(...preview(item, { index }, text.inspect + ' · ' + name, name, options));
       }
-      const reject = button(text.reject, () => mutate('/intake-review', { submissionId: item.submissionId, decision: 'reject' }, [reject, approve]));
-      const approve = button(text.approve, async () => {
+      const request = { submissionId: item.submissionId, reviewId: item.reviewId };
+      const controls = [button(text.reject, () => mutate('/intake-review', { ...request, decision: 'reject' }, controls))];
+      if (!item.pilotOnly) controls.push(button(text.approve, async () => {
         if (await confirmDecision(text.approve, text.confirm)) {
-          await mutate('/intake-review', { submissionId: item.submissionId, decision: 'approve' }, [reject, approve]);
+          await mutate('/intake-review', { ...request, decision: 'approve' }, controls);
         }
-      });
+      }));
       const actions = element('div', undefined, 'account-settings-actions');
-      actions.append(reject, approve);
+      actions.append(...controls);
       row.append(actions);
     }
     container.append(row);

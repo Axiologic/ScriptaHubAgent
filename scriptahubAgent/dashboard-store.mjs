@@ -55,6 +55,11 @@ export class DashboardStore {
         created_at TEXT NOT NULL, updated_at TEXT NOT NULL, result TEXT, error TEXT, moderation_rejected INTEGER NOT NULL DEFAULT 0);
       CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY, book_id TEXT, change_id TEXT, task_id TEXT,
         actor TEXT NOT NULL, action TEXT NOT NULL, created_at TEXT NOT NULL, subject_user TEXT);
+      CREATE TABLE IF NOT EXISTS document_reservations (submission_id TEXT PRIMARY KEY, source_digest TEXT NOT NULL, policy_id TEXT NOT NULL, graph_digest TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS document_enrollments (submission_id TEXT PRIMARY KEY, source_digest TEXT NOT NULL, policy_id TEXT NOT NULL, graph_digest TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS intake_reviews (
+        review_id TEXT PRIMARY KEY, submission_id TEXT NOT NULL, reviewer TEXT NOT NULL,
+        decision TEXT NOT NULL CHECK(decision IN ('approve','reject')), decided_at TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS changes_book ON changes(book_id,created_at);
       CREATE INDEX IF NOT EXISTS tasks_state ON tasks(state,created_at);`);
     prepareTaskSchema(this);
@@ -96,6 +101,15 @@ export class DashboardStore {
     });
   }
   close() { this.db.close(); }
+  intakeDecision(reviewId) {
+    return this.db.prepare('SELECT reviewer,decision,decided_at AS decidedAt FROM intake_reviews WHERE review_id=?').get(reviewId);
+  }
+  recordIntakeDecision(submissionId, reviewId, reviewer, decision) {
+    const saved = this.db.prepare(`INSERT INTO intake_reviews(review_id,submission_id,reviewer,decision,decided_at)
+      VALUES(?,?,?,?,?) ON CONFLICT(review_id) DO NOTHING`).run(reviewId, submissionId, reviewer, decision, now());
+    if (!saved.changes) fail('This review has already been decided.', 409);
+    return this.intakeDecision(reviewId);
+  }
   transaction(fn) {
     this.db.exec('BEGIN IMMEDIATE');
     try { const result = fn(); this.db.exec('COMMIT'); return result; }
@@ -287,11 +301,18 @@ export class DashboardStore {
     const change = this.db.prepare('SELECT * FROM changes WHERE id=? AND author=?').get(duplicate.change_id,record.owner);
     return change ? this.receipt(change) : null;
   }
-  submit(record, policy = {}, user = {id:record.owner}) {
+  submit(record, policy = {}, user = {id:record.owner}, enrollment = null, promote = null) {
     if (user.id !== record.owner) fail('Submission belongs to another account', 403);
     return this.transaction(() => {
       const previous = this.db.prepare('SELECT * FROM changes WHERE id=?').get(record.id);
       if (previous) return this.receipt(previous);
+      const reservation = this.db.prepare('SELECT * FROM document_reservations WHERE submission_id=?').get(record.id);
+      if (reservation || enrollment) {
+        if (!reservation || !enrollment || reservation.source_digest !== enrollment.sourceDigest
+          || reservation.policy_id !== enrollment.policyId || reservation.graph_digest !== enrollment.graphDigest) {
+          throw Error('Document reservation requires matching inspected enrollment');
+        }
+      }
       const { metadata: meta } = record;
       const isNewBook = ['manuscript','book-proposal','fork'].includes(meta.kind) && !meta.targetBookId;
       const managed = this.manageApprovals && (isNewBook || ['edit','animation'].includes(meta.kind));
@@ -319,6 +340,7 @@ export class DashboardStore {
         .run(change.id, change.book_id, change.author, change.kind, state, change.base_revision,
           JSON.stringify({ metadata: meta, files: record.files, ...(record.source ? {source:record.source} : {}), ...(autoApproved ? {annotationDecisions:Object.fromEntries(autoApproved.map(item=>[item.id,'accept']))} : {}) }), record.createdAt,
           state === 'accepted' ? now() : null, state === 'accepted' ? record.owner : null);
+      if (enrollment) this.db.prepare('INSERT INTO document_enrollments VALUES(?,?,?,?)').run(record.id, enrollment.sourceDigest, enrollment.policyId, enrollment.graphDigest);
       this.event(record.owner, state === 'accepted' ? 'change.accepted' : 'change.proposed', change.book_id, change.id);
       if (managed) this.cycles.addContribution(record,change,{
         cost,
@@ -327,7 +349,12 @@ export class DashboardStore {
         phase: cost > 0 ? 'funding' : isNewBook ? 'active' : state === 'open' ? 'review' : meta.kind === 'edit' ? 'awaiting_publication' : 'active',
       });
       if (state === 'accepted' && (isNewBook || meta.kind === 'animation')) this.task(change, record.owner);
-      return this.receipt(this.db.prepare('SELECT * FROM changes WHERE id=?').get(record.id));
+      const receipt = this.receipt(this.db.prepare('SELECT * FROM changes WHERE id=?').get(record.id));
+      // Make the verified payload available before SQLite exposes this task to workers.
+      if (promote && (promote.constructor.name === 'AsyncFunction' || promote() !== undefined)) {
+        throw Error('Submission promotion must be synchronous');
+      }
+      return receipt;
     });
   }
   receipt(change) {

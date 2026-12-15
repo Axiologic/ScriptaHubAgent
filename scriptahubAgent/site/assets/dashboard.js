@@ -3,7 +3,7 @@ import { showToast } from './notifications.js';
 import './reading.js';
 import { duplicateContributionMessage, hasRevisionInstructions, isPendingBookRequest, newSubmissionId } from './submission-policy.js?v=pending-books-1';
 import { contributionFieldLabels, dashboardText } from './dashboard-copy.js?v=ethics-safety-1';
-import { renderSecurityFirewall } from './securityFirewall-review.js?v=intake-evidence-1';
+import { pendingStatus, renderSecurityFirewall } from './securityFirewall-review.js?v=intake-holds-1';
 import { currentChangeStatus } from './change-status.js';
 const root = new URL('../', import.meta.url);
 const seenDuplicateNotices = new Set();
@@ -344,7 +344,7 @@ function bookCard(book, edition, editionCycle, requests, pending = []) {
     notices.append(notice);
   }
   if (editionMessages) notices.append(editionMessages);
-  for (const item of pending) notices.append(bookNotice('Pending', requestCaption(item)));
+  for (const item of pending) notices.append(bookNotice(pendingStatus(item), requestCaption(item)));
   if (notices.childElementCount) header.prepend(notices);
   if (requests) actions.append(bookDialogAction(book.id, 'requests', 'Editorial requests'));
   if (canManage && !book.contributionOnly) actions.append(bookDialogAction(book.id, 'collaborators', 'Collaborators'));
@@ -668,14 +668,14 @@ function pendingBookCard(item, withCover = false) {
   if (item.bookLanguage) details.push(new Intl.DisplayNames([document.documentElement.lang || 'en'], {type:'language'}).of(item.bookLanguage));
   const subtitle = details.join(' · ');
   if (!withCover) {
-    const row = card(title, 'Pending', subtitle);
+    const row = card(title, pendingStatus(item), subtitle);
     row.classList.add('dashboard-task-card');
     return row;
   }
   const { node, header, copy } = bookCardHeader(title, undefined, item.submissionId);
   header.classList.add('dashboard-book-hero-request');
   copy.classList.add('dashboard-pending-copy');
-  copy.append(element('p', subtitle, 'dashboard-meta'), element('span', t('Pending'), 'dashboard-state'));
+  copy.append(element('p', subtitle, 'dashboard-meta'), element('span', t(pendingStatus(item)), 'dashboard-state'));
   node.dataset.searchTitle = searchableTitle(title);
   return node;
 }
@@ -884,7 +884,7 @@ function renderAdministration() {
   }
   adminContent.replaceChildren();
   if (adminView === 'securityFirewall') {
-    const findings = (data.intake || []).filter(item => item.state === 'review' || item.state === 'rejected')
+    const findings = (data.intake || []).filter(item => item.state === 'review' || item.state === 'rejected' || item.holdReason)
       .sort((a, b) => Number(a.state === 'rejected') - Number(b.state === 'rejected') || new Date(b.createdAt) - new Date(a.createdAt));
     adminContent.append(renderSecurityFirewall(findings, {
       element, card, button, mutate, requestTypes, t, date, confirmDecision: confirmAction, loadPreview: api,

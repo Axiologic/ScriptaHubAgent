@@ -1,3 +1,4 @@
+import { enrollmentForAdmission } from './document-enrollment.mjs';
 import { submissionCreditCost } from './points-policy.mjs';
 import { LANGUAGES } from './content-book-schema.mjs';
 import { annotations } from './annotations.mjs';
@@ -99,6 +100,15 @@ export async function saveSubmission({ body, contentType, user, dataDir, store, 
     const bytes = Buffer.from(await cover.arrayBuffer());
     const ext = fileFormat(cover.name, bytes, true);
     files.push({ role: 'cover', originalName: path.basename(cover.name), name: `${crypto.randomUUID()}${ext}`, sha256: crypto.createHash('sha256').update(bytes).digest('hex'), bytes });
+  }
+  // Pin pilot submissions before making their files visible to either admission path.
+  try {
+    await enrollmentForAdmission(dataDir, { id: meta.submissionId, metadata: meta }, null, store, true);
+    if (!quarantine && store.db.prepare('SELECT 1 FROM document_reservations WHERE submission_id=?').get(meta.submissionId)) {
+      throw Error('Inspection required');
+    }
+  } catch {
+    throw Object.assign(new Error('Submission inspection unavailable'), { status: 503 });
   }
   const inbox = quarantine ? quarantineFolder(dataDir) : path.join(dataDir, 'inbox');
   const directory = path.join(inbox, meta.submissionId);

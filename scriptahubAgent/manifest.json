@@ -288,6 +288,7 @@
         "3002:3002"
       ],
       "env": [
+        { "name": "SECURITY_FIREWALL_ANALYSIS_ID", "required": false },
         {
           "name": "SCRIPTA_CONFIG",
           "required": false,
