@@ -6,8 +6,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { sealRecord } from '../record-integrity.mjs';
 import { DashboardStore } from '../dashboard-store.mjs';
-import { pendingStatus, renderSecurityFirewall } from '../site/assets/securityFirewall-review.js';
-import { inspectSubmission } from '../securityFirewall-scan.mjs';
+import { pendingStatus, renderInputGuard } from '../site/assets/inputGuard-review.js';
+import { inspectSubmission } from '../inputGuard-scan.mjs';
+import { createReview } from '../inputGuard-verdict.mjs';
 import { decideQuarantine, previewQuarantine, processQuarantine, quarantineOverview,
   quarantinedReceipt, writeQuarantineControl } from '../submission-quarantine.mjs';
 
@@ -44,12 +45,28 @@ async function fixture(t) {
     await fs.writeFile(path.join(directory, 'record.json'), JSON.stringify(record));
     await writeQuarantineControl(directory, record);
     const entry = { id, directory, record, receipt: () => quarantinedReceipt(directory, record),
-      decision: async () => JSON.parse(await fs.readFile(path.join(directory, 'securityFirewall.json'), 'utf8')) };
+      decision: async () => JSON.parse(await fs.readFile(path.join(directory, 'inputGuard.json'), 'utf8')) };
     records.push(entry);
     return entry;
   }
   return { args, records, submitted, add };
 }
+
+test('historical decisions remain readable and malformed newer decisions stay held', async t => {
+  const { args, add, submitted } = await fixture(t);
+  const item = await add();
+  const review = createReview(item.record, [editorial], 'a'.repeat(64));
+  const old = path.join(item.directory, 'securityFirewall.json');
+  await fs.writeFile(old, JSON.stringify(review));
+  assert.equal((await quarantinedReceipt(item.directory, item.record, {store:args.store,reviewer:true})).reviewId, review.reviewId);
+  await fs.rename(old, path.join(item.directory, 'watchdog.json'));
+  assert.equal((await quarantinedReceipt(item.directory, item.record, {store:args.store,reviewer:true})).reviewId, review.reviewId);
+  await fs.writeFile(path.join(item.directory, 'inputGuard.json'), 'null');
+  const outcome = await processQuarantine({...args, scan: async () => pass});
+  assert.equal(outcome.deferred, 1);
+  assert.deepEqual(submitted, []);
+  assert.deepEqual(await fs.readFile(path.join(item.directory, file)), source);
+});
 
 test('invalid results retain the signed record and payload while the cursor advances past held items', async t => {
   const { args, add, records, submitted } = await fixture(t);
@@ -138,7 +155,7 @@ test('a stale, changed or absent review binding cannot approve or reject an uplo
   await processQuarantine({ ...args, scan });
   const initial = await item.decision();
   assert.equal((await item.receipt()).reviewId, undefined);
-  const decisionFile = path.join(item.directory, 'securityFirewall.json');
+  const decisionFile = path.join(item.directory, 'inputGuard.json');
   // A legacy review must be reassessed before a form can act on it.
   await fs.writeFile(decisionFile, JSON.stringify({ ...initial, reviewId: undefined, generation: undefined }));
   await processQuarantine({ ...args, scan });
@@ -190,7 +207,7 @@ test('retries recheck a stored approval and never treat an old decision as curre
   const approval = await item.decision();
   assert.equal(approval.state, 'approved');
   assert.ok(approval.approvalId);
-  await fs.writeFile(path.join(item.directory, 'securityFirewall.json'), JSON.stringify({ ...approval, approvalId: 'stale' }));
+  await fs.writeFile(path.join(item.directory, 'inputGuard.json'), JSON.stringify({ ...approval, approvalId: 'stale' }));
   let scanned = 0;
   await processQuarantine({ ...args, scan: async () => { scanned++; return {state: 'review', findings: [editorial]}; } });
   assert.equal(scanned, 1);
@@ -202,18 +219,18 @@ test('review UI distinguishes held items in both languages and sends the current
   const previous = globalThis.document;
   t.after(() => { if (previous) globalThis.document = previous; else delete globalThis.document; });
   const element = (_tag, text) => ({ text, children: [], append(...items) { this.children.push(...items); } });
-  const hold = { state: 'waiting_for_security_firewall', holdReason: 'unavailable', findings: [] };
+  const hold = { state: 'waiting_for_input_guard', holdReason: 'unavailable', findings: [] };
   const actions = [], calls = [];
   const view = { element, card: element, requestTypes: {}, date: () => '', t: x => x, confirmDecision: async () => true,
     mutate: (path, body) => calls.push({path, body}), button: (_label, callback) => actions.push(callback) };
   for (const [lang, message] of [['en', 'Security check on hold'], ['ro', 'Verificarea de securitate este suspendată']]) {
     globalThis.document = { documentElement: { lang } };
     assert.equal(pendingStatus(hold), message);
-    renderSecurityFirewall([hold], view);
+    renderInputGuard([hold], view);
     assert.equal(actions.length, 0);
   }
   const identity = { submissionId: randomUUID(), reviewId: 'test-review' };
-  renderSecurityFirewall([{ ...identity, state: 'review', findings: [] }], view);
+  renderInputGuard([{ ...identity, state: 'review', findings: [] }], view);
   for (const action of actions) await action();
   assert.deepEqual(calls, ['reject', 'approve'].map(decision => ({path: '/intake-review', body: { ...identity, decision }})));
 });

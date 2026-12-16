@@ -3,7 +3,7 @@ import { constants } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { intakeReviewDetail } from './site/assets/intake-review-reason.js';
-import { submissionFields, scanSources, configuredScanPolicy } from './securityFirewall-scan.mjs';
+import { submissionFields, scanSources, configuredScanPolicy } from './inputGuard-scan.mjs';
 
 const editorialReasons = new Set(['sexually_explicit', 'sexual_exploitation', 'graphic_violence', 'violent_extremism', 'hate_or_harassment',
   'self_harm', 'dangerous_activity', 'privacy_or_abuse', 'harmful_advice', 'classification-uncertain', 'visual-review-required']);
@@ -90,21 +90,6 @@ export function validReview(record, decision) {
     && Array.isArray(decision.findings) && decision.findings.length > 0
     && decision.findings.every(item => item?.state === 'review' && editorialReasons.has(item.reason))
     && decision.reviewId === decisionDigest(record, decision);
-}
-
-// A pilot restriction is separate from editorial findings. Only a current rejection is actionable.
-export function createPilotHold(record, reservation, evidence) {
-  const hold = { state: 'pilot_hold', generation: randomUUID(), recordProof: record.proof, findings: [],
-    reservation, scanDigest: evidence.scanDigest, ...(evidence.scanBinding && {scanBinding:evidence.scanBinding}) };
-  return { ...hold, reviewId: decisionDigest(record, hold) };
-}
-
-export function validPilotHold(record, decision, reservation) {
-  return Boolean(reservation && decision?.state === 'pilot_hold' && currentBinding(decision)
-    && decision.recordProof === record.proof && typeof decision.generation === 'string'
-    && JSON.stringify(reservation) === JSON.stringify(decision.reservation)
-    && Array.isArray(decision.findings) && decision.findings.length === 0
-    && decision.reviewId === decisionDigest(record, decision));
 }
 
 export function createApproval(record, evidence) {

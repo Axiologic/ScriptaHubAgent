@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const policy = import(new URL('submission-policy.js?v=duplicate-receipt-1', document.currentScript.src));
-  const securityFirewall = import(new URL('securityFirewall.js?v=pdf-docx-1', document.currentScript.src));
+  const inputGuard = import(new URL('inputGuard.js?v=input-guard-1', document.currentScript.src));
   const translations = {
     en: ['Submitting your contribution…', 'Contribution received. Reference:', 'Submitting this form sends it to ScriptaHub. Selected documents are uploaded after you accept the agreement.'],
     ro: ['Se trimite contribuția…', 'Contribuția a fost primită. Referință:', 'Trimiterea formularului îl transmite către ScriptaHub. Documentele selectate sunt încărcate după acceptarea acordului.'],
@@ -91,7 +91,7 @@
     try {
       (await policy).validateDocuments(files);
       if (coverImage) (await policy).validateCoverImage(coverImage);
-      const { inspectFormText, inspectFileHeader } = await securityFirewall;
+      const { inspectFormText, inspectFileHeader } = await inputGuard;
       inspectFormText(metadata.values);
       if (metadata.values?.annotations) {
         for (const item of JSON.parse(metadata.values.annotations)) inspectFormText(item);
@@ -108,10 +108,10 @@
       status.textContent = `${words()[1]} ${received.submissionId}`;
       if (received.duplicateOf) {
         status.textContent = (await policy).duplicateContributionMessage(lang());
-      } else if (received.state === 'waiting_for_security_firewall') {
+      } else if (received.state === 'waiting_for_input_guard') {
         status.textContent = lang() === 'ro' ? 'Cererea a fost trimisă și este în așteptare.' : 'Your request was submitted and is pending.';
       }
-      if (received.duplicateOf || received.cycle || received.state === 'waiting_for_security_firewall') {
+      if (received.duplicateOf || received.cycle || received.state === 'waiting_for_input_guard') {
         const link = document.createElement('a');
         const language = lang();
         const query = { lang: language, ...(metadata.kind === 'animation' && { tab: 'books', book: metadata.bookId, dialog: 'requests' }),

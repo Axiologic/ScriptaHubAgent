@@ -55,20 +55,33 @@ export class DashboardStore {
         created_at TEXT NOT NULL, updated_at TEXT NOT NULL, result TEXT, error TEXT, moderation_rejected INTEGER NOT NULL DEFAULT 0);
       CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY, book_id TEXT, change_id TEXT, task_id TEXT,
         actor TEXT NOT NULL, action TEXT NOT NULL, created_at TEXT NOT NULL, subject_user TEXT);
-      CREATE TABLE IF NOT EXISTS document_reservations (submission_id TEXT PRIMARY KEY, source_digest TEXT NOT NULL, policy_id TEXT NOT NULL, graph_digest TEXT NOT NULL);
-      CREATE TABLE IF NOT EXISTS document_enrollments (submission_id TEXT PRIMARY KEY, source_digest TEXT NOT NULL, policy_id TEXT NOT NULL, graph_digest TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS intake_reviews (
         review_id TEXT PRIMARY KEY, submission_id TEXT NOT NULL, reviewer TEXT NOT NULL,
         decision TEXT NOT NULL CHECK(decision IN ('approve','reject')), decided_at TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS changes_book ON changes(book_id,created_at);
       CREATE INDEX IF NOT EXISTS tasks_state ON tasks(state,created_at);`);
+    // Preserve the exclusion independently of the retired reader tables. Import
+    // before startup recovery can make any previously private work runnable.
+    this.transaction(() => {
+      this.db.exec('CREATE TABLE IF NOT EXISTS intake_holds (submission_id TEXT PRIMARY KEY NOT NULL)');
+      for (const table of ['document_reservations', 'document_enrollments', 'reader_jobs', 'document_assignments']) {
+        if (!this.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(table)) continue;
+        const columns = this.db.prepare(`PRAGMA table_info(${table})`).all();
+        if (!columns.some(column => column.name === 'submission_id')) throw new Error(`Invalid legacy ${table} schema`);
+        if (this.db.prepare(`SELECT 1 FROM ${table} WHERE typeof(submission_id)<>'text' OR length(submission_id)=0 LIMIT 1`).get()) {
+          throw new Error(`Invalid legacy ${table} submission ID`);
+        }
+        this.db.exec(`INSERT OR IGNORE INTO intake_holds SELECT submission_id FROM ${table}`);
+      }
+    });
     prepareTaskSchema(this);
     createCycleTables(this);
     createActivityOutbox(this.db);
     this.cycles = new ApprovalCycles(this);
     if (manageApprovals) this.transaction(()=>{
       const waiting=this.db.prepare(`SELECT c.* FROM changes c JOIN approval_cycles ac ON ac.change_id=c.id
-        WHERE c.kind IN ('manuscript','book-proposal') AND ac.phase='review' AND ac.task_id IS NULL`).all();
+        WHERE c.kind IN ('manuscript','book-proposal') AND ac.phase='review' AND ac.task_id IS NULL
+          AND NOT EXISTS (SELECT 1 FROM intake_holds h WHERE h.submission_id=c.id)`).all();
       for(const change of waiting){
         this.db.prepare("UPDATE changes SET state='accepted' WHERE id=?").run(change.id);
         this.db.prepare("UPDATE approval_cycles SET phase='active',updated_at=? WHERE id=?").run(now(),change.id);
@@ -196,6 +209,7 @@ export class DashboardStore {
   }
   pendingEditionChanges(bookId, {includeActive = false} = {}) {
     const rows = this.db.prepare(`SELECT c.* FROM changes c WHERE c.book_id=? AND c.state='accepted' AND c.kind NOT IN ('edition-request','animation')
+      AND NOT EXISTS (SELECT 1 FROM intake_holds h WHERE h.submission_id=c.id)
       AND (c.kind NOT IN ('manuscript','book-proposal','fork') OR json_extract(c.payload,'$.metadata.targetBookId') IS NOT NULL)
       ORDER BY c.created_at,c.rowid`).all(bookId);
     if (!rows.length) return [];
@@ -282,6 +296,7 @@ export class DashboardStore {
     if (book.origin !== 'catalogue' && book.revision === 0 && !this.canRead(book, user)) fail('Book access required', 403);
   }
   task(change, actor, taskId = change.id) {
+    if (this.db.prepare('SELECT 1 FROM intake_holds WHERE submission_id=?').get(change.id)) fail('Submission unavailable', 409);
     const existing = this.db.prepare('SELECT t.* FROM tasks t JOIN task_changes tc ON tc.task_id=t.id WHERE t.id=?').get(taskId);
     if (existing) return existing;
     const timestamp = now();
@@ -299,20 +314,15 @@ export class DashboardStore {
     const duplicate = this.cycles.findContribution(record);
     if (!duplicate) return null;
     const change = this.db.prepare('SELECT * FROM changes WHERE id=? AND author=?').get(duplicate.change_id,record.owner);
+    if (change && this.db.prepare('SELECT 1 FROM intake_holds WHERE submission_id=?').get(change.id)) fail('Submission unavailable', 409);
     return change ? this.receipt(change) : null;
   }
-  submit(record, policy = {}, user = {id:record.owner}, enrollment = null, promote = null) {
+  submit(record, policy = {}, user = {id:record.owner}, promote = null) {
     if (user.id !== record.owner) fail('Submission belongs to another account', 403);
     return this.transaction(() => {
+      if (this.db.prepare('SELECT 1 FROM intake_holds WHERE submission_id=?').get(record.id)) fail('Submission unavailable', 409);
       const previous = this.db.prepare('SELECT * FROM changes WHERE id=?').get(record.id);
       if (previous) return this.receipt(previous);
-      const reservation = this.db.prepare('SELECT * FROM document_reservations WHERE submission_id=?').get(record.id);
-      if (reservation || enrollment) {
-        if (!reservation || !enrollment || reservation.source_digest !== enrollment.sourceDigest
-          || reservation.policy_id !== enrollment.policyId || reservation.graph_digest !== enrollment.graphDigest) {
-          throw Error('Document reservation requires matching inspected enrollment');
-        }
-      }
       const { metadata: meta } = record;
       const isNewBook = ['manuscript','book-proposal','fork'].includes(meta.kind) && !meta.targetBookId;
       const managed = this.manageApprovals && (isNewBook || ['edit','animation'].includes(meta.kind));
@@ -340,7 +350,6 @@ export class DashboardStore {
         .run(change.id, change.book_id, change.author, change.kind, state, change.base_revision,
           JSON.stringify({ metadata: meta, files: record.files, ...(record.source ? {source:record.source} : {}), ...(autoApproved ? {annotationDecisions:Object.fromEntries(autoApproved.map(item=>[item.id,'accept']))} : {}) }), record.createdAt,
           state === 'accepted' ? now() : null, state === 'accepted' ? record.owner : null);
-      if (enrollment) this.db.prepare('INSERT INTO document_enrollments VALUES(?,?,?,?)').run(record.id, enrollment.sourceDigest, enrollment.policyId, enrollment.graphDigest);
       this.event(record.owner, state === 'accepted' ? 'change.accepted' : 'change.proposed', change.book_id, change.id);
       if (managed) this.cycles.addContribution(record,change,{
         cost,
@@ -368,6 +377,7 @@ export class DashboardStore {
     if (!['accept', 'reject'].includes(decision)) fail('Invalid decision');
     return this.transaction(() => {
       const change = this.db.prepare('SELECT * FROM changes WHERE id=?').get(changeId) || fail('Change not found', 404);
+      if (this.db.prepare('SELECT 1 FROM intake_holds WHERE submission_id=?').get(changeId)) fail('Change not found', 404);
       const cycle = this.cycles.read(changeId);
       if (cycle && ['manuscript','book-proposal','fork'].includes(change.kind)) {
         fail('New books are processed and validated by the workflow; only corrections require this review.',409);
@@ -535,7 +545,8 @@ export class DashboardStore {
         AND json_extract(initial.payload,'$.metadata.targetBookId') IS NULL ORDER BY initial.rowid LIMIT 1)
       LEFT JOIN tasks t ON t.id=(SELECT recent.id FROM tasks recent WHERE recent.change_id=c.id AND recent.base_revision IS NULL
         ORDER BY recent.rowid DESC LIMIT 1)
-      WHERE ? OR b.owner=? OR EXISTS (SELECT 1 FROM collaborators member WHERE member.book_id=b.id AND member.user_id=?)
+      WHERE NOT EXISTS (SELECT 1 FROM changes private JOIN intake_holds h ON h.submission_id=private.id WHERE private.book_id=b.id AND private.kind IN ('manuscript','book-proposal','fork') AND json_extract(private.payload,'$.metadata.targetBookId') IS NULL)
+      AND (? OR b.owner=? OR EXISTS (SELECT 1 FROM collaborators member WHERE member.book_id=b.id AND member.user_id=?))
       ORDER BY b.created_at DESC,b.rowid DESC`).all(Number(canManageTasks), user.id, user.id)
       .filter(visibleBook)
       .map(({creation_id,creation_kind,creation_task_id,creation_state,creation_error,creation_publication_queued,...book})=>({
@@ -545,13 +556,13 @@ export class DashboardStore {
       }));
     const changes = this.db.prepare(`SELECT c.*,b.title,b.owner,b.revision AS book_revision,t.state AS processing_state,t.updated_at AS processing_updated_at, t.error AS processing_error,
       COALESCE(NULLIF(trim(p.name),''),p.email) AS author_name FROM changes c LEFT JOIN books b ON b.id=c.book_id
-      LEFT JOIN people p ON p.id=c.author LEFT JOIN tasks t ON t.id=(SELECT latest.id FROM tasks latest JOIN task_changes tc ON tc.task_id=latest.id WHERE tc.change_id=c.id ORDER BY latest.rowid DESC LIMIT 1) WHERE c.kind<>'edition-request' AND (c.author=? OR b.owner=? OR EXISTS
+      LEFT JOIN people p ON p.id=c.author LEFT JOIN tasks t ON t.id=(SELECT latest.id FROM tasks latest JOIN task_changes tc ON tc.task_id=latest.id WHERE tc.change_id=c.id ORDER BY latest.rowid DESC LIMIT 1) WHERE c.kind<>'edition-request' AND NOT EXISTS (SELECT 1 FROM intake_holds h WHERE h.submission_id=c.id) AND (c.author=? OR b.owner=? OR EXISTS
       (SELECT 1 FROM collaborators a WHERE a.book_id=b.id AND a.user_id=?)
       OR ?=1)
       ORDER BY c.created_at DESC`).all(user.id, user.id, user.id, Number(canManageTasks));
     const tasks = canManageTasks ? this.db.prepare(`SELECT t.*,c.book_id,c.author,b.title,b.owner,
       ${publicationQueued} AS publicationQueued,(SELECT ac.owner FROM approval_cycles ac WHERE ac.task_id=t.id) AS requester FROM tasks t JOIN changes c ON c.id=t.change_id
-      JOIN books b ON b.id=c.book_id ORDER BY t.created_at DESC`).all() : [];
+      JOIN books b ON b.id=c.book_id WHERE NOT EXISTS (SELECT 1 FROM intake_holds h WHERE h.submission_id=t.change_id OR h.submission_id IN (SELECT tc.change_id FROM task_changes tc WHERE tc.task_id=t.id)) ORDER BY t.created_at DESC`).all() : [];
     const editionBooks = this.db.prepare(`SELECT b.* FROM books b WHERE ? OR owner=? OR EXISTS
       (SELECT 1 FROM changes c WHERE c.book_id=b.id AND c.author=? AND c.state='accepted' AND c.kind NOT IN ('edition-request','animation'))`).all(Number(canManageTasks),user.id,user.id);
     const needsRecheck = new Map();

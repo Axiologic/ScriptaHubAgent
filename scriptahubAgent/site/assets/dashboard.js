@@ -3,7 +3,7 @@ import { showToast } from './notifications.js';
 import './reading.js';
 import { duplicateContributionMessage, hasRevisionInstructions, isPendingBookRequest, newSubmissionId } from './submission-policy.js?v=pending-books-1';
 import { contributionFieldLabels, dashboardText } from './dashboard-copy.js?v=ethics-safety-1';
-import { pendingStatus, renderSecurityFirewall } from './securityFirewall-review.js?v=intake-holds-1';
+import { pendingStatus, renderInputGuard } from './inputGuard-review.js?v=input-guard-1';
 import { currentChangeStatus } from './change-status.js';
 const root = new URL('../', import.meta.url);
 const seenDuplicateNotices = new Set();
@@ -35,7 +35,7 @@ let safetyVisit = 0, loadedSafetyVisit = 0, safetyRefreshQueued = false;
 function refreshQueuedSafetyView() {
   if (refreshing || mutation || !safetyRefreshQueued) return;
   safetyRefreshQueued = false;
-  if (view === 'admin' && adminView === 'securityFirewall') void refresh();
+  if (view === 'admin' && adminView === 'inputGuard') void refresh();
 }
 const editionSubmissionIds = new Map();
 const bookSearch = element('label', undefined, 'form-field dashboard-book-search');
@@ -883,10 +883,10 @@ function renderAdministration() {
     return;
   }
   adminContent.replaceChildren();
-  if (adminView === 'securityFirewall') {
+  if (adminView === 'inputGuard') {
     const findings = (data.intake || []).filter(item => item.state === 'review' || item.state === 'rejected' || item.holdReason)
       .sort((a, b) => Number(a.state === 'rejected') - Number(b.state === 'rejected') || new Date(b.createdAt) - new Date(a.createdAt));
-    adminContent.append(renderSecurityFirewall(findings, {
+    adminContent.append(renderInputGuard(findings, {
       element, card, button, mutate, requestTypes, t, date, confirmDecision: confirmAction, loadPreview: api,
     }));
   } else if (adminView === 'reviews') {
@@ -937,7 +937,7 @@ function syncNotificationTarget() {
   if (!initialViewApplied) return;
   const query = new URLSearchParams({tab:view});
   let visible = view === 'books' || view === 'points';
-  if (view === 'admin' && adminView === 'securityFirewall') {
+  if (view === 'admin' && adminView === 'inputGuard') {
     visible = loadedSafetyVisit === safetyVisit;
     query.set('section', adminView);
   }
@@ -990,7 +990,7 @@ function renderBooks() {
   }
   const libraryRequests = !data.canManageTasks && requestsByBook.get(null);
   const library = libraryRequests && requestGroup(libraryRequests, t('Library feedback'), 'books:library');
-  content.querySelector(':scope > [data-security-firewall-intake]')?.remove();
+  content.querySelector(':scope > [data-input-guard-intake]')?.remove();
   const pendingCards = pendingBooks().map(item => pendingBookCard(item, true));
   const pendingByBook = new Map(), standalone = [];
   for (const item of data.intake || []) {
@@ -1000,8 +1000,8 @@ function renderBooks() {
     if (!pendingByBook.has(item.bookId)) pendingByBook.set(item.bookId, []);
     pendingByBook.get(item.bookId).push(item);
   }
-  const intakeSection = standalone.length ? renderSecurityFirewall(standalone, { element, card: pendingRequestCard, requestTypes, t, date }) : null;
-  if (intakeSection) intakeSection.dataset.securityFirewallIntake = '';
+  const intakeSection = standalone.length ? renderInputGuard(standalone, { element, card: pendingRequestCard, requestTypes, t, date }) : null;
+  if (intakeSection) intakeSection.dataset.inputGuardIntake = '';
   if (!books.size && !pendingCards.length) {
     bookSearchInput.value = '';
     content.replaceChildren(...[intakeSection, library].filter(Boolean));
@@ -1038,7 +1038,7 @@ function selectView(node, section = adminView, fresh = false) {
   if (node.hidden) return;
   const enteringBooks = data && view !== 'books' && node.dataset.view === 'books';
   const returningToPoints = view !== 'points' && node.dataset.view === 'points' ? dashboardSections.get('points') : null;
-  const wasSafetyView = view === 'admin' && adminView === 'securityFirewall';
+  const wasSafetyView = view === 'admin' && adminView === 'inputGuard';
   view = node.dataset.view;
   const url = new URL(location.href);
   url.searchParams.set('tab', view);
@@ -1054,7 +1054,7 @@ function selectView(node, section = adminView, fresh = false) {
   markSelectedTab(tabs, node);
   content.hidden = view === 'admin';
   adminPanel.hidden = view !== 'admin';
-  const enteringSafety = !fresh && !wasSafetyView && view === 'admin' && adminView === 'securityFirewall';
+  const enteringSafety = !fresh && !wasSafetyView && view === 'admin' && adminView === 'inputGuard';
   if (enteringSafety) {
     safetyVisit++;
     render();

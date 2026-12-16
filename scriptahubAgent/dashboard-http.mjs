@@ -179,6 +179,7 @@ export async function handleDashboard({ req, res, url, pathname, verifyUser, get
   }
   else if (req.method === 'GET' && /^\/api\/dashboard\/files\/[0-9a-f-]{36}\/\d+$/.test(pathname)) {
     const [, submissionId, index] = pathname.match(/files\/([^/]+)\/(\d+)$/);
+    if (store.db.prepare('SELECT 1 FROM intake_holds WHERE submission_id=?').get(submissionId)) { res.writeHead(404); res.end(); return; }
     const change = store.db.prepare('SELECT * FROM changes WHERE id=?').get(submissionId);
     if (!change || (!user.roles?.includes('admin') && change.author !== user.id
       && (!change.book_id || !store.canRead(store.book(change.book_id), user)))) {

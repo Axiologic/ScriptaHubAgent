@@ -3,7 +3,7 @@ export const contributionAgreementVersion = '2026-12-09';
 export const contributionLicence = 'CC0-1.0';
 export function isPendingBookRequest(item) {
   return ['manuscript', 'book-proposal', 'fork'].includes(item.kind) && !item.bookId && !item.duplicateOf
-    && ['waiting_for_security_firewall', 'review'].includes(item.state);
+    && ['waiting_for_input_guard', 'review'].includes(item.state);
 }
 
 export const documentExtensions = Object.freeze(['.pdf', '.docx']);

@@ -8,7 +8,7 @@
   "agent": "node /code/deployment/start.mjs",
   "about": "Serves the ScriptaHub reader and a catalogue assembled from configured book repositories.",
   "enable": [
-    "AchillesIDE/securityFirewallAgent",
+    "AchillesIDE/inputGuardAgent",
     "AchillesIDE/notificationAgent",
     {
       "agent": "userPersistoAgent",
@@ -288,6 +288,7 @@
         "3002:3002"
       ],
       "env": [
+        { "name": "INPUT_GUARD_ANALYSIS_ID", "required": false },
         { "name": "SECURITY_FIREWALL_ANALYSIS_ID", "required": false },
         {
           "name": "SCRIPTA_CONFIG",

@@ -1,15 +1,14 @@
 import { discardPendingIntakeReview, queueIntakeNotifications } from './intake-notifications.mjs';
 import { findingMessage } from './site/assets/intake-review-reason.js';
 import { suppliedTitle, provisionalTitle } from './book-request-title.mjs';
-import { eligibleDocument, enrollmentForAdmission, reservationFor } from './document-enrollment.mjs';
 import fs from 'node:fs/promises';
 import { lstatSync, renameSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { sealRecord, verifyRecord } from './record-integrity.mjs';
-import { confirmedScanPolicy, inspectSubmission, removeScanInput, submissionFields } from './securityFirewall-scan.mjs';
-import { assessSubmission, attachmentsMatch, createApproval, createReview, createPilotHold, validApproval, validReview, validPilotHold } from './securityFirewall-verdict.mjs';
+import { confirmedScanPolicy, inspectSubmission, removeScanInput, submissionFields } from './inputGuard-scan.mjs';
+import { assessSubmission, attachmentsMatch, createApproval, createReview, validApproval, validReview } from './inputGuard-verdict.mjs';
 import { withFileLock } from './file-lock.mjs';
 import { submissionCreditCost } from './points-policy.mjs';
 import { resolveSubmissionActor } from './identity.mjs';
@@ -21,7 +20,8 @@ import { contributionKey } from './approval-cycles.mjs';
 export const submissionIdPattern = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 export const quarantineFolder = dataDir => path.join(dataDir, 'submission-quarantine');
 const queueFor = kind => ['edit','animation'].includes(kind) ? 'edit-book' : 'add-books';
-const decisionFile = 'securityFirewall.json';
+const decisionFile = 'inputGuard.json';
+const legacyDecisionFile = 'securityFirewall.json';
 const previousDecisionFile = 'watchdog.json';
 const controlFile = 'receipt.json';
 const scanLock = '.scanning';
@@ -31,8 +31,15 @@ const readJson = async file => JSON.parse(await fs.readFile(file, 'utf8'));
 const missing = error => error.code !== 'ENOENT' ? Promise.reject(error) : null;
 
 async function readDecision(directory) {
-  const result = await readJson(path.join(directory, decisionFile)).catch(missing);
-  return result ?? readJson(path.join(directory, previousDecisionFile)).catch(missing);
+  for (const name of [decisionFile, legacyDecisionFile, previousDecisionFile]) {
+    let bytes;
+    try { bytes = await fs.readFile(path.join(directory, name), 'utf8'); }
+    catch (error) { if (error.code === 'ENOENT') continue; throw error; }
+    const result = JSON.parse(bytes);
+    if (!result || typeof result !== 'object' || Array.isArray(result)) throw Error('Invalid intake decision');
+    return result;
+  }
+  return null;
 }
 
 async function readRecord(directory) {
@@ -64,6 +71,7 @@ async function writeDecision(directory, result) {
   try {
     await fs.writeFile(temp, JSON.stringify(result), { mode: 0o600, flag: 'wx' });
     await fs.rename(temp, path.join(directory, decisionFile));
+    await fs.rm(path.join(directory, legacyDecisionFile), { force: true });
     await fs.rm(path.join(directory, previousDecisionFile), { force: true });
   } finally { await fs.rm(temp, { force: true }); }
 }
@@ -79,6 +87,7 @@ export async function writeDuplicateDecision(directory, record, receipt, notify 
 }
 
 export async function quarantinedReceipt(directory, record, { reviewer = false, store, requestKey } = {}) {
+  if (store?.db.prepare('SELECT 1 FROM intake_holds WHERE submission_id=?').get(record.id)) throw Object.assign(Error('Submission unavailable'), {status:409});
   const result = await readDecision(directory);
   if (result?.state === 'duplicate') {
     if (requestKey !== undefined && requestKey !== result.requestKey) {
@@ -89,19 +98,17 @@ export async function quarantinedReceipt(directory, record, { reviewer = false, 
     return { ...store.receipt(original), duplicateOf: original.id };
   }
   const findings = result?.findings ?? [];
-  const review = result?.state === 'review' || result?.state === 'pilot_hold';
+  const review = result?.state === 'review';
   const payload = review ? await readRecord(directory).catch(missing) : null;
-  const reservation = payload && reservationFor(store, payload.id);
   if (payload && result.reviewId && store?.intakeDecision(result.reviewId)) {
-    return { submissionId: record.id, createdAt: record.createdAt, state: 'waiting_for_security_firewall', findings: [], task: null };
+    return { submissionId: record.id, createdAt: record.createdAt, state: 'waiting_for_input_guard', findings: [], task: null };
   }
-  if (result?.state === 'operational_hold' || (review && (!payload || !(validReview(payload, result) || validPilotHold(payload, result, reservation))))) {
-    return { submissionId: record.id, createdAt: record.createdAt, state: 'waiting_for_security_firewall',
+  if (result?.state === 'operational_hold' || (review && (!payload || !validReview(payload, result)))) {
+    return { submissionId: record.id, createdAt: record.createdAt, state: 'waiting_for_input_guard',
       holdReason: result.holdReason === 'unavailable' ? 'unavailable' : 'invalid-result', findings: [], task: null };
   }
   const verified = reviewer && payload;
-  return { submissionId: record.id, createdAt: record.createdAt, state: review ? 'review' : result?.state === 'approved' ? 'waiting_for_security_firewall' : result?.state ?? 'waiting_for_security_firewall',
-    ...(reservation && {pilotOnly:true}),
+  return { submissionId: record.id, createdAt: record.createdAt, state: review ? 'review' : result?.state === 'approved' ? 'waiting_for_input_guard' : result?.state ?? 'waiting_for_input_guard',
     findings: verified ? reviewFindings(findings, payload.metadata, payload.files) : findingSummaries(findings),
     ...(verified && { reviewId: result.reviewId, reviewAttachments: [...new Set(findings.map(finding => finding.index).filter(Number.isSafeInteger))]
       .flatMap(index => payload.files[index] ? [{ index, name: payload.files[index].originalName }] : []) }),
@@ -110,7 +117,7 @@ export async function quarantinedReceipt(directory, record, { reviewer = false, 
 
 async function purgeSubmissionPayload(directory) {
   // Keep the record until all other payload files are gone, so an interrupted cleanup is retried.
-  const keep = new Set([controlFile, decisionFile, scanLock, 'record.json']);
+  const keep = new Set([controlFile, decisionFile, legacyDecisionFile, previousDecisionFile, scanLock, 'record.json']);
   for (const name of await fs.readdir(directory)) {
     if (!keep.has(name)) await fs.rm(path.join(directory, name), { recursive: true, force: true });
   }
@@ -136,6 +143,7 @@ export async function quarantineOverview(dataDir, user, store) {
   const items = await fs.readdir(root).catch(error => error.code === 'ENOENT' ? [] : Promise.reject(error));
   const results = [];
   for (const id of items.filter(item => submissionIdPattern.test(item))) {
+    if (store.db.prepare('SELECT 1 FROM intake_holds WHERE submission_id=?').get(id)) continue;
     const directory = path.join(root, id);
     const record = await readQuarantineControl(directory).catch(missing);
     if (!record) continue;
@@ -176,6 +184,7 @@ export async function quarantineOverview(dataDir, user, store) {
 
 export async function previewQuarantine({ dataDir, store, user, submissionId, index, unit, field, lock = withFileLock, prepare }) {
   if (!user.roles?.includes('admin')) throw Object.assign(Error('Admin access is required'), { status: 403 });
+  if (store?.db.prepare('SELECT 1 FROM intake_holds WHERE submission_id=?').get(submissionId)) return null;
   if (!submissionIdPattern.test(submissionId || '') || (field === null
     && (![index, unit].every(Number.isSafeInteger) || index < 0 || unit < 0))) return null;
   const directory = path.join(quarantineFolder(dataDir), submissionId);
@@ -223,11 +232,9 @@ async function reconcileAdmission({ directory, dataDir, store }, record) {
       return null;
     }
     const payload = JSON.parse(change.payload);
-    const reserved = store.db.prepare('SELECT * FROM document_reservations WHERE submission_id=?').get(record.id);
-    const enrolled = store.db.prepare('SELECT * FROM document_enrollments WHERE submission_id=?').get(record.id);
     if (change.author !== record.owner || change.kind !== record.metadata.kind
       || !isDeepStrictEqual(payload.metadata, record.metadata) || !isDeepStrictEqual(payload.files, record.files)
-      || !isDeepStrictEqual(payload.source, record.source) || !isDeepStrictEqual(reserved, enrolled)) {
+      || !isDeepStrictEqual(payload.source, record.source)) {
       throw Error('Committed submission does not match the signed record');
     }
     return change;
@@ -245,7 +252,6 @@ async function admit(context) {
   const { directory, dataDir, record, store, policy, resolveActor, describe } = context;
   const inbox = path.join(dataDir, 'inbox');
   const destination = path.join(inbox, record.id);
-  const enrollment = await enrollmentForAdmission(dataDir, record, await readDecision(directory), store);
   const reject = reason => rejectSubmission(directory, [{ reason }], undefined, store, record);
   const reuse = async receipt => {
     const outcome = await writeDuplicateDecision(directory, record, receipt, true);
@@ -277,10 +283,9 @@ async function admit(context) {
     const approval = await readDecision(directory);
     if (!approval || !validApproval(record, approval, context.inspect)
       || (!approval.disabled && !await confirmedScanPolicy(approval.scanBinding, describe))) return false;
-    const currentEnrollment = await enrollmentForAdmission(dataDir, record, approval, store);
-    if (!isDeepStrictEqual(currentEnrollment, enrollment) || (await readRecord(staging)).proof !== record.proof
+    if ((await readRecord(staging)).proof !== record.proof
       || !await attachmentsMatch(staging, record) || !validApproval(record, approval, context.inspect)) return false;
-    receipt = store.submit(record, policy, actor, currentEnrollment, () => {
+    receipt = store.submit(record, policy, actor, () => {
       if (lstatSync(destination, { throwIfNoEntry: false })) throw Error('Submission ID is already in use');
       renameSync(staging, destination);
       promoted = true;
@@ -305,6 +310,7 @@ async function cleanupDuplicate(directory, dataDir, id) {
 
 async function inspectOne(context) {
   const { dataDir, directory, store, inspect, scan } = context;
+  if (store.db.prepare('SELECT 1 FROM intake_holds WHERE submission_id=?').get(path.basename(directory))) return false;
   const verdict = await readDecision(directory);
   const terminal = ['duplicate', 'rejected'].includes(verdict?.state);
   const destination = path.join(dataDir, 'inbox', path.basename(directory));
@@ -339,21 +345,16 @@ async function inspectOne(context) {
   }
   const marker = path.join(directory, v2Marker);
   let requiresV2 = await fs.stat(marker).then(() => true, error => error.code === 'ENOENT' ? false : Promise.reject(error));
-  if (!requiresV2 && (process.env.SECURITY_FIREWALL_ANALYSIS_ID !== undefined || verdict?.scanBinding)) {
+  const pinPresent = process.env.INPUT_GUARD_ANALYSIS_ID !== undefined || process.env.SECURITY_FIREWALL_ANALYSIS_ID !== undefined;
+  if (!requiresV2 && (pinPresent || verdict?.scanBinding)) {
     await fs.writeFile(marker, '2', {mode:0o600, flag:'wx'});
     requiresV2 = true;
   }
-  try { await enrollmentForAdmission(dataDir, record, verdict, store, true); }
-  catch {
+  if (requiresV2 && (!pinPresent || !inspect)) {
     await writeDecision(directory, {state:'operational_hold',holdReason:'unavailable',recordProof:record.proof});
     return false;
   }
-  const reserved = reservationFor(store, record.id);
-  if ((requiresV2 && (process.env.SECURITY_FIREWALL_ANALYSIS_ID === undefined || !inspect)) || (reserved && !inspect)) {
-    await writeDecision(directory, {state:'operational_hold',holdReason:'unavailable',recordProof:record.proof});
-    return false;
-  }
-  if (validReview(record, verdict) || validPilotHold(record, verdict, reserved)) {
+  if (validReview(record, verdict)) {
     await removeScanInput(dataDir, record.id);
     // The audit row commits the decision before any file is moved or purged.
     const saved = store.intakeDecision(verdict.reviewId);
@@ -366,11 +367,6 @@ async function inspectOne(context) {
       return 'review';
     }
     if (!await attachmentsMatch(directory, record) || !await confirmedScanPolicy(verdict.scanBinding, context.describe)) return false;
-    if (reserved && saved.decision === 'approve') {
-      // Recover an approval recorded by an older service without erasing its audit.
-      await saveIntakeDecision(directory, store, record, createPilotHold(record, reserved, verdict));
-      return 'review';
-    }
     return applyReview(context, record, verdict, saved);
   }
   // Neither disabling inspection nor an older review form can release a held item.
@@ -413,11 +409,6 @@ async function inspectOne(context) {
   }
   const approval = approved ? verdict : createApproval(record, { findings: [],
     ...(result ? { scanDigest: result.digest, ...(result.scanBinding && {scanBinding:result.scanBinding}) } : { disabled: true }) });
-  if (reserved && (!eligibleDocument(record, reserved.graph_digest) || approval.reviewer || approval.findings?.length)) {
-    await saveIntakeDecision(directory, store, record, createPilotHold(record, reserved, approval));
-    await removeScanInput(dataDir, record.id);
-    return 'review';
-  }
   if (!approved) await writeDecision(directory, approval);
   discardPendingIntakeReview(store.db, record.id);
   await removeScanInput(dataDir, record.id);
@@ -441,25 +432,19 @@ async function applyReview(context, record, verdict, { decision, reviewer, decid
 export async function decideQuarantine({ dataDir, store, policy, user, submissionId, decision, reviewId, describe, lock = withFileLock, resolveActor = resolveSubmissionActor }) {
   if (!user.roles?.includes('admin')) throw Object.assign(Error('Admin access is required'), { status: 403 });
   if (!submissionIdPattern.test(submissionId || '') || !['approve', 'reject'].includes(decision)) throw Error('Invalid review decision');
+  if (store.db.prepare('SELECT 1 FROM intake_holds WHERE submission_id=?').get(submissionId)) throw Object.assign(Error('Submission unavailable'), {status:409});
   const directory = path.join(quarantineFolder(dataDir), submissionId);
   const reviewed = await lock(path.join(directory, scanLock), async () => {
     const record = await readQuarantineControl(directory);
     const verdict = await readDecision(directory);
-    if (!['review', 'pilot_hold'].includes(verdict?.state)) throw Object.assign(Error('This request is not waiting for review.'), { status: 409 });
+    if (verdict?.state !== 'review') throw Object.assign(Error('This request is not waiting for review.'), { status: 409 });
     const payload = await readRecord(directory);
-    const reserved = reservationFor(store, submissionId);
-    if (!(validReview(payload, verdict) || validPilotHold(payload, verdict, reserved)) || reviewId !== verdict.reviewId || record.id !== submissionId
+    if (!validReview(payload, verdict) || reviewId !== verdict.reviewId || record.id !== submissionId
       || record.id !== payload.id || record.owner !== payload.owner || !await attachmentsMatch(directory, payload)
       || !await confirmedScanPolicy(verdict.scanBinding, describe)) {
       throw Object.assign(Error('Review changed. Refresh the request before deciding.'), { status: 409 });
     }
     if (await reconcileAdmission({ directory, dataDir, store }, payload)) return false;
-    // The pilot requires an automatic pass. Never audit an approval that cannot be honored.
-    try { await enrollmentForAdmission(dataDir, payload, verdict, store, true); }
-    catch { return false; }
-    if (decision === 'approve' && reservationFor(store, submissionId)) {
-      throw Object.assign(Error('This pilot request must be rejected and resubmitted.'), {status:409});
-    }
     const saved = store.recordIntakeDecision(submissionId, reviewId, user.id, decision);
     return applyReview({ directory, dataDir, store, policy, resolveActor, describe }, payload, verdict, saved);
   }).catch(error => error.code === 'ENOENT' ? null : Promise.reject(error));
@@ -469,8 +454,6 @@ export async function decideQuarantine({ dataDir, store, policy, user, submissio
 }
 
 async function reviewItem(directory, control, decision) {
-  if (decision?.state === 'pilot_hold') return { submissionId: control.id, createdAt: control.createdAt,
-    kind: control.metadata.kind, state: 'review', findings: [] };
   if (!['review', 'rejected'].includes(decision?.state)) return null;
   if (decision.state === 'review') {
     const payload = await readRecord(directory).catch(missing);
@@ -486,14 +469,16 @@ async function reviewItem(directory, control, decision) {
 }
 
 export async function pendingBookScanIds(dataDir, cutoff) {
-  const root = path.join(dataDir, 'security-firewall-input');
-  const ids = await fs.readdir(root).catch(error => error.code === 'ENOENT' ? [] : Promise.reject(error));
-  const pending = [];
-  for (const id of ids.filter(id => submissionIdPattern.test(id)).sort()) {
-    const input = await fs.stat(path.join(root,id,'input.json')).catch(missing);
-    if (input?.isFile() && input.mtimeMs <= cutoff) pending.push(id);
+  const pending = new Set();
+  for (const name of ['input-guard-input', 'security-firewall-input']) {
+    const root = path.join(dataDir, name);
+    const ids = await fs.readdir(root).catch(error => error.code === 'ENOENT' ? [] : Promise.reject(error));
+    for (const id of ids.filter(id => submissionIdPattern.test(id))) {
+      const input = await fs.stat(path.join(root,id,'input.json')).catch(missing);
+      if (input?.isFile() && input.mtimeMs <= cutoff) pending.add(id);
+    }
   }
-  return pending;
+  return [...pending].sort();
 }
 
 export async function processQuarantine({ dataDir, store, policy, queue, inspect, after, submissionIds, scan = inspectSubmission, describe, lock = withFileLock, resolveActor = resolveSubmissionActor }) {
@@ -506,6 +491,7 @@ export async function processQuarantine({ dataDir, store, policy, queue, inspect
   const reviewItems = [];
   for (const id of items.filter(item => submissionIdPattern.test(item)).sort()) {
     if (after && id <= after) continue;
+    if (store.db.prepare('SELECT 1 FROM intake_holds WHERE submission_id=?').get(id)) { deferred++; if (after !== undefined) return {state:'passed',deferred,awaitingReview,reviewItems,cursor:id}; continue; }
     const directory = path.join(root, id);
     try {
       const record = await readQuarantineControl(directory).catch(missing);
@@ -519,7 +505,8 @@ export async function processQuarantine({ dataDir, store, policy, queue, inspect
         continue;
       }
       const outcome = await lock(path.join(directory, scanLock), async () => {
-        if (submissionIds && !await fs.stat(path.join(dataDir,'security-firewall-input',id,'input.json')).catch(missing)) return;
+        if (submissionIds && !await fs.stat(path.join(dataDir,'input-guard-input',id,'input.json')).catch(missing)
+          && !await fs.stat(path.join(dataDir,'security-firewall-input',id,'input.json')).catch(missing)) return;
         return inspectOne({ directory, dataDir, store, policy, inspect, scan, describe, resolveActor });
       });
       if (outcome === 'review' || outcome === 'rejected') {

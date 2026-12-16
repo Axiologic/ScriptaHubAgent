@@ -7,13 +7,16 @@ import { annotations } from './annotations.mjs';
 import { callAgent } from './identity.mjs';
 
 export function configuredScanPolicy() {
-  const analysisId = process.env.SECURITY_FIREWALL_ANALYSIS_ID;
+  const current = process.env.INPUT_GUARD_ANALYSIS_ID;
+  const legacy = process.env.SECURITY_FIREWALL_ANALYSIS_ID;
+  if (current !== undefined && legacy !== undefined && current !== legacy) throw Error('Conflicting scanner analysis IDs');
+  const analysisId = current ?? legacy;
   if (analysisId === undefined) return null;
   return describeScanPolicy({revision:'technical-editorial-v1',analysisId});
 }
 
-const scanInputRoot = dataDir => path.join(dataDir, 'security-firewall-input');
-const scanCall = input => callAgent('securityFirewallAgent', 'securityFirewall_inspect_input', input);
+const scanInputRoot = dataDir => path.join(dataDir, 'input-guard-input');
+const scanCall = input => callAgent('inputGuardAgent', 'inputGuard_inspect_input', input);
 
 export async function confirmedScanPolicy(binding, call = scanCall) {
   try {
@@ -35,6 +38,7 @@ export function submissionFields(metadata) {
 
 export async function removeScanInput(dataDir, id) {
   await fs.rm(path.join(scanInputRoot(dataDir), id), { recursive: true, force: true });
+  await fs.rm(path.join(dataDir, 'security-firewall-input', id), { recursive: true, force: true });
 }
 
 export function scanSources(record) {
@@ -42,7 +46,7 @@ export function scanSources(record) {
     .filter(({file}) => file.originalName !== 'source-edition.html' || record.metadata.kind !== 'fork');
 }
 
-// Keep the upload reservation, scanner and isolated reader on the same ordered byte representation.
+// Keep the scanner manifest in a stable ordered byte representation.
 export function scanFile(file, size) {
   return { format: path.extname(file.name).slice(1), sha256: file.sha256, size };
 }

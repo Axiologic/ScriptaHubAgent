@@ -92,7 +92,7 @@ Repair supported target findings within that target. For a concrete unrecoverabl
 
 Record translationOutcome={sourceLanguage,requestedLanguages,publishedLanguages,omitted:[{language,reason}]} from the actual ledger. Include complete target editions only and report omitted targets as partial completion. Preserve the same outcome through final validation, publication recovery and result reporting.
 
-RoboTeam calls securityFirewall at intake before ScriptaHub admits a submitted request. Use the admitted request and its saved handoff in the child workflow.
+RoboTeam calls Input Guard at intake before ScriptaHub admits a submitted request. Use the admitted request and its saved handoff in the child workflow.
 
 ## Content policy for generation
 

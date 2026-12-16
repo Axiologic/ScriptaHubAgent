@@ -1,21 +1,6 @@
 {
   "tools": [
     {
-      "name": "scriptahub_document_operation",
-      "description": "Internal signed proposal or manuscript draft operation.",
-      "command": "node",
-      "args": ["tools/document-operation.mjs"],
-      "cwd": "/code",
-      "timeoutMs": 30000,
-      "tags": ["internal"],
-      "inputSchema": {
-        "type": "object",
-        "properties": { "payload": { "type": "string", "maxLength": 525000 } },
-        "required": ["payload"],
-        "additionalProperties": false
-      }
-    },
-    {
       "name": "workflow_intake_admit",
       "description": "Admit pending input for a ScriptaHub workflow. Called by the RoboTeam workflow engine.",
       "command": "node",
@@ -30,8 +15,12 @@
       "inputSchema": {
         "type": "object",
         "properties": {
-          "workflowId": { "type": "string" },
-          "after": { "type": "string" },
+          "workflowId": {
+            "type": "string"
+          },
+          "after": {
+            "type": "string"
+          },
           "queue": {
             "type": "string",
             "enum": [
@@ -346,12 +335,31 @@
             "items": {
               "type": "object",
               "properties": {
-                "position": {"type": "integer", "minimum": 0},
-                "digest": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
-                "verdict": {"type": "string", "enum": ["passed", "blocked"]},
-                "category": {"type": "string", "maxLength": 40}
+                "position": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "digest": {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{64}$"
+                },
+                "verdict": {
+                  "type": "string",
+                  "enum": [
+                    "passed",
+                    "blocked"
+                  ]
+                },
+                "category": {
+                  "type": "string",
+                  "maxLength": 40
+                }
               },
-              "required": ["position", "digest", "verdict"],
+              "required": [
+                "position",
+                "digest",
+                "verdict"
+              ],
               "additionalProperties": false
             }
           },
@@ -651,10 +659,17 @@
           "author": {
             "type": "object",
             "properties": {
-              "name": {"type": "string"},
-              "email": {"type": "string"}
+              "name": {
+                "type": "string"
+              },
+              "email": {
+                "type": "string"
+              }
             },
-            "required": ["name", "email"],
+            "required": [
+              "name",
+              "email"
+            ],
             "additionalProperties": false
           },
           "offset": {
@@ -687,7 +702,9 @@
           "batchId": {
             "type": "string"
           },
-          "recheckIntake": { "type": "boolean" },
+          "recheckIntake": {
+            "type": "boolean"
+          },
           "taskType": {
             "type": "string",
             "enum": [

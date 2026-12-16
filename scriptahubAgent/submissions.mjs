@@ -1,4 +1,3 @@
-import { enrollmentForAdmission } from './document-enrollment.mjs';
 import { submissionCreditCost } from './points-policy.mjs';
 import { LANGUAGES } from './content-book-schema.mjs';
 import { annotations } from './annotations.mjs';
@@ -11,7 +10,7 @@ import { contributionAgreementVersion, hasRevisionInstructions, submissionBodyLi
 
 import { duplicateRequestKey, quarantineFolder, quarantinedReceipt, readQuarantineControl, writeDuplicateDecision,
   writeQuarantineControl } from './submission-quarantine.mjs';
-import { fileFormat, inspectFormText } from './site/assets/securityFirewall.js';
+import { fileFormat, inspectFormText } from './site/assets/inputGuard.js';
 
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const KINDS = new Set(['manuscript', 'book-proposal', 'fork', 'edit', 'animation', 'translation', 'librarian-feedback']);
@@ -53,6 +52,9 @@ export async function saveSubmission({ body, contentType, user, dataDir, store, 
   const form = await request.formData();
   const meta = JSON.parse(String(form.get('metadata') || 'null'));
   validateMeta(meta);
+  if (store.db.prepare('SELECT 1 FROM intake_holds WHERE submission_id=?').get(meta.submissionId)) {
+    throw Object.assign(new Error('Submission unavailable'), { status: 409 });
+  }
   store.validateSubmission(user, meta);
   const uploads = form.getAll('documents');
   validateDocuments(uploads);
@@ -100,15 +102,6 @@ export async function saveSubmission({ body, contentType, user, dataDir, store, 
     const bytes = Buffer.from(await cover.arrayBuffer());
     const ext = fileFormat(cover.name, bytes, true);
     files.push({ role: 'cover', originalName: path.basename(cover.name), name: `${crypto.randomUUID()}${ext}`, sha256: crypto.createHash('sha256').update(bytes).digest('hex'), bytes });
-  }
-  // Pin pilot submissions before making their files visible to either admission path.
-  try {
-    await enrollmentForAdmission(dataDir, { id: meta.submissionId, metadata: meta, files }, null, store, true);
-    if (!quarantine && store.db.prepare('SELECT 1 FROM document_reservations WHERE submission_id=?').get(meta.submissionId)) {
-      throw Error('Inspection required');
-    }
-  } catch {
-    throw Object.assign(new Error('Submission inspection unavailable'), { status: 503 });
   }
   const inbox = quarantine ? quarantineFolder(dataDir) : path.join(dataDir, 'inbox');
   const directory = path.join(inbox, meta.submissionId);
@@ -178,6 +171,7 @@ function publicSubmission(record) {
 
 export async function readSubmission({ submissionId, user, dataDir, store }) {
   if (!ID.test(submissionId)) throw new Error('Invalid submission ID');
+  if (store.db.prepare('SELECT 1 FROM intake_holds WHERE submission_id=?').get(submissionId)) throw Object.assign(new Error('Submission unavailable'), {status:404});
   let directory = path.join(dataDir, 'inbox', submissionId);
   let record;
   try { record = verifyRecord(JSON.parse(await fs.readFile(path.join(directory, 'record.json'), 'utf8'))); }

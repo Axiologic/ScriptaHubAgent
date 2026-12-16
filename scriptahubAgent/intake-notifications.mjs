@@ -1,7 +1,7 @@
 import { findingMessage } from './site/assets/intake-review-reason.js';
 
 export const adminAudience = 'role:admin';
-export const safetyHref = 'account/dashboard.html?tab=admin&section=securityFirewall';
+export const safetyHref = 'account/dashboard.html?tab=admin&section=inputGuard';
 
 export function discardPendingIntakeReview(db, id) {
   const key = 'intake:' + id + ':review';

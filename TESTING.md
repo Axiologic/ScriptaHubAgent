@@ -4,7 +4,6 @@ Run from the ScriptaHubAgent repository. Node 24 and Git are required. No npm in
 
 ## Local commands
 
-For private manuscript drafts, run `node --test scriptahubAgent/tests/document*.test.mjs`. For the complete isolated path, use an offline Linux environment with Bubblewrap, flock, Python 3 and Poppler. From the sibling Explorer checkout run `ROBOWORK_REQUIRE_BWRAP=1 node --test tests/integration/manuscript-reader.test.mjs`. Set `SCRIPTAHUB_ROOT` and `PLOINKY_ROOT` to the matching repository paths when they are outside the sibling directory. The test uploads synthetic files and uses simulated scanner and model replies. A skipped Linux test provides no extraction evidence.
 
 Portable service tests (macOS or Linux):
 

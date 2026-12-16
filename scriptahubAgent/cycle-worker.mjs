@@ -36,8 +36,10 @@ const sendEmail = ({recipient,subject,message}) => callAgent('emailAgent','email
 export async function advanceCycles(store, { apply = points, send = sendEmail, report = console.error, clock = Date.now } = {}) {
   const { db, cycles } = store;
   const pending = db.prepare(`SELECT ac.*,t.state AS task_state,t.error AS task_error,t.moderation_rejected FROM approval_cycles ac
-    LEFT JOIN tasks t ON t.id=ac.task_id WHERE ac.phase IN ('funding','rewarding','restoring')
-    OR (ac.phase='active' AND t.state IN ('failed','cancelled','completed')) ORDER BY ac.updated_at`).all();
+    LEFT JOIN tasks t ON t.id=ac.task_id WHERE (ac.phase IN ('funding','rewarding','restoring')
+    OR (ac.phase='active' AND t.state IN ('failed','cancelled','completed')))
+    AND NOT EXISTS (SELECT 1 FROM intake_holds h WHERE h.submission_id=ac.change_id OR h.submission_id=ac.id
+      OR h.submission_id IN (SELECT tc.change_id FROM task_changes tc WHERE tc.task_id=ac.task_id)) ORDER BY ac.updated_at`).all();
   for (const row of pending) {
     const transition = (phase, issue = null, missing = null, notification = null) => {
       db.prepare(`UPDATE approval_cycles SET phase=?,issue=?,missing=?,notification_id=?,updated_at=?

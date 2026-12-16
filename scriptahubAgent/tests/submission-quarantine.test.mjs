@@ -10,7 +10,7 @@ import { processQuarantine, quarantineOverview, decideQuarantine, previewQuarant
 import { contributionAgreementVersion } from '../site/assets/submission-policy.js';
 import { defaultPoints } from '../points-policy.mjs';
 import { resolveSubmissionActor } from '../identity.mjs';
-import { inspectSubmission, removeScanInput } from '../securityFirewall-scan.mjs';
+import { inspectSubmission, removeScanInput } from '../inputGuard-scan.mjs';
 
 process.env.SCRIPTA_RECORD_KEY = 'test-record-key-0123456789abcdef0123456789';
 
@@ -30,8 +30,8 @@ test('duplicate submissions keep only a receipt that follows the original contri
   };
   const originalId = '00000000-0000-4000-8000-000000000001';
   const racingId = '00000000-0000-4000-8000-000000000002';
-  assert.equal((await (await post(originalId)).json()).state, 'waiting_for_security_firewall');
-  assert.equal((await (await post(racingId)).json()).state, 'waiting_for_security_firewall');
+  assert.equal((await (await post(originalId)).json()).state, 'waiting_for_input_guard');
+  assert.equal((await (await post(racingId)).json()).state, 'waiting_for_input_guard');
   const store = server.getDashboardStore();
   const scanIds = [];
   await processQuarantine({ dataDir, store, policy: defaultPoints, queue: 'add-books', inspect: true,
@@ -54,7 +54,7 @@ test('duplicate submissions keep only a receipt that follows the original contri
     assert.equal((await (await post(id)).json()).task.state, 'running');
     assert.equal((await post(id, 'A different request')).status, 409);
     const retained = await fs.readdir(path.join(dataDir, 'submission-quarantine', id));
-    assert.deepEqual(retained.filter(file => file !== '.scanning').sort(), ['receipt.json', 'securityFirewall.json']);
+    assert.deepEqual(retained.filter(file => file !== '.scanning').sort(), ['inputGuard.json', 'receipt.json']);
   }
   const overview = await (await fetch(new URL('/api/dashboard', base))).json();
   assert.deepEqual(overview.intake.map(item => item.duplicateNoticeId), [racingId]);
@@ -67,7 +67,7 @@ test('submission scanning hands off an ID and digest and reads the original atta
   t.after(() => fs.rm(dataDir, { recursive: true, force: true }));
   const id = randomUUID();
   const directory = path.join(dataDir, 'submission-quarantine', id);
-  const shared = path.join(dataDir, 'security-firewall-input', id);
+  const shared = path.join(dataDir, 'input-guard-input', id);
   await fs.mkdir(directory, { recursive: true });
   const name = randomUUID() + '.pdf';
   const bytes = Buffer.from('%PDF-1.7\nLocal test');
@@ -88,7 +88,7 @@ test('submission scanning hands off an ID and digest and reads the original atta
   assert.deepEqual(await fs.readFile(path.join(directory, name)), bytes);
 });
 
-test('securityFirewall keeps uploads and text out of tasks, database and downloads until admitted', async t => {
+test('inputGuard keeps uploads and text out of tasks, database and downloads until admitted', async t => {
   const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'scripta-quarantine-'));
   const user = { id: 'user:reader', email: 'reader@example.test' };
   const server = createSiteServer(dataDir, { dataDir, quarantineSubmissions: true, verifyUser: async () => user });
@@ -103,7 +103,7 @@ test('securityFirewall keeps uploads and text out of tasks, database and downloa
   const legacyResponse = await fetch(base + '/api/submissions', { method: 'POST', body: legacyDocument });
   assert.equal(legacyResponse.status, 400);
   assert.match((await legacyResponse.json()).error, /PDF and DOCX/);
-  const post = async (title, { submissionId = randomUUID(), state = 'waiting_for_security_firewall', ...metadata } = {}) => {
+  const post = async (title, { submissionId = randomUUID(), state = 'waiting_for_input_guard', ...metadata } = {}) => {
     const body = new FormData();
     body.set('metadata', JSON.stringify({ submissionId, kind: 'manuscript', agreementVersion: contributionAgreementVersion,
       agreementAccepted: true, values: { titles: title }, language: 'en', ...metadata }));
@@ -164,8 +164,8 @@ test('securityFirewall keeps uploads and text out of tasks, database and downloa
   assert.equal(store.db.prepare('SELECT count(*) AS total FROM tasks').get().total, 1);
   assert.equal((await fetch(base + '/api/dashboard/files/' + acceptedId + '/0')).status, 200);
   assert.equal((await fetch(base + '/api/dashboard/files/' + rejectedId + '/0')).status, 404);
-  const waiting = await quarantineOverview(dataDir, user);
-  assert.deepEqual(waiting.map(item => item.state).sort(), ['rejected', 'rejected', 'review', 'review', 'review', 'waiting_for_security_firewall']);
+  const waiting = await quarantineOverview(dataDir, user, store);
+  assert.deepEqual(waiting.map(item => item.state).sort(), ['rejected', 'rejected', 'review', 'review', 'review', 'waiting_for_input_guard']);
   const intakeStatus = await processQuarantine(args);
   assert.equal(intakeStatus.deferred, 1);
   assert.equal(intakeStatus.awaitingReview, 3);
@@ -191,9 +191,9 @@ test('securityFirewall keeps uploads and text out of tasks, database and downloa
   assert.equal((await details(reviewId)).reviewId, undefined);
   assert.equal(adminInbox.find(item => item.submissionId === rejectedId).findings[1].fileName, 'second.pdf');
   assert.equal(intakeStatus.reviewItems.some(item => item.state === 'rejected'), false);
-  assert.deepEqual(adminInbox.filter(item => item.state === 'waiting_for_security_firewall'), [{
+  assert.deepEqual(adminInbox.filter(item => item.state === 'waiting_for_input_guard'), [{
     submissionId: slowId, createdAt: waiting.find(item => item.submissionId === slowId).createdAt,
-    kind: 'manuscript', own: false, state: 'waiting_for_security_firewall', task: null, findings: [],
+    kind: 'manuscript', own: false, state: 'waiting_for_input_guard', task: null, findings: [],
     title: 'A manuscript still being scanned', documentCount: 1,
   }]);
   assert.equal(adminInbox.find(item => item.submissionId === reviewId).title, excerpt);
@@ -204,7 +204,7 @@ test('securityFirewall keeps uploads and text out of tasks, database and downloa
   assert.equal((await details(visualId)).findings[1].excerpt, undefined);
   assert.ok(!JSON.stringify(alerts(visualId)).includes(fragment));
 
-  assert.deepEqual(await quarantineOverview(dataDir, { id: 'user:unrelated' }), []);
+  assert.deepEqual(await quarantineOverview(dataDir, { id: 'user:unrelated' }, store), []);
   const owner = { ...user };
   Object.assign(user, { id: 'user:reviewer', email: 'reviewer@example.test', roles: ['admin'] });
   const dashboard = await fetch(base + '/api/dashboard');
@@ -221,7 +221,7 @@ test('securityFirewall keeps uploads and text out of tasks, database and downloa
   assert.equal((await fetch(base + '/api/dashboard/files/' + visualId + '/0')).status, 404);
   assert.equal((await decideQuarantine({ ...args, user: admin, submissionId: visualId, reviewId: binding(visualId), decision: 'approve' })).state, 'accepted');
   assert.equal(await previewQuarantine({ ...previewArgs, user: admin }), null);
-  const decision = await fs.readFile(path.join(dataDir, 'submission-quarantine', reviewId, 'securityFirewall.json'), 'utf8');
+  const decision = await fs.readFile(path.join(dataDir, 'submission-quarantine', reviewId, 'inputGuard.json'), 'utf8');
   assert.ok(!decision.includes(excerpt));
   for (const submissionId of [rejectedId, unreadableId]) {
     await assert.rejects(() => decideQuarantine({ ...args, user: admin, submissionId, decision: 'approve' }), { status: 409 });
@@ -230,7 +230,7 @@ test('securityFirewall keeps uploads and text out of tasks, database and downloa
   await assert.rejects(() => decideQuarantine({ ...args, user: admin, submissionId: reviewId, reviewId: binding(reviewId), decision: 'approve' }), { status: 409 });
   const manualReviewDir = path.join(dataDir, 'submission-quarantine', manualRejectId);
   const previousDecision = path.join(manualReviewDir, 'watchdog.json');
-  await fs.rename(path.join(manualReviewDir, 'securityFirewall.json'), previousDecision);
+  await fs.rename(path.join(manualReviewDir, 'inputGuard.json'), previousDecision);
   assert.equal((await details(manualRejectId)).state, 'review');
   assert.equal((await decideQuarantine({ ...args, user: admin, submissionId: manualRejectId, reviewId: binding(manualRejectId), decision: 'reject' })).state, 'rejected');
   assert.ok(alerts(manualRejectId).some(row => row.user === user.id && row.message.includes('administrator declined')));
@@ -242,11 +242,11 @@ test('securityFirewall keeps uploads and text out of tasks, database and downloa
   }
   await assert.rejects(fs.stat(previousDecision), { code: 'ENOENT' });
   assert.deepEqual((await details(manualRejectId)).findings, [finding, { reason: 'declined-by-reviewer' }]);
-  const rejected = await fs.readFile(path.join(dataDir, 'submission-quarantine', manualRejectId, 'securityFirewall.json'), 'utf8');
+  const rejected = await fs.readFile(path.join(dataDir, 'submission-quarantine', manualRejectId, 'inputGuard.json'), 'utf8');
   assert.ok(!Object.hasOwn(JSON.parse(rejected).findings[0], 'range'));
   for (const id of [rejectedId, manualRejectId, unreadableId]) {
     const directory = path.join(dataDir, 'submission-quarantine', id);
-    const remaining = process.platform === 'linux' ? ['.scanning', 'receipt.json', 'securityFirewall.json'] : ['receipt.json', 'securityFirewall.json'];
+    const remaining = process.platform === 'linux' ? ['.scanning', 'inputGuard.json', 'receipt.json'] : ['inputGuard.json', 'receipt.json'];
     assert.deepEqual((await fs.readdir(directory)).sort(), remaining);
     assert.equal((await details(id)).state, 'rejected');
   }
@@ -298,7 +298,7 @@ test('securityFirewall keeps uploads and text out of tasks, database and downloa
   } while (after);
   assert.equal(deferred, 3);
   assert.equal((await details(readyId)).state, 'accepted');
-  for (const id of [lockedId, unavailableId]) assert.equal((await details(id)).state, 'waiting_for_security_firewall');
+  for (const id of [lockedId, unavailableId]) assert.equal((await details(id)).state, 'waiting_for_input_guard');
   assert.equal((await processQuarantine({ ...args, scan: async (directory, record) => record.id === slowId
     ? { state: 'passed', findings: [] } : scan(directory, record) })).deferred, 0);
   for (const id of [lockedId, unavailableId]) assert.equal((await details(id)).state, 'accepted');
@@ -361,7 +361,10 @@ test('pending book cards share only display metadata with a different administra
   assert.equal(entry(named).title, 'A <small> title');
   assert.doesNotMatch(JSON.stringify(overview.intake), /private.pdf|Private instructions|sha256|writer@example/);
   assert.equal(overview.tasks.length, 0);
-  assert.deepEqual(await quarantineOverview(dataDir, {id:'user:other'}), []);
+  const { DashboardStore } = await import('../dashboard-store.mjs');
+  const store = new DashboardStore(dataDir);
+  try { assert.deepEqual(await quarantineOverview(dataDir, {id:'user:other'}, store), []); }
+  finally { store.close(); }
 });
 
 test('admission reconciles interrupted inbox links and policy changes', async t => {
@@ -371,9 +374,9 @@ test('admission reconciles interrupted inbox links and policy changes', async t 
   const { describeScanPolicy, sealScanResult } = await import('../scan-contract.mjs');
   const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'scripta-admission-recovery-'));
   const store = new DashboardStore(dataDir);
-  const previousPin = process.env.SECURITY_FIREWALL_ANALYSIS_ID;
-  process.env.SECURITY_FIREWALL_ANALYSIS_ID = 'a'.repeat(64);
-  t.after(async () => { store.close(); if (previousPin === undefined) delete process.env.SECURITY_FIREWALL_ANALYSIS_ID; else process.env.SECURITY_FIREWALL_ANALYSIS_ID = previousPin; await fs.rm(dataDir, { recursive: true, force: true }); });
+  const previousPin = process.env.INPUT_GUARD_ANALYSIS_ID;
+  process.env.INPUT_GUARD_ANALYSIS_ID = 'a'.repeat(64);
+  t.after(async () => { store.close(); if (previousPin === undefined) delete process.env.INPUT_GUARD_ANALYSIS_ID; else process.env.INPUT_GUARD_ANALYSIS_ID = previousPin; await fs.rm(dataDir, { recursive: true, force: true }); });
   const owner = { id: 'user:author', email: 'author@example.test' };
   store.remember(owner);
   const fixture = async () => {
@@ -388,7 +391,7 @@ test('admission reconciles interrupted inbox links and policy changes', async t 
     await fs.writeFile(path.join(folder, 'fixture.pdf'), bytes);
     return { id, record, folder, inbox };
   };
-  const describe = () => describeScanPolicy({ revision: 'technical-editorial-v1', analysisId: process.env.SECURITY_FIREWALL_ANALYSIS_ID });
+  const describe = () => describeScanPolicy({ revision: 'technical-editorial-v1', analysisId: process.env.INPUT_GUARD_ANALYSIS_ID });
   let reject = false;
   const scan = (directory, record) => inspectSubmission(directory, record, async input => input.action === 'describe' ? describe() :
     sealScanResult(input.identity, { state: reject ? 'rejected' : 'passed', findings: reject ? [{ index: 0, state: 'rejected', reason: 'format-mismatch' }] : [], pendingChecks: [] }));
@@ -399,10 +402,10 @@ test('admission reconciles interrupted inbox links and policy changes', async t 
   // Simulate an interrupted older attempt that left matching links before commit.
   await fs.mkdir(a.inbox, { recursive: true });
   for (const name of ['record.json', 'fixture.pdf']) await fs.link(path.join(a.folder, name), path.join(a.inbox, name));
-  process.env.SECURITY_FIREWALL_ANALYSIS_ID = 'c'.repeat(64);
+  process.env.INPUT_GUARD_ANALYSIS_ID = 'c'.repeat(64);
   reject = true;
   await processQuarantine({ ...args, describe });
-  assert.equal(JSON.parse(await fs.readFile(path.join(a.folder, 'securityFirewall.json'))).state, 'rejected');
+  assert.equal(JSON.parse(await fs.readFile(path.join(a.folder, 'inputGuard.json'))).state, 'rejected');
   await assert.rejects(fs.stat(a.inbox), { code: 'ENOENT' });
   assert.equal(store.db.prepare('SELECT count(*) AS n FROM changes').get().n, 0);
 
@@ -438,7 +441,7 @@ test('admission reconciles interrupted inbox links and policy changes', async t 
   await fs.cp(b.folder, backup, { recursive: true });
   assert.equal((await processQuarantine({ ...args, describe })).deferred, 0);
   await fs.rename(backup, b.folder);
-  process.env.SECURITY_FIREWALL_ANALYSIS_ID = 'd'.repeat(64);
+  process.env.INPUT_GUARD_ANALYSIS_ID = 'd'.repeat(64);
   reject = true;
   let rescans = 0;
   assert.equal((await processQuarantine({ ...args, describe, scan: async (...input) => {

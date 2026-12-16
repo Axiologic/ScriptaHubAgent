@@ -351,7 +351,7 @@ test('add-books takes a newly cleared scan once before closing the original batc
   const {recheckBatchIntake} = await import('../batch-intake.mjs');
   const f = await fixture(t);
   const ready = crypto.randomUUID(), slow = crypto.randomUUID(), late = crypto.randomUUID();
-  const scanRoot = path.join(f.root,'security-firewall-input');
+  const scanRoot = path.join(f.root,'input-guard-input');
   const stageInput = async (id, when) => {
     const dir = path.join(scanRoot,id);
     await fs.mkdir(dir,{recursive:true});
@@ -393,7 +393,7 @@ test('add-books takes a newly cleared scan once before closing the original batc
   assert.deepEqual(f.service.snapshot(executor,{batchId:'later-batch',taskType:'add-book'}).taskIds,[arrival.task.id]);
 });
 
-test('batch intake recheck leaves an enrolled proposal available to its private reader', async t => {
+test('batch intake recheck excludes historical private submissions', async t => {
   const { recheckBatchIntake } = await import('../batch-intake.mjs');
   const f = await fixture(t);
   const args = { batchId: 'mixed-intake', taskType: 'add-book' };
@@ -405,10 +405,8 @@ test('batch intake recheck leaves an enrolled proposal available to its private 
     inspect: async ({ store }) => {
       const record = id => ({ id, owner: 'user:owner', createdAt: new Date().toISOString(),
         metadata: { kind: 'book-proposal', values: { description: 'Proposal ' + id } }, files: [] });
-      const enrollment = { sourceDigest: 'a'.repeat(64), policyId: 'pilot', graphDigest: 'b'.repeat(64) };
-      store.db.prepare('INSERT INTO document_reservations VALUES(?,?,?,?)')
-        .run(proposal, enrollment.sourceDigest, enrollment.policyId, enrollment.graphDigest);
-      store.submit(record(proposal), {}, { id: 'user:owner' }, enrollment);
+      store.submit(record(proposal));
+      store.db.prepare('INSERT INTO intake_holds VALUES(?)').run(proposal);
       store.submit(record(ordinary));
     },
   });

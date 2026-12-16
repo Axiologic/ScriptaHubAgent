@@ -419,7 +419,7 @@
         const policy = await import(new URL('assets/submission-policy.js', siteRoot));
         if (current !== version) return;
         policy.validateCoverImage(file);
-        const { inspectFileHeader } = await import(new URL('assets/securityFirewall.js', siteRoot));
+        const { inspectFileHeader } = await import(new URL('assets/inputGuard.js', siteRoot));
         await inspectFileHeader(file, true);
         if (current !== version) return;
         url = URL.createObjectURL(file);
@@ -843,7 +843,7 @@
         const data = creationData(form,lang);
         if (cost) data.set('confirmedCost',String(cost.value()));
         const received = await submitContribution(words.createSubject,[],lang,form,[],data,kind);
-        if (!received?.duplicateOf && (received?.bookId || received?.state === 'waiting_for_security_firewall')) {
+        if (!received?.duplicateOf && (received?.bookId || received?.state === 'waiting_for_input_guard')) {
           const destination = new URL('account/dashboard.html',siteRoot);
           destination.search = new URLSearchParams({lang,tab:'books',...(received.bookId ? { book:received.bookId } : {})});
           location.assign(destination.href);
@@ -971,7 +971,7 @@
       const data = creationData(form, lang);
       if (!changeCover.checked) data.delete('coverDescription');
       const received = await submitContribution(words.feedbackSubject, [`Book ID: ${book.id}`], form.dataset.annotationLanguage || bookLanguage, form, [], data, 'edit');
-      if (!received?.duplicateOf && (received?.bookId || received?.state === 'waiting_for_security_firewall')) {
+      if (!received?.duplicateOf && (received?.bookId || received?.state === 'waiting_for_input_guard')) {
         const destination = new URL('account/dashboard.html', siteRoot);
         destination.search = new URLSearchParams({lang, tab:'books', ...(received.bookId ? { book:received.bookId } : {})});
         location.assign(destination.href);

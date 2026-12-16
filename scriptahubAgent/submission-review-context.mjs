@@ -1,5 +1,5 @@
 import { copy, intakeReviewDetail } from './site/assets/intake-review-reason.js';
-import { submissionFields } from './securityFirewall-scan.mjs';
+import { submissionFields } from './inputGuard-scan.mjs';
 
 export function findingSummaries(findings, files) {
   return findings.map(({ reason, field, index, page, detail, category, fileName }) => ({

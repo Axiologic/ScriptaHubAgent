@@ -2,8 +2,8 @@ import { copy, findingMessage } from './intake-review-reason.js';
 import { contributionFieldLabels } from './dashboard-copy.js?v=ethics-safety-1';
 
 const holdCopy = {
-  en: { held: 'Security check on hold', pilot: 'This submission cannot enter the isolated draft pilot. An administrator can reject it so the author can submit a new request.', retry: 'Your files are saved. The next processing run will check again.', check: 'Verification needs attention. Check the scanner version and availability before retrying.' },
-  ro: { held: 'Verificarea de securitate este suspendată', pilot: 'Această cerere nu este eligibilă pentru redactarea izolată. Un administrator o poate respinge pentru ca autorul să trimită o cerere nouă.', retry: 'Fișierele tale sunt păstrate. Verificarea se va relua la următoarea procesare.', check: 'Verificarea necesită atenție. Verifică versiunea și disponibilitatea scanerului înainte de a reîncerca.' },
+  en: { held: 'Security check on hold', retry: 'Your files are saved. The next processing run will check again.', check: 'Verification needs attention. Check the scanner version and availability before retrying.' },
+  ro: { held: 'Verificarea de securitate este suspendată', retry: 'Fișierele tale sunt păstrate. Verificarea se va relua la următoarea procesare.', check: 'Verificarea necesită atenție. Verifică versiunea și disponibilitatea scanerului înainte de a reîncerca.' },
 };
 export function pendingStatus(item) {
   return item.holdReason ? (holdCopy[document.documentElement.lang] || holdCopy.en).held : 'Pending';
@@ -38,7 +38,7 @@ function preview(item, query, label, name, { element, button, loadPreview, text 
       panel.replaceChildren();
       if (content) panel.append(element('p', content, 'dashboard-meta'));
       if (image) {
-        const picture = element('img', undefined, 'security-firewall-preview-image');
+        const picture = element('img', undefined, 'input-guard-preview-image');
         picture.src = 'data:image/png;base64,' + image;
         picture.alt = name;
         panel.append(picture);
@@ -59,7 +59,7 @@ function preview(item, query, label, name, { element, button, loadPreview, text 
   return [trigger, panel];
 }
 
-export function renderSecurityFirewall(items, { element, card, button, mutate, requestTypes, t, date, confirmDecision, loadPreview }) {
+export function renderInputGuard(items, { element, card, button, mutate, requestTypes, t, date, confirmDecision, loadPreview }) {
   const language = document.documentElement.lang;
   const text = { ...(copy[language] || copy.en), ...(holdCopy[language] || holdCopy.en) };
   const container = element('section', undefined, confirmDecision ? 'dashboard-change-group' : 'dashboard-book-list');
@@ -76,7 +76,6 @@ export function renderSecurityFirewall(items, { element, card, button, mutate, r
       container.append(row);
       continue;
     }
-    if (item.pilotOnly) row.append(element('p', text.pilot, 'dashboard-meta'));
     const fields = new Set();
     for (const finding of item.findings) {
       const reason = findingMessage(finding, language);
@@ -92,7 +91,7 @@ export function renderSecurityFirewall(items, { element, card, button, mutate, r
         const field = finding.field ? fieldLabel(finding.field, item.kind, t, language) + ' · ' : '';
         const label = field + (language === 'ro' ? 'Fragment analizat · caracterele ' : 'Text assessed · characters ');
         row.append(element('strong', label + (start + 1) + '–' + end + (page ? ' · ' + page : ''), 'dashboard-meta'));
-        const passage = element('blockquote', finding.excerpt, 'security-firewall-excerpt');
+        const passage = element('blockquote', finding.excerpt, 'input-guard-excerpt');
         passage.dir = 'auto';
         row.append(passage);
       }
@@ -120,7 +119,7 @@ export function renderSecurityFirewall(items, { element, card, button, mutate, r
       }
       const request = { submissionId: item.submissionId, reviewId: item.reviewId };
       const controls = [button(text.reject, () => mutate('/intake-review', { ...request, decision: 'reject' }, controls))];
-      if (!item.pilotOnly) controls.push(button(text.approve, async () => {
+      controls.push(button(text.approve, async () => {
         if (await confirmDecision(text.approve, text.confirm)) {
           await mutate('/intake-review', { ...request, decision: 'approve' }, controls);
         }

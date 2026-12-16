@@ -223,14 +223,14 @@ export class TaskPublication extends PublicationTransfer {
     return this.store.db.prepare(`SELECT p.*,e.executor_agent_id,t.state FROM task_publications p
       JOIN task_executions e ON e.id=p.execution_id JOIN tasks t ON t.id=e.task_id
       WHERE e.executor_agent_id=? AND e.finished_at IS NULL AND p.queued_at IS NOT NULL
-      AND NOT EXISTS (SELECT 1 FROM tasks t JOIN document_enrollments d ON d.submission_id=t.change_id WHERE t.id=e.task_id)
+      AND NOT EXISTS (SELECT 1 FROM tasks t JOIN intake_holds h ON h.submission_id=t.change_id OR h.submission_id IN (SELECT tc.change_id FROM task_changes tc WHERE tc.task_id=t.id) WHERE t.id=e.task_id)
       ORDER BY p.queued_at,p.rowid`).all(executor);
   }
 
   listQueued(executor) {
     const pending = this.store.db.prepare(`SELECT p.execution_id FROM task_publications p
       JOIN task_executions e ON e.id=p.execution_id WHERE e.executor_agent_id=? AND e.finished_at IS NULL
-      AND NOT EXISTS (SELECT 1 FROM tasks t JOIN document_enrollments d ON d.submission_id=t.change_id WHERE t.id=e.task_id)
+      AND NOT EXISTS (SELECT 1 FROM tasks t JOIN intake_holds h ON h.submission_id=t.change_id OR h.submission_id IN (SELECT tc.change_id FROM task_changes tc WHERE tc.task_id=t.id) WHERE t.id=e.task_id)
       AND p.queued_at IS NULL AND (p.retry_at IS NOT NULL OR p.receipt IS NOT NULL)
       ORDER BY p.rowid`).all(executor);
     return {executions:[...pending,...this.queueRows(executor)].map(row => row.execution_id)};
@@ -590,7 +590,7 @@ export class TaskPublication extends PublicationTransfer {
   async resume(loadConfig, report = console.error) {
     const rows = this.store.db.prepare(`SELECT p.execution_id,e.executor_agent_id,p.target_key,p.receipt FROM task_publications p
       JOIN task_executions e ON e.id=p.execution_id WHERE e.finished_at IS NULL AND p.queued_at IS NULL
-      AND NOT EXISTS (SELECT 1 FROM tasks t JOIN document_enrollments d ON d.submission_id=t.change_id WHERE t.id=e.task_id)
+      AND NOT EXISTS (SELECT 1 FROM tasks t JOIN intake_holds h ON h.submission_id=t.change_id OR h.submission_id IN (SELECT tc.change_id FROM task_changes tc WHERE tc.task_id=t.id) WHERE t.id=e.task_id)
       AND (p.receipt IS NOT NULL OR p.retry_at<=? OR (p.retry_at IS NULL AND p.commit_id IS NOT NULL)) AND p.lease_until<=?
       ORDER BY p.retry_at,p.execution_id`).all(Date.now(),Date.now());
     if (!rows.length) return;

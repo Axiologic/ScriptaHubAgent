@@ -22,10 +22,6 @@ The add-books and edit-book parents delegate individual requests to create-book 
 
 SQLite uses foreign keys, WAL, a bounded busy timeout and immediate write transactions. The API and dashboard read the persisted state across restarts. Source catalogue snapshots, published assets and UserPersisto accounts remain outside this database.
 
-## Isolated manuscript drafts
-
-The [private draft pilot](DASHBOARD.md#private-manuscript-draft-pilot) reserves selected new manuscript uploads before normal intake. A matching automatic firewall pass allows enrollment. ScriptaHub verifies the original signed file list and reads document bytes through a fixed offline parser. It supplies ordered text sections to the authorized controller through encrypted service calls. Each section belongs to one assignment and generation. Revocation removes those sections. A saved editorial draft remains private. The ordinary task executor, batch operations and publisher do not process enrolled work.
-
 ## Manuscript publication boundary
 
 The workflow submits an immutable, execution-bound package and independent validation through the ScriptaHub MCP tools. ScriptaHub verifies the scope and stages the approved Git tree against the authorized repository baseline. The robot constructs the commit with its Git identity and pushes using the RoboTeam credential helper. ScriptaHub verifies the commit matches the approved tree and parent before the push, confirms the remote commit, and then completes the task. SQLite retains upload chunks, commit identity and receipt for idempotent recovery. Network and Git operations run outside SQLite transactions.

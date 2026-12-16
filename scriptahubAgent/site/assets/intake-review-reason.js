@@ -85,7 +85,7 @@ export const copy = {
       'classification-uncertain': 'Clasificarea textului a fost neconcludentă. Motivul exact nu a fost înregistrat.',
       'visual-review-required': 'Atașamentul necesită verificare vizuală.',
       'password-protected': 'Documentul este protejat cu parolă. Încarcă o copie fără parolă.',
-      malware: 'securityFirewall a detectat malware într-un atașament.',
+      malware: 'Input Guard a detectat malware într-un atașament.',
       macros: 'Un atașament conține macrocomenzi.',
       'active-pdf': 'PDF-ul conține o acțiune executabilă.',
       'active-office': 'Documentul Word conține conținut activ.',
