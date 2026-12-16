@@ -42,6 +42,16 @@ export function scanSources(record) {
     .filter(({file}) => file.originalName !== 'source-edition.html' || record.metadata.kind !== 'fork');
 }
 
+// Keep the upload reservation, scanner and isolated reader on the same ordered byte representation.
+export function scanFile(file, size) {
+  return { format: path.extname(file.name).slice(1), sha256: file.sha256, size };
+}
+
+export function scanManifest(fields, files) {
+  const manifest = JSON.stringify({ fields, files });
+  return { manifest, digest: createHash('sha256').update(manifest).digest('hex') };
+}
+
 export async function inspectSubmission(directory, record, call = scanCall) {
   const { metadata } = record;
   const fields = submissionFields(metadata);
@@ -49,10 +59,9 @@ export async function inspectSubmission(directory, record, call = scanCall) {
   const files = [];
   for (const {file} of sources) {
     if (path.basename(file.name) !== file.name) throw Error('Invalid attachment path');
-    files.push({ format: path.extname(file.name).slice(1), sha256: file.sha256, size: (await fs.stat(path.join(directory, file.name))).size });
+    files.push(scanFile(file, (await fs.stat(path.join(directory, file.name))).size));
   }
-  const manifest = JSON.stringify({ fields, files });
-  const digest = createHash('sha256').update(manifest).digest('hex');
+  const { manifest, digest } = scanManifest(fields, files);
   const root = scanInputRoot(path.dirname(path.dirname(directory)));
   const destination = path.join(root, record.id);
   await fs.mkdir(root, { recursive: true, mode: 0o700 });

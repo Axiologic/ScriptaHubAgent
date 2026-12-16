@@ -12,9 +12,94 @@ import { TaskExecution } from '../task-execution.mjs';
 import { TaskPublication } from '../task-publication.mjs';
 import { sealRecord } from '../record-integrity.mjs';
 import { createApproval } from '../securityFirewall-verdict.mjs';
-import { enrollmentForAdmission } from '../document-enrollment.mjs';
+import { eligibleDocument, enrollmentForAdmission, manuscriptSource } from '../document-enrollment.mjs';
+import { manuscriptGraphDigest } from '../document-wire.mjs';
+import { inspectSubmission } from '../securityFirewall-scan.mjs';
+import { describeScanPolicy, sealScanResult } from '../scan-contract.mjs';
 
 process.env.SCRIPTA_RECORD_KEY = 'test-record-key-0123456789abcdef0123456789';
+
+test('only the manuscript graph accepts new ordered documents and an optional final cover', async t => {
+  const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'manuscript-files-'));
+  t.after(() => fs.rm(folder, { recursive: true, force: true }));
+  const pdf = { name: 'first.pdf', sha256: 'a'.repeat(64) };
+  const docx = { name: 'second.docx', sha256: 'b'.repeat(64) };
+  const cover = { name: 'art.png', sha256: 'c'.repeat(64), role: 'cover' };
+  const record = { metadata: { kind: 'manuscript', values: { coverMode: 'upload' } }, files: [pdf, docx, cover] };
+  const eligible = item => eligibleDocument(item, manuscriptGraphDigest);
+  assert.equal(eligible(record), true);
+  assert.equal(eligibleDocument(record, 'a'.repeat(64)), false);
+  for (const files of [[cover], [cover, pdf], [pdf, cover, docx], [pdf, cover, cover],
+    [pdf, { ...docx, role: 'edition' }, cover], [{ ...pdf, name: '../first.pdf' }, cover],
+    [{ ...pdf, name: 'first.doc' }, cover], [...Array(9).fill(pdf), cover]]) {
+    assert.equal(eligible({ ...record, files }), false);
+  }
+  assert.equal(eligible({ ...record, source: { id: 'existing' } }), false);
+  assert.equal(eligible({ ...record, metadata: { ...record.metadata, bookId: 'old' } }), false);
+  for (const file of record.files) await fs.writeFile(path.join(folder, file.name), file.name);
+  const source = await manuscriptSource(record, folder);
+  assert.notEqual((await manuscriptSource({ ...record, files: [docx, pdf, cover] }, folder)).digest, source.digest);
+  await fs.unlink(path.join(folder, cover.name));
+  await fs.symlink(pdf.name, path.join(folder, cover.name));
+  await assert.rejects(manuscriptSource(record, folder));
+});
+
+test('upload pins the full manuscript and cover before versioned inspection and admission', async t => {
+  const { saveSubmission } = await import('../submissions.mjs');
+  const { processQuarantine } = await import('../submission-quarantine.mjs');
+  const { contributionAgreementVersion } = await import('../site/assets/submission-policy.js');
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'manuscript-admit-')));
+  const store = new DashboardStore(root);
+  const previous = process.env.SECURITY_FIREWALL_ANALYSIS_ID;
+  t.after(async () => {
+    if (previous === undefined) delete process.env.SECURITY_FIREWALL_ANALYSIS_ID;
+    else process.env.SECURITY_FIREWALL_ANALYSIS_ID = previous;
+    store.close();
+    await fs.rm(root, { recursive: true, force: true });
+  });
+  const id = randomUUID();
+  const user = { id: 'user:author', email: 'author@example.test' };
+  store.remember(user);
+  const settings = { ...trust, version: 1, policyId: 'pilot', graphDigest: manuscriptGraphDigest, submissionIds: [id] };
+  await fs.mkdir(path.join(root, 'server-state'), { recursive: true });
+  await fs.writeFile(path.join(root, 'server-state', 'document-reader.json'), JSON.stringify(settings), { mode: 0o600 });
+  const upload = async suffix => {
+    const form = new FormData();
+    const metadata = { submissionId: id, kind: 'manuscript', language: 'en', agreementVersion: contributionAgreementVersion,
+      agreementAccepted: true, values: { titles: 'A new book', coverMode: 'upload' } };
+    form.set('metadata', JSON.stringify(metadata));
+    form.append('documents', new Blob(['%PDF-1.7 paper']), 'first.pdf');
+    form.append('documents', new Blob([Buffer.from('504b0304', 'hex'), 'chapter']), 'last.docx');
+    form.set('coverImage', new Blob([Buffer.from('89504e470d0a1a0a', 'hex'), suffix]), 'image.png');
+    const req = new Request('http://localhost', { method: 'POST', body: form });
+    return saveSubmission({ body: Buffer.from(await req.arrayBuffer()), contentType: req.headers.get('content-type'),
+      dataDir: root, store, policy: defaultPoints, user, quarantine: true });
+  };
+  assert.equal((await upload('original')).state, 'waiting_for_security_firewall');
+  const reservation = store.db.prepare('SELECT * FROM document_reservations WHERE submission_id=?').get(id);
+  assert.equal(reservation.graph_digest, manuscriptGraphDigest);
+  await assert.rejects(upload('modified'), { status: 503 });
+  process.env.SECURITY_FIREWALL_ANALYSIS_ID = 'e'.repeat(64);
+  const policy = describeScanPolicy({ revision: 'technical-editorial-v1', analysisId: process.env.SECURITY_FIREWALL_ANALYSIS_ID });
+  let scanned;
+  const scan = (directory, record) => inspectSubmission(directory, record, async input => {
+    if (input.action === 'describe') return policy;
+    scanned = input;
+    return sealScanResult(input.identity, { state: 'passed', findings: [], pendingChecks: [] });
+  });
+  const options = { dataDir: root, store, queue: 'add-books', policy: defaultPoints, scan, describe: async () => policy,
+    lock: async (_file, callback) => callback(), resolveActor: async () => user };
+  assert.equal((await processQuarantine({ ...options, inspect: false })).deferred, 1);
+  assert.equal(scanned, undefined);
+  assert.equal((await processQuarantine({ ...options, inspect: true })).deferred, 0);
+  assert.equal(scanned.digest, reservation.source_digest);
+  assert.deepEqual(scanned.context.sources.slice(-3).map(item => item.role), ['manuscript', 'manuscript', 'cover']);
+  const enrollment = store.db.prepare('SELECT * FROM document_enrollments WHERE submission_id=?').get(id);
+  assert.deepEqual(enrollment, reservation);
+  const tasks = new TaskExecution(store, root);
+  assert.deepEqual(tasks.snapshot('agent:test/worker', { batchId: 'ordinary', taskType: 'add-book' }).taskIds, []);
+});
+
 test('enrollment requires matching inspected input and permanently excludes legacy task access', async t => {
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'scripta-enrollment-')));
   const store = new DashboardStore(root); t.after(async () => { store.close(); await fs.rm(root, {recursive:true, force:true}); });

@@ -1,7 +1,7 @@
 import { discardPendingIntakeReview, queueIntakeNotifications } from './intake-notifications.mjs';
 import { findingMessage } from './site/assets/intake-review-reason.js';
 import { suppliedTitle, provisionalTitle } from './book-request-title.mjs';
-import { eligibleProposal, enrollmentForAdmission, reservationFor } from './document-enrollment.mjs';
+import { eligibleDocument, enrollmentForAdmission, reservationFor } from './document-enrollment.mjs';
 import fs from 'node:fs/promises';
 import { lstatSync, renameSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
@@ -413,7 +413,7 @@ async function inspectOne(context) {
   }
   const approval = approved ? verdict : createApproval(record, { findings: [],
     ...(result ? { scanDigest: result.digest, ...(result.scanBinding && {scanBinding:result.scanBinding}) } : { disabled: true }) });
-  if (reserved && (!eligibleProposal(record) || approval.reviewer || approval.findings?.length)) {
+  if (reserved && (!eligibleDocument(record, reserved.graph_digest) || approval.reviewer || approval.findings?.length)) {
     await saveIntakeDecision(directory, store, record, createPilotHold(record, reserved, approval));
     await removeScanInput(dataDir, record.id);
     return 'review';

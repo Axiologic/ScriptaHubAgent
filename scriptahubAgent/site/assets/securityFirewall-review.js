@@ -2,8 +2,8 @@ import { copy, findingMessage } from './intake-review-reason.js';
 import { contributionFieldLabels } from './dashboard-copy.js?v=ethics-safety-1';
 
 const holdCopy = {
-  en: { held: 'Security check on hold', pilot: 'This proposal cannot enter the isolated draft pilot. An administrator can reject it so the author can submit a new request.', retry: 'Your files are saved. The next processing run will check again.', check: 'Verification needs attention. Check the scanner version and availability before retrying.' },
-  ro: { held: 'Verificarea de securitate este suspendată', pilot: 'Această propunere nu este eligibilă pentru redactarea izolată. Un administrator o poate respinge pentru ca autorul să trimită o cerere nouă.', retry: 'Fișierele tale sunt păstrate. Verificarea se va relua la următoarea procesare.', check: 'Verificarea necesită atenție. Verifică versiunea și disponibilitatea scanerului înainte de a reîncerca.' },
+  en: { held: 'Security check on hold', pilot: 'This submission cannot enter the isolated draft pilot. An administrator can reject it so the author can submit a new request.', retry: 'Your files are saved. The next processing run will check again.', check: 'Verification needs attention. Check the scanner version and availability before retrying.' },
+  ro: { held: 'Verificarea de securitate este suspendată', pilot: 'Această cerere nu este eligibilă pentru redactarea izolată. Un administrator o poate respinge pentru ca autorul să trimită o cerere nouă.', retry: 'Fișierele tale sunt păstrate. Verificarea se va relua la următoarea procesare.', check: 'Verificarea necesită atenție. Verifică versiunea și disponibilitatea scanerului înainte de a reîncerca.' },
 };
 export function pendingStatus(item) {
   return item.holdReason ? (holdCopy[document.documentElement.lang] || holdCopy.en).held : 'Pending';

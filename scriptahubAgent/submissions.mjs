@@ -103,7 +103,7 @@ export async function saveSubmission({ body, contentType, user, dataDir, store, 
   }
   // Pin pilot submissions before making their files visible to either admission path.
   try {
-    await enrollmentForAdmission(dataDir, { id: meta.submissionId, metadata: meta }, null, store, true);
+    await enrollmentForAdmission(dataDir, { id: meta.submissionId, metadata: meta, files }, null, store, true);
     if (!quarantine && store.db.prepare('SELECT 1 FROM document_reservations WHERE submission_id=?').get(meta.submissionId)) {
       throw Error('Inspection required');
     }

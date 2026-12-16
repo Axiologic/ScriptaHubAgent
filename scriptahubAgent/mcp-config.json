@@ -2,7 +2,7 @@
   "tools": [
     {
       "name": "scriptahub_document_operation",
-      "description": "Internal signed text proposal operation.",
+      "description": "Internal signed proposal or manuscript draft operation.",
       "command": "node",
       "args": ["tools/document-operation.mjs"],
       "cwd": "/code",
