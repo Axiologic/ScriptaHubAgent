@@ -93,9 +93,9 @@ PY`;
   await run('html2doc',['convert',work+'/baseline.html','--output',work+'/source.docx']);
   await run('doc2pdf',['convert',work+'/source.docx','--output',work+'/converted.pdf']);
   await fs.access(path.join(task,'converted.pdf'));
-  // The image holds no speech engine, model or Python environment of any name. flite in the base image's FFmpeg is the one accepted exception.
+  // image-contents.mjs lists what it recognises: other models, Python packages and speech software. flite in the base image's FFmpeg is the one accepted exception.
   const unexpected=[...unexpectedFiles(),...speechPackages()];
-  if(unexpected.length)throw new Error('Unexpected speech engine, model or Python package in the image: '+unexpected.slice(0,20).join(', '));
+  if(unexpected.length)throw new Error('Unexpected speech software, model or Python package in the image: '+unexpected.slice(0,20).join(', '));
   // Speech is refused at admission, with or without an engine name.
   for(const args of [[],['--engine','piper'],['--engine','qwen'],['--engine','kokoro'],['--engine','openai']]) {
     const error=await run('theatrical-audio',['say','A small offline acceptance test.',...args,'--out',work+'/voice.wav']).then(()=>null,error=>error);
