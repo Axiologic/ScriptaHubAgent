@@ -5,7 +5,7 @@ import net from 'node:net';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
-import { sandboxCommand } from '../processing-sandbox.mjs';
+import { SPEECH_UNSUPPORTED, sandboxCommand } from '../processing-sandbox.mjs';
 import { processingRuntime } from '../processing-runtime.mjs';
 import { locateSkills } from '../processing-source.mjs';
 import { isInstalledPath } from './skill-source.mjs';
@@ -92,8 +92,23 @@ PY`;
   await run('html2doc',['convert',work+'/baseline.html','--output',work+'/source.docx']);
   await run('doc2pdf',['convert',work+'/source.docx','--output',work+'/converted.pdf']);
   await fs.access(path.join(task,'converted.pdf'));
-  await run('theatrical-audio',['say','A small offline acceptance test.','--engine','piper','--allow-degraded','--out',work+'/voice.wav']);
-  if((await fs.stat(path.join(task,'voice.wav'))).size<44)throw new Error('Piper produced no audio');
+  // Speech is refused at admission, with or without an engine name, and the runtime holds nothing that could produce it.
+  for(const args of [[],['--engine','piper'],['--engine','qwen'],['--engine','kokoro'],['--engine','openai']]) {
+    const error=await run('theatrical-audio',['say','A small offline acceptance test.',...args,'--out',work+'/voice.wav']).then(()=>null,error=>error);
+    if(error?.status!==400||error.message!==SPEECH_UNSUPPORTED)throw new Error(`Speech was not refused (${args.join(' ') || 'default'}): ${error?.message ?? 'accepted'}`);
+  }
+  // Past the gate, the skill itself must fail without an engine and write no file. Each check exits on its own: set -e ignores a failing && list.
+  await run('theatrical-audio',['providers'],{probe:`set -eu
+  for program in espeak-ng espeak piper; do if command -v $program; then exit 6; fi; done
+  cd ${runtimeRoot}/skills/theatrical-audio
+  for engine in piper qwen kokoro; do if test -e runtime/$engine || test -e runtime/$engine.json; then exit 7; fi; done
+  if test -e models; then exit 7; fi
+  for engine in '' piper qwen kokoro; do
+    if said=$(/usr/local/bin/node bin/audio.mjs say test \${engine:+--engine $engine} --allow-degraded --out ${work}/voice.wav 2>&1); then exit 5; fi
+    case "$engine:$said" in :*'No speech engine is selected'*|?*:*"Missing "*"runtime/$engine.json"*) ;; *) echo "$said"; exit 8 ;; esac
+  done
+  if test -e ${work}/voice.wav; then exit 5; fi`});
+  console.log('speech generation refused; no speech engine installed');
   await run('validate-book',['compare-edition',work+'/baseline.html','--candidate',work+'/candidate.html','--job-dir',work+'/edition-check']);
   await fs.access(path.join(task,'edition-check','report.json'));
   const killPlan=sandboxCommand({virtualCwd:cwd,taskId:'acceptance',jobDirectory:task,skill:'pdf2html',args:['doctor'],input:'',view:runtime.view});

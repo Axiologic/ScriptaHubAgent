@@ -27,7 +27,7 @@ node "$SKILL_ROOT/bin/audio.mjs" voices --engine gemini
 node "$SKILL_ROOT/bin/audio.mjs" setup gemini
 ```
 
-`setup` is optional and saves a default in the current project's `audio.config.json`, or the file selected by `--settings`. Without a selected engine the default is local Qwen, which must already be prepared to render speech. Output and cache defaults live in the current project, not the installed skill. Shared `.apikeys` loading is opt-in through `--workspace-root PATH`; see [optional integration](docs/WORKSPACE_INTEGRATION.md).
+`setup` is optional and saves a default in the current project's `audio.config.json`, or the file selected by `--settings`. There is no default engine: without a selected one, speech commands fail and nothing is downloaded. Output and cache defaults live in the current project, not the installed skill. Shared `.apikeys` loading is opt-in through `--workspace-root PATH`; see [optional integration](docs/WORKSPACE_INTEGRATION.md).
 
 ## Supported backends
 

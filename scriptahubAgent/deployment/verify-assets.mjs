@@ -102,8 +102,8 @@ export async function verifyAssets({ skillsDir, runtimeRoot, nativeBuildRoot, pl
   }
   const native = await verifyNative({ config: inventory.config, nativeBuildRoot, platform, exact });
   if (exact) {
-    // Directories are allowed only as ancestors of inventoried files: a planted directory such as
-    // skills/theatrical-audio/runtime/qwen/bin would otherwise shadow what preparation builds there.
+    // Directories are allowed only as ancestors of inventoried files: a planted directory could
+    // otherwise shadow what preparation builds there.
     const directories = new Set();
     for (const relative of expected.keys()) for (let dir = path.posix.dirname(relative); dir !== '.'; dir = path.posix.dirname(dir)) directories.add(dir);
     const root = await tryStat(runtimeRoot);

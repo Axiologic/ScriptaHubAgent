@@ -179,7 +179,7 @@ These are separate castings, **not the same vocal identity across engines**. New
 
 No JSON settings file is required. Optional `setup gemini` saves engine preference in the current directory without a request; `setup gemini --settings PATH` writes elsewhere. For advanced defaults, copy the bundled `audio.config.example.json` into the receiving project and pass `--settings` if its name is not `audio.config.json`.
 
-Engine: CLI > loaded AUDIO_ENGINE > JSON engine > piper. A model override is CLI > environment > JSON > documented default. Per-character voice overrides a global configured voice. The CLI never searches parent projects or implicitly loads skill-root secrets/settings. `--settings PATH` selects public JSON settings; the optional default is `audio.config.json` in the current directory. `--config PATH` selects a local Python runtime config; its relative `python` and `modelDir` fields resolve against the skill folder, as in generated runtime configs. Use absolute fields for a separately provisioned runtime. See [WORKSPACE_INTEGRATION.md](WORKSPACE_INTEGRATION.md).
+Engine: CLI > loaded AUDIO_ENGINE > JSON engine; without any of them speech commands fail. A model override is CLI > environment > JSON > documented default. Per-character voice overrides a global configured voice. The CLI never searches parent projects or implicitly loads skill-root secrets/settings. `--settings PATH` selects public JSON settings; the optional default is `audio.config.json` in the current directory. `--config PATH` selects a local Python runtime config; its relative `python` and `modelDir` fields resolve against the skill folder, as in generated runtime configs. Use absolute fields for a separately provisioned runtime. See [WORKSPACE_INTEGRATION.md](WORKSPACE_INTEGRATION.md).
 
 Allowed provider JSON fields: model, voice, baseUrl, region, timeoutMs, cacheSalt, accountId, project, apiVersion. Credentials in JSON are rejected. A custom baseUrl must be HTTPS without credentials/query/fragment; changing it sends text and the selected key to that endpoint. Configure only a trusted, explicitly authorized endpoint implementing the exact selected protocol.
 
@@ -208,4 +208,4 @@ This page **cannot export a WAV**, certify emotional control, or produce word-al
 
 All real account/model/voice combinations still need local validation. Mock contract tests do not prove acceptance by a live provider. See VALIDATION.md and SOURCES.md.
 
-Local default and configuration templates: see [LOCAL_PIPER.md](LOCAL_PIPER.md).
+Local Piper and configuration templates: see [LOCAL_PIPER.md](LOCAL_PIPER.md).

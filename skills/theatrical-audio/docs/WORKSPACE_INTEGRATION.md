@@ -13,7 +13,7 @@ All configuration files are optional. Actual cloud speech requires the selected 
 - `--settings PATH` selects public JSON defaults. Without it, the CLI reads `audio.config.json` in the current working directory when present. Missing explicit settings are an error; missing default settings are normal.
 - `--config PATH` selects a prepared local model runtime. It is relevant to Piper/Qwen/Kokoro.
 
-Credential precedence is process environment, explicit environment file, then shared workspace file. Engine precedence is `--engine`, loaded `AUDIO_ENGINE`, public settings, then Piper (`en_US-ljspeech-medium`). No provider is selected merely because a key exists. There is no parent-directory search and no automatic loading of a skill-local `.env` or settings file. To reuse one, pass its absolute path explicitly.
+Credential precedence is process environment, explicit environment file, then shared workspace file. Engine precedence is `--engine`, loaded `AUDIO_ENGINE`, then public settings. There is no default engine. No provider is selected merely because a key exists. There is no parent-directory search and no automatic loading of a skill-local `.env` or settings file. To reuse one, pass its absolute path explicitly.
 
 Keep secret files out of source control. The parser accepts simple KEY=value assignments, optional quotes and comments. It performs no variable expansion or command substitution. Unsupported entries in an explicit TTS env file are errors; values are never included in diagnostics.
 

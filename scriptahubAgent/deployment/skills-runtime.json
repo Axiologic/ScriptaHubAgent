@@ -19,11 +19,5 @@
     "repository": "https://raw.githubusercontent.com/AssistOS-AI/ScriptaSkillSet/",
     "revision": "a4025c725ece33fee08fdd7b97ada74256963f6e",
     "path": "skills/pdf2htmlSkill/external/native/"
-  },
-  "audioEngines": [
-    "kokoro",
-    "qwen",
-    "piper"
-  ],
-  "piperVoice": "en_US-ljspeech-medium"
+  }
 }

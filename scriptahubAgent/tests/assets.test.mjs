@@ -26,8 +26,7 @@ async function fixture(t) {
   const served = new Map();
   const asset = (url, text) => { const bytes = Buffer.from(text); served.set(url, bytes); return { ...pin(bytes), url }; };
   const base = `https://models.test/${REVISION}/skills/native/`;
-  const config = { schemaVersion: 1, skills: ['pdf2html'], nativeAssetSource: { repository: 'https://models.test/', revision: REVISION, path: 'skills/native/' },
-    audioEngines: ['kokoro', 'qwen', 'piper'], piperVoice: 'en_US-fixture-medium' };
+  const config = { schemaVersion: 1, skills: ['pdf2html'], nativeAssetSource: { repository: 'https://models.test/', revision: REVISION, path: 'skills/native/' } };
   const arm = name => { const bytes = Buffer.from(`arm ${name}`); served.set(`${base}${name}`, bytes); return pin(bytes); };
   const integrity = { version: 'fixture', files: {
     'models/layout.onnx': asset('https://models.test/layout.onnx', 'layout model'),
@@ -47,28 +46,15 @@ async function fixture(t) {
   served.set(`${base}licenses/crate-1.0/LICENSE`, noticeBytes);
   served.set(`${base}linux-arm64/notices/pdfium-LICENSE`, noticeBytes);
   const sources = [{ ...asset('https://eigen.test/eigen.zip', 'eigen archive'), sha1: 'x', path: 'external/native/sources/eigen.zip' }];
-  const voice = 'en_US-fixture-medium', piperBase = `https://voices.test/${'c'.repeat(40)}/en/en_US/fixture/medium/`;
-  const piperFile = name => { const url = `${piperBase}${name}`; return { path: name, ...asset(url, `piper ${name}`), url }; };
-  const audio = { schemaVersion: 1, engines: {
-    kokoro: { source: 'https://kokoro.test/', target: 'skills/theatrical-audio/models/kokoro', files: [
-      { path: 'kokoro.onnx', ...asset('https://kokoro.test/kokoro.onnx', 'kokoro onnx') }, { path: 'voices.bin', ...asset('https://kokoro.test/voices.bin', 'voices') }] },
-    qwen: { repository: 'Qwen/Fixture', revision: 'd'.repeat(40), mode: 'custom', target: 'skills/theatrical-audio/models/qwen-custom', files: [
-      { path: 'config.json', ...asset('https://qwen.test/config.json', 'qwen config') },
-      { path: 'speech_tokenizer/model.safetensors', ...asset('https://qwen.test/tok.safetensors', 'qwen tokenizer') }] },
-    piper: { repository: 'rhasspy/piper-voices', revision: 'c'.repeat(40), voice, engine: 'piper-tts==1.4.2',
-      target: `skills/theatrical-audio/runtime/piper/models/${voice}`,
-      files: [piperFile(`${voice}.onnx`), piperFile(`${voice}.onnx.json`), piperFile('MODEL_CARD')] },
-  } };
   const deploymentDir = path.join(root, 'deployment'), skillsDir = path.join(root, 'skills');
   const write = async (file, value) => { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, typeof value === 'string' || Buffer.isBuffer(value) ? value : JSON.stringify(value, null, 2)); };
   await write(path.join(deploymentDir, 'skills-runtime.json'), config);
   await write(path.join(deploymentDir, 'native-notices.json'), notices);
-  await write(path.join(deploymentDir, 'audio-models.json'), audio);
   await write(path.join(skillsDir, 'pdf2html/external/native/integrity.json'), integrity);
   await write(path.join(skillsDir, 'pdf2html/external/native/sources/sources.json'), sources);
-  return { root, served, config, integrity, notices, sources, audio, deploymentDir, skillsDir, write,
+  return { root, served, config, integrity, notices, sources, deploymentDir, skillsDir, write,
     runtime: path.join(root, 'assets/runtime'), build: path.join(root, 'assets/native-build'),
-    inventory: platform => ({ config, notices, audio, integrity, sources, platform }) };
+    inventory: platform => ({ config, notices, integrity, sources, platform }) };
 }
 
 // Serves the fixture URLs with a call counter. `plan` can override a response per URL and call.
@@ -109,15 +95,6 @@ test('the expected asset set is built per platform from the committed inventorie
   assert.equal(arm.get(`${NATIVE}/models/layout.onnx`).url, 'https://models.test/layout.onnx');
   assert.ok(arm.has('skills/pdf2html/external/docling-source/LICENSE'), 'the ../docling-source notice resolves inside the runtime root');
   assert.ok(arm.has(`${NATIVE}/licenses/crate-1.0/LICENSE`) && arm.has(`${NATIVE}/sources/eigen.zip`));
-  assert.ok(arm.has('skills/theatrical-audio/models/qwen-custom/speech_tokenizer/model.safetensors'));
-  const receipt = arm.get('skills/theatrical-audio/runtime/piper/models/en_US-fixture-medium/download.json');
-  assert.equal(receipt.url, null);
-  const parsed = JSON.parse(receipt.generated.toString());
-  assert.deepEqual(Object.keys(parsed), ['voice', 'repository', 'revision', 'sha256', 'modelCard', 'engine']);
-  assert.deepEqual(Object.keys(parsed.sha256), ['en_US-fixture-medium.onnx', 'en_US-fixture-medium.onnx.json', 'MODEL_CARD'], 'receipt keys are file names, not catalogue paths');
-  assert.equal(parsed.sha256.MODEL_CARD, sha('piper MODEL_CARD'));
-  assert.equal(receipt.generated.toString(), JSON.stringify(parsed, null, 2) + '\n');
-  assert.deepEqual(receipt, { ...receipt, ...pin(receipt.generated) });
 });
 
 test('platforms other than linux-x64 and linux-arm64 are refused', async t => {
@@ -132,24 +109,14 @@ test('platforms other than linux-x64 and linux-arm64 are refused', async t => {
   }
 });
 
-test('inventory validation refuses empty engines, empty files, unsafe paths and hidden names', async t => {
+test('inventory validation refuses empty files, bad hashes, plain URLs, duplicates and unsafe paths', async t => {
   const f = await fixture(t);
-  const build = change => { const copy = structuredClone({ config: f.config, notices: f.notices, audio: f.audio, integrity: f.integrity, sources: f.sources, platform: 'linux-arm64' }); change(copy); return copy; };
-  assert.throws(() => expectedAssets(build(i => { i.audio.engines.kokoro.files = []; })), /no files/);
-  assert.throws(() => expectedAssets(build(i => { i.audio.engines.kokoro.files[0].bytes = 0; })), /Invalid asset inventory entry/);
-  assert.throws(() => expectedAssets(build(i => { i.audio.engines.kokoro.files[0].sha256 = 'abc'; })), /Invalid asset inventory entry/);
-  assert.throws(() => expectedAssets(build(i => { i.audio.engines.kokoro.files[0].path = '../../etc/x'; })), /Invalid asset path/);
-  assert.throws(() => expectedAssets(build(i => { i.audio.engines.kokoro.files[0].path = '/etc/passwd'; })), /Invalid asset path/);
-  assert.throws(() => expectedAssets(build(i => { i.audio.engines.kokoro.files[0].path = 'sub/.cache/x'; })), /Invalid asset path/);
-  assert.throws(() => expectedAssets(build(i => { i.audio.engines.kokoro.target = 'skills/pdf2html/scripts'; })), /Invalid asset path/);
-  assert.throws(() => expectedAssets(build(i => { i.audio.engines.kokoro.target = 'skills/theatrical-audio/../pdf2html/x'; })), /Invalid asset path/);
-  assert.throws(() => expectedAssets(build(i => { i.audio.engines.kokoro.files.push({ ...i.audio.engines.kokoro.files[0] }); })), /Duplicate asset path/);
-  assert.throws(() => expectedAssets(build(i => { i.audio.engines.kokoro.files.push({ ...i.audio.engines.kokoro.files[0], path: 'kokoro.onnx/inner' }); })), /Duplicate asset path/);
-  assert.throws(() => expectedAssets(build(i => { delete i.audio.engines.qwen; })), /engines differ/);
-  assert.throws(() => expectedAssets(build(i => { i.audio.engines.extra = i.audio.engines.qwen; })), /engines differ/);
-  assert.throws(() => expectedAssets(build(i => { i.audio.engines.piper.voice = 'other'; })), /voice differs/);
-  assert.throws(() => expectedAssets(build(i => { i.audio.engines.piper.files.pop(); })), /piper voice files/);
-  assert.throws(() => expectedAssets(build(i => { i.audio.engines.kokoro.files[0].url = 'http://plain.test/x'; })), /Invalid asset inventory entry/);
+  const build = change => { const copy = structuredClone({ config: f.config, notices: f.notices, integrity: f.integrity, sources: f.sources, platform: 'linux-arm64' }); change(copy); return copy; };
+  assert.throws(() => expectedAssets(build(i => { i.integrity.files['models/layout.onnx'].bytes = 0; })), /Invalid asset inventory entry/);
+  assert.throws(() => expectedAssets(build(i => { i.integrity.files['models/layout.onnx'].sha256 = 'abc'; })), /Invalid asset inventory entry/);
+  assert.throws(() => expectedAssets(build(i => { i.integrity.files['models/layout.onnx'].url = 'http://plain.test/x'; })), /Invalid asset inventory entry/);
+  assert.throws(() => expectedAssets(build(i => { i.sources.push({ ...i.sources[0] }); })), /Duplicate asset path/);
+  assert.throws(() => expectedAssets(build(i => { i.sources.push({ ...i.sources[0], path: `${i.sources[0].path}/inner` }); })), /Duplicate asset path/);
   // Notices may step out of native/ into the sibling docling-source, never out of external/.
   assert.ok(expectedAssets(build(() => {})).has('skills/pdf2html/external/docling-source/LICENSE'));
   assert.throws(() => expectedAssets(build(i => { i.notices[0].path = '../../etc/x'; })), /Invalid asset path/);
@@ -174,12 +141,12 @@ test('prepare downloads each missing file once, verifies it, and is idempotent',
   const result = await prepare(f, 'linux-arm64', { fetch: first.fetch });
   const expected = expectedAssets(f.inventory('linux-arm64'));
   const remote = [...expected.values()].filter(entry => entry.url).length;
-  assert.deepEqual(result, { kept: 0, downloaded: remote, generated: 1 });
+  assert.deepEqual(result, { kept: 0, downloaded: remote });
   assert.equal(first.calls.length, remote);
   assert.deepEqual(await verify(f, 'linux-arm64', { exact: true }), { files: expected.size, bytes: [...expected.values()].reduce((sum, entry) => sum + entry.bytes, 0) });
   assert.equal(await fs.readFile(path.join(f.runtime, `${NATIVE}/models/modèle.onnx`), 'utf8'), 'unicode model', 'a unicode path is written and verified');
   const second = server(f, () => new Error('no network on the second run'));
-  assert.deepEqual(await prepare(f, 'linux-arm64', { fetch: second.fetch }), { kept: expected.size, downloaded: 0, generated: 0 });
+  assert.deepEqual(await prepare(f, 'linux-arm64', { fetch: second.fetch }), { kept: expected.size, downloaded: 0 });
   assert.equal(second.calls.length, 0);
   assert.deepEqual((await fs.readdir(path.join(f.runtime, NATIVE, 'models'))).filter(name => name.endsWith('.partial')), []);
 });
@@ -190,7 +157,7 @@ test('prepare keeps valid files, replaces damaged ones and refuses a link or a d
   const model = path.join(f.runtime, NATIVE, 'models/layout.onnx');
   await fs.writeFile(model, 'tampered');
   const repair = server(f);
-  assert.deepEqual(await prepare(f, 'linux-arm64', { fetch: repair.fetch }), { kept: expectedAssets(f.inventory('linux-arm64')).size - 1, downloaded: 1, generated: 0 });
+  assert.deepEqual(await prepare(f, 'linux-arm64', { fetch: repair.fetch }), { kept: expectedAssets(f.inventory('linux-arm64')).size - 1, downloaded: 1 });
   assert.deepEqual(repair.calls, ['https://models.test/layout.onnx']);
   await fs.rm(model);
   await fs.symlink('/etc/hostname', model);
@@ -280,8 +247,8 @@ test('verify reports the first missing, damaged or truncated file by its runtime
   await fs.writeFile(layout, original.subarray(0, 4));
   await assert.rejects(verify(f, 'linux-arm64'), /Asset checksum mismatch: skills\/pdf2html\/external\/native\/models\/layout\.onnx/);
   await fs.writeFile(layout, original);
-  await fs.rm(path.join(f.runtime, 'skills/theatrical-audio/models/qwen-custom/speech_tokenizer/model.safetensors'));
-  await assert.rejects(verify(f, 'linux-arm64'), /Asset missing: skills\/theatrical-audio\/models\/qwen-custom\/speech_tokenizer\/model\.safetensors/);
+  await fs.rm(path.join(f.runtime, NATIVE, 'models/tableformer/decoder.onnx'));
+  await assert.rejects(verify(f, 'linux-arm64'), /Asset missing: skills\/pdf2html\/external\/native\/models\/tableformer\/decoder\.onnx/);
 });
 
 test('--exact refuses files outside the inventory and every symlink; the default check does not', async t => {
@@ -360,7 +327,7 @@ test('the command line verifies a tree and reports the first error with a non-ze
   const copy = path.join(f.root, 'cli');
   await fs.mkdir(copy);
   for (const name of ['asset-inventory.mjs', 'verify-assets.mjs']) await fs.copyFile(path.join(deployment, name), path.join(copy, name));
-  for (const name of ['skills-runtime.json', 'native-notices.json', 'audio-models.json']) await fs.copyFile(path.join(f.deploymentDir, name), path.join(copy, name));
+  for (const name of ['skills-runtime.json', 'native-notices.json']) await fs.copyFile(path.join(f.deploymentDir, name), path.join(copy, name));
   const args = ['--skills', f.skillsDir, '--runtime', f.runtime, '--native-build', f.build, '--platform', 'linux-arm64', '--exact'];
   const ok = await run(process.execPath, [path.join(copy, 'verify-assets.mjs'), ...args]);
   assert.match(ok.stdout, /^ScriptaHub assets verified: \d+ files, \d+ bytes \(linux-arm64\)\n$/);
@@ -369,101 +336,19 @@ test('the command line verifies a tree and reports the first error with a non-ze
   await assert.rejects(run(process.execPath, [path.join(copy, 'verify-assets.mjs'), '--skills', f.skillsDir]), error => error.code === 1 && /Usage/.test(error.stderr));
 });
 
-// pin-audio-models.mjs against a scripted upstream: no network.
-function upstream({ md5 = text => createHash('md5').update(text).digest('hex'), lfsOid = sha('qwen weights'), bodies = {} } = {}) {
-  const calls = [];
-  const qwenSha = 'e'.repeat(40), piperSha = 'f'.repeat(40), voice = 'en_US-fixture-medium';
-  const dir = 'en/en_US/fixture/medium';
-  const text = { 'config.json': 'qwen config', ...bodies,
-    [`${dir}/${voice}.onnx`]: 'piper onnx', [`${dir}/${voice}.onnx.json`]: 'piper json', [`${dir}/MODEL_CARD`]: 'card' };
-  const json = (value, init = {}) => new Response(JSON.stringify(value), init);
-  const fetch = async (url, init) => {
-    calls.push(url);
-    assert.ok(init?.headers?.['user-agent'], 'upstream requests identify the tool');
-    const u = new URL(url);
-    if (u.pathname === '/api/models/Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice') return json({ sha: qwenSha });
-    if (u.pathname === '/api/models/rhasspy/piper-voices') return json({ sha: piperSha });
-    if (u.pathname === `/api/models/Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice/tree/${qwenSha}`) {
-      assert.equal(u.searchParams.get('recursive'), 'true');
-      if (!u.searchParams.has('cursor')) return json([{ type: 'directory', path: 'speech_tokenizer' }, { type: 'file', path: '.gitattributes', size: 9 }],
-        { headers: { link: `<${url}&cursor=2>; rel="next"` } });
-      return json([{ type: 'file', path: 'config.json', size: 11 }, { type: 'file', path: 'speech_tokenizer/model.safetensors', size: 100, lfs: { oid: lfsOid, size: 1234567 } },
-        { type: 'file', path: 'speech_tokenizer/.cache/x', size: 1 }]);
-    }
-    if (u.pathname === `/Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice/resolve/${qwenSha}/config.json`) return new Response(text['config.json']);
-    if (u.pathname.startsWith('/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/')) return new Response(`kokoro ${u.pathname.split('/').pop()}`);
-    if (u.pathname === `/rhasspy/piper-voices/resolve/${piperSha}/voices.json`) return json({ [voice]: { files: Object.fromEntries(Object.keys(text).filter(key => key.startsWith(dir) && !key.endsWith('MODEL_CARD'))
-      .map(key => [key, { size_bytes: text[key].length, md5_digest: md5(text[key]) }])) } });
-    const piperPath = u.pathname.replace(`/rhasspy/piper-voices/resolve/${piperSha}/`, '');
-    if (text[piperPath] !== undefined && u.pathname.includes(piperSha)) return new Response(text[piperPath]);
-    return new Response('missing', { status: 404 });
-  };
-  return { fetch, calls, qwenSha, piperSha, voice };
-}
-
-test('pinning records immutable revisions, sizes and SHA-256 for Kokoro, Qwen and Piper', async t => {
-  const f = await fixture(t);
-  const u = upstream();
-  const pinned = await (await import('../deployment/pin-audio-models.mjs')).pinAudioModels({ fetch: u.fetch, voice: u.voice });
-  assert.deepEqual(Object.keys(pinned), ['schemaVersion', 'engines']);
-  assert.deepEqual(Object.keys(pinned.engines), ['kokoro', 'qwen', 'piper']);
-  const { kokoro, qwen, piper } = pinned.engines;
-  assert.deepEqual(kokoro.files.map(file => file.path), ['kokoro-v1.0.onnx', 'voices-v1.0.bin']);
-  assert.deepEqual(kokoro.files[0], { path: 'kokoro-v1.0.onnx', ...pin(Buffer.from('kokoro kokoro-v1.0.onnx')),
-    url: 'https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/kokoro-v1.0.onnx' });
-  assert.equal(qwen.revision, u.qwenSha);
-  assert.equal(qwen.mode, 'custom');
-  assert.equal(qwen.target, 'skills/theatrical-audio/models/qwen-custom');
-  assert.deepEqual(qwen.files.map(file => file.path), ['config.json', 'speech_tokenizer/model.safetensors'], 'directories and hidden entries are skipped; the second page is followed');
-  assert.deepEqual(qwen.files[1], { path: 'speech_tokenizer/model.safetensors', bytes: 1234567, sha256: sha('qwen weights'),
-    url: `https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice/resolve/${u.qwenSha}/speech_tokenizer/model.safetensors` });
-  assert.ok(!u.calls.some(url => url.endsWith('model.safetensors')), 'LFS files are not downloaded: their recorded oid is the SHA-256');
-  assert.equal(qwen.files[0].sha256, sha('qwen config'));
-  assert.equal(piper.revision, u.piperSha);
-  assert.equal(piper.engine, 'piper-tts==1.4.2');
-  assert.equal(piper.target, `skills/theatrical-audio/runtime/piper/models/${u.voice}`);
-  assert.deepEqual(piper.files.map(file => file.path), ['MODEL_CARD', `${u.voice}.onnx`, `${u.voice}.onnx.json`]);
-  assert.equal(piper.files[0].sha256, sha('card'));
-  // The output is a valid inventory for the helpers.
-  const config = { ...f.config, piperVoice: u.voice };
-  const expected = expectedAssets({ config, notices: f.notices, audio: pinned, integrity: f.integrity, sources: f.sources, platform: 'linux-arm64' });
-  assert.ok(expected.has(`skills/theatrical-audio/runtime/piper/models/${u.voice}/download.json`));
-});
-
-test('pinning honours given revisions and refuses a catalogue mismatch, a bad revision or a bad LFS record', async t => {
-  const { pinAudioModels } = await import('../deployment/pin-audio-models.mjs');
-  const u = upstream();
-  const given = { qwenRevision: u.qwenSha, piperRevision: u.piperSha, voice: u.voice };
-  await pinAudioModels({ fetch: u.fetch, ...given });
-  assert.ok(!u.calls.some(url => url === 'https://huggingface.co/api/models/rhasspy/piper-voices' || url.endsWith('CustomVoice')), 'no revision lookup when the revisions are given');
-  await assert.rejects(pinAudioModels({ fetch: u.fetch, ...given, qwenRevision: 'main' }), /Invalid revision/);
-  await assert.rejects(pinAudioModels({ fetch: upstream({ md5: () => '0'.repeat(32) }).fetch, ...given }), /differs from the Piper catalogue/);
-  await assert.rejects(pinAudioModels({ fetch: upstream({ lfsOid: 'short' }).fetch, ...given }), /Invalid LFS record/);
-  await assert.rejects(pinAudioModels({ fetch: u.fetch, ...given, voice: 'en_US-unknown-medium' }), /absent from the Piper catalogue/);
-  await assert.rejects(pinAudioModels({ fetch: async () => new Response('', { status: 503 }), ...given }), /Request failed \(503\)/);
-});
-
 // The committed inventories, not fixtures.
 const repository = path.join(import.meta.dirname, '../..');
 const committed = async platform => ({ ...await loadInventory({ skillsDir: path.join(repository, 'skills'), deploymentDir: deployment }), platform });
 
-test('the committed audio inventory is complete, immutable and consistent with the runtime configuration', async () => {
-  const { config, audio } = await committed('linux-arm64');
-  assert.deepEqual(Object.keys(audio.engines).sort(), config.audioEngines.slice().sort());
-  assert.equal(audio.engines.piper.voice, config.piperVoice);
-  for (const engine of ['qwen', 'piper']) assert.match(audio.engines[engine].revision, /^[0-9a-f]{40}$/);
-  for (const [name, engine] of Object.entries(audio.engines)) {
-    assert.ok(engine.files.length > 0, name);
-    for (const file of engine.files) {
-      assert.match(file.sha256, /^[0-9a-f]{64}$/, `${name}/${file.path}`);
-      assert.ok(Number.isSafeInteger(file.bytes) && file.bytes > 0, `${name}/${file.path}`);
-      assert.ok(!file.path.split('/').some(segment => segment.startsWith('.')), file.path);
-      assert.match(file.url, /^https:\/\//);
-      if (engine.revision) assert.ok(file.url.includes(engine.revision), `${name}/${file.path} is fetched at the pinned revision`);
-    }
-  }
-  assert.deepEqual(audio.engines.kokoro.files.map(file => file.path), ['kokoro-v1.0.onnx', 'voices-v1.0.bin']);
-  assert.ok(audio.engines.qwen.files.some(file => file.path === 'model.safetensors') && audio.engines.qwen.files.some(file => file.path === 'speech_tokenizer/model.safetensors'));
+test('no speech engine or voice model is configured, inventoried, prepared or a dependency input', async () => {
+  const { config, ...inventory } = await committed('linux-arm64');
+  assert.deepEqual(Object.keys(config).sort(), ['nativeAssetSource', 'schemaVersion', 'skills']);
+  assert.ok(!('audio' in inventory));
+  for (const platform of ['linux-arm64', 'linux-x64'])
+    assert.deepEqual([...expectedAssets(await committed(platform)).keys()].filter(name => !name.startsWith('skills/pdf2html/')), [], platform);
+  const speech = /piper|kokoro|qwen|espeak|theatrical-audio|\btts\b|setup_piper|bootstrap\.py/i;
+  for (const name of ['prepare-skills.mjs', 'prepare-assets.mjs', 'dependency-inputs.txt']) assert.doesNotMatch(await fs.readFile(path.join(deployment, name), 'utf8'), speech, name);
+  assert.deepEqual((await fs.readdir(deployment)).filter(name => speech.test(name) || /audio/.test(name)), []);
 });
 
 test('the committed inventories expand for both platforms, and every expected file is outside the skill source fingerprint', async t => {
@@ -485,20 +370,6 @@ test('the committed inventories expand for both platforms, and every expected fi
     await fs.writeFile(file, 'asset');
   }
   assert.deepEqual(await skillSource(root), before, 'downloaded assets never change the source record the robot is compared with');
-});
-
-test('the audio models are handed to the setup programs as prepared directories, never downloaded by the robot', async () => {
-  const lines = (await fs.readFile(path.join(deployment, 'prepare-skills.mjs'), 'utf8')).split('\n');
-  const start = lines.findIndex(line => line.includes('for(const engine of config.audioEngines)'));
-  const loop = lines.slice(start, lines.findIndex((line, index) => index > start && line === '}') + 1).join('\n');
-  const [piperBranch, bootstrapBranch] = loop.split('else await');
-  assert.match(piperBranch, /setup_piper\.py.*--download/s, 'Piper keeps --download, which installs its Python package from a receipt that is already in place');
-  assert.match(bootstrapBranch, /bootstrap\.py/);
-  assert.doesNotMatch(bootstrapBranch, /--download/);
-  assert.match(bootstrapBranch, /'--models-dir',path\.join\(audio,'models',engine==='qwen' \? 'qwen-custom' : 'kokoro'\)/);
-  const audio = JSON.parse(await fs.readFile(path.join(deployment, 'audio-models.json'), 'utf8')).engines;
-  assert.equal(audio.qwen.target, 'skills/theatrical-audio/models/qwen-custom');
-  assert.equal(audio.kokoro.target, 'skills/theatrical-audio/models/kokoro');
 });
 
 // --exact also governs permissions and directories, not only file names.
@@ -548,10 +419,18 @@ test('--exact refuses group- or world-writable entries and setuid, setgid and st
   await fs.chmod(path.join(f.runtime, NATIVE, 'models'), 0o755);
 });
 
+test('--exact refuses a voice model or speech runtime in an assets tree', async t => {
+  for (const name of ['models/kokoro/kokoro-v1.0.onnx', 'models/qwen-custom/model.safetensors', 'runtime/piper/models/voice/voice.onnx']) {
+    const f = await fixture(t);
+    await modes(f, () => f.write(path.join(f.runtime, 'skills/theatrical-audio', name), 'weights'));
+    await assert.rejects(verify(f, 'linux-arm64', { exact: true }), /^Error: Unexpected asset: skills\/theatrical-audio$/, name);
+  }
+});
+
 test('--exact refuses a directory that is neither an inventoried ancestor nor an asset root', async t => {
   let f = await fixture(t);
   await modes(f, async () => { await fs.mkdir(path.join(f.runtime, 'skills/theatrical-audio/runtime/qwen/bin/python'), { recursive: true }); });
-  await assert.rejects(verify(f, 'linux-arm64', { exact: true }), /^Error: Unexpected asset: skills\/theatrical-audio\/runtime\/qwen$/);
+  await assert.rejects(verify(f, 'linux-arm64', { exact: true }), /^Error: Unexpected asset: skills\/theatrical-audio$/);
   await verify(f, 'linux-arm64');
   f = await fixture(t);
   await modes(f, async () => { await fs.mkdir(path.join(f.runtime, `${NATIVE}/models/empty`)); });

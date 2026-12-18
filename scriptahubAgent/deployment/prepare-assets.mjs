@@ -58,7 +58,7 @@ export async function prepareAssets({ skillsDir, runtimeRoot, platform = current
   assertPlatform(platform);
   const inventory = await loadInventory({ skillsDir, ...(deploymentDir ? { deploymentDir } : {}) });
   const expected = expectedAssets({ ...inventory, platform });
-  const counts = { kept: 0, downloaded: 0, generated: 0 };
+  const counts = { kept: 0, downloaded: 0 };
   for (const [relative, entry] of [...expected].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
     const target = path.join(runtimeRoot, relative);
     const existing = await tryStat(target);
@@ -68,12 +68,6 @@ export async function prepareAssets({ skillsDir, runtimeRoot, platform = current
       if (actual.bytes === entry.bytes && actual.sha256 === entry.sha256) { counts.kept++; continue; }
     } else if (existing) throw new Error(`Unexpected asset: ${relative}`);
     await fs.mkdir(path.dirname(target), { recursive: true, mode: 0o755 });
-    if (entry.generated) {
-      const partial = `${target}.partial`;
-      try { await fs.writeFile(partial, entry.generated, { mode: 0o644 }); await fs.rename(partial, target); }
-      finally { await fs.rm(partial, { force: true }); }
-      counts.generated++; continue;
-    }
     if (!entry.url) throw new Error(`Asset missing: ${relative}`);
     for (let attempt = 1; ; attempt++) {
       try { await stream({ fetch, relative, entry, target, timeoutMs }); break; }
@@ -97,6 +91,6 @@ if (isMain(import.meta.url)) {
     if (!values.skills || !values.runtime) throw new Error('Usage: prepare-assets.mjs --skills DIR --runtime DIR [--platform linux-x64|linux-arm64]');
     const platform = values.platform || currentPlatform();
     const result = await prepareAssets({ skillsDir: path.resolve(values.skills), runtimeRoot: path.resolve(values.runtime), platform });
-    console.log(`ScriptaHub assets prepared: ${result.kept} kept, ${result.downloaded} downloaded, ${result.generated} generated (${platform})`);
+    console.log(`ScriptaHub assets prepared: ${result.kept} kept, ${result.downloaded} downloaded (${platform})`);
   } catch (error) { console.error(error.message); process.exitCode = 1; }
 }

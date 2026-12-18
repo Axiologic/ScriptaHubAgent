@@ -68,7 +68,8 @@ export async function resolveOptions(options = {}, env = process.env) {
     for (const key of Object.keys(config)) if (!allowed.includes(key)) fail(`Unknown ${provider} setting: ${key}; do not put secrets in JSON`);
     for (const key of ['model','voice','baseUrl','region','cacheSalt','accountId','project','apiVersion']) if (config[key] !== undefined && typeof config[key] !== 'string') fail(`${provider}.${key} must be a string`);
   }
-  const engine = options.engine ?? env.AUDIO_ENGINE ?? settings.engine ?? 'piper';
+  const engine = options.engine ?? env.AUDIO_ENGINE ?? settings.engine;
+  if (engine === undefined) fail('No speech engine is selected, so speech generation is not available. Nothing was downloaded and no provider was contacted. Select an engine with --engine, AUDIO_ENGINE or audio.config.json.');
   if (!ENGINES.includes(engine)) fail(`Unknown engine ${String(engine)}; choose ${ENGINES.join(', ')}`);
   if (options.model !== undefined && !CLOUD_ENGINES.includes(engine)) fail('--model is a cloud option; local model choice comes from runtime config');
   if (options.offline && CLOUD_ENGINES.includes(engine)) fail(`--offline forbids the ${engine} cloud backend. Select piper, qwen or kokoro.`);

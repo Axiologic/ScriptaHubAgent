@@ -1,15 +1,24 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { sandboxCommand, validateSkillCommand, validateVirtualCwd } from '../processing-sandbox.mjs';
+import { SPEECH_UNSUPPORTED, sandboxCommand, skillCommandContract, validateSkillCommand, validateVirtualCwd } from '../processing-sandbox.mjs';
 
 test('sandbox rejects system overlaps and dangerous command overrides',()=>{
   for (const cwd of ['/','/usr/x','/tmp','/a/../b','/opt/scriptahub']) assert.throws(()=>validateVirtualCwd(cwd));
   assert.equal(validateVirtualCwd('/workspace/run'),'/workspace/run');
   assert.equal(validateVirtualCwd('/home/worker/run'),'/home/worker/run');
-  for (const [skill,args] of [['doc2pdf',['install-deps']],['scriptahub-tasks',['exec']],['validate-book',['doctor','--chromium=/tmp/x']],['theatrical-audio',['say','--engine','openai']],['theatrical-audio',['say','--python=x']]]) assert.throws(()=>validateSkillCommand(skill,args,''));
-  validateSkillCommand('theatrical-audio',['say','hello','--engine','piper'],'');
+  for (const [skill,args] of [['doc2pdf',['install-deps']],['scriptahub-tasks',['exec']],['validate-book',['doctor','--chromium=/tmp/x']],['theatrical-audio',['verify','tasks/id/scene','--python=x']],['theatrical-audio',['verify','tasks/id/scene','--engine','piper']]]) assert.throws(()=>validateSkillCommand(skill,args,''));
+  for (const args of [['providers'],['validate','tasks/id/a.score.json'],['draft','tasks/id/a.txt','--out','tasks/id/a.score.json'],['verify','tasks/id/scene'],['preview','tasks/id/scene','--out','tasks/id/a.html']]) validateSkillCommand('theatrical-audio',args,'');
   validateSkillCommand('pdf2html',['decorations','tasks/id/source.pdf'],'');
   validateSkillCommand('pdf2html',['fonts','tasks/id/source.pdf','tasks/id/fonts'],'');
+});
+
+test('every speech command is refused clearly, for any engine and for none',()=>{
+  const refusal={status:400,message:SPEECH_UNSUPPORTED};
+  const engines=[[],['--engine','piper'],['--engine=piper'],['--engine','kokoro'],['--engine','qwen'],['--engine','openai'],['--engine','test-tone'],['--engine'],['--engine','piper','--engine','qwen']];
+  for (const command of ['say','render','plan','voices','doctor']) for (const engine of engines)
+    assert.throws(()=>validateSkillCommand('theatrical-audio',[command,'text',...engine],''),refusal,[command,...engine].join(' '));
+  assert.throws(()=>validateSkillCommand('theatrical-audio',['setup','piper','--download'],''),{status:400,message:'Invalid skill command'});
+  assert.deepEqual(skillCommandContract(['theatrical-audio']),{'theatrical-audio':['providers','validate','draft','verify','preview']});
 });
 
 const R='/opt/scriptahub/runtime';
@@ -22,8 +31,8 @@ test('sandbox binds only the service-generated task and never inherits an enviro
   assert.ok(result.args.includes('--unshare-all'));
   assert.ok(!result.args.includes('/Agent'));
   assert.ok(!result.args.includes('/data'));
-  const audio=sandboxCommand({virtualCwd:'/workspace/run',taskId:'task-1',jobDirectory:'/private/job',skill:'theatrical-audio',args:['say','hello','--engine','piper'],input:'',view});
-  assert.ok(audio.args.includes('/tmp/cache/speech'));
+  const audio=sandboxCommand({virtualCwd:'/workspace/run',taskId:'task-1',jobDirectory:'/private/job',skill:'theatrical-audio',args:['providers'],input:'',view});
+  assert.ok(!audio.args.includes('AUDIO_ENGINE'));
   assert.ok(audio.args.includes('/etc/libreoffice'));
 });
 

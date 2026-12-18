@@ -1,3 +1,7 @@
+# Unreleased
+
+Removes the default engine. Speech commands without `--engine`, `AUDIO_ENGINE` or an `engine` setting now fail with a clear message instead of selecting Piper. Set the engine explicitly to keep the previous behaviour.
+
 # Package 3.2.0
 
 Makes workspace integration optional. Credential files now require `--credentials-file PATH` or an explicitly selected workspace root; parent-directory and skill-local secret discovery are removed. Public settings, output and cache defaults belong to the current working directory. Use `--settings`, `--out` and `--cache` to retain an existing location. Optional `setup` accepts a settings destination. The source and package versions now agree.

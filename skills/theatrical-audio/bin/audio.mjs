@@ -45,7 +45,7 @@ say additionally accepts --text-file PATH, --pace 0.5..2, --tags "whispers,curio
 Requires Node >=22; no npm install, server, browser or FFmpeg. Cloud uses environment
 keys. Optional --credentials-file PATH loads a TTS .env file; --workspace-root DIRECTORY
 opts into that directory's .apikeys. Shell values win. No parent search or implicit cloud fallback.
-Defaults to local Piper unless selected by --engine, AUDIO_ENGINE or audio.config.json.
+There is no default engine: select one with --engine, AUDIO_ENGINE or audio.config.json.
 Kokoro needs --allow-degraded (voice/rate, not free-form acting); test-tone is NOT speech.
 Local neural models and private Python packages require explicit one-time preparation.
 `;

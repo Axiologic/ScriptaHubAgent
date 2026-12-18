@@ -11,12 +11,15 @@ const commands = Object.freeze({
   'short-description':['doctor','batch-contract','submit-batch','prepare','status','build','validate'],
   'translate-html':['doctor','batch-contract','submit-batch','prepare','status','build','validate','repair'],
   'validate-book':['doctor','prepare','status','report','complete','complete-plan','complete-status','apply-annotations','compare-edition'],
-  'theatrical-audio':['providers','plan','validate','say','draft','render','verify','preview','voices','doctor'],
+  'theatrical-audio':['providers','validate','draft','verify','preview'],
   'shf-presentation-creator':['install-player','analyze','compile','validate','voice-tasks','attach-voice','catalog','music','captions'],
 });
 export function skillCommandContract(skills = Object.keys(commands)) {
   return Object.fromEntries(skills.filter(skill => Object.hasOwn(commands, skill)).map(skill => [skill, [...commands[skill]]]));
 }
+// Every theatrical-audio command that needs a speech engine. ScriptaHub installs none and calls no cloud voice service.
+const speechCommands = new Set(['say','render','plan','voices','doctor']);
+export const SPEECH_UNSUPPORTED = 'Speech generation is not supported on ScriptaHub: no speech engine is installed and no cloud voice service is used. Existing audio can still be verified, previewed and attached.';
 const fail = message => { throw Object.assign(new Error(message),{status:400}); };
 const fixedRoots = ['/usr','/bin','/sbin','/lib','/lib64','/opt','/proc','/dev','/tmp','/etc','/run','/var'];
 export const editionClaimPath = 'run-state/claimed.json';
@@ -40,20 +43,14 @@ export function validateVirtualCwd(value) {
 }
 
 export function validateSkillCommand(skill,args,input) {
+  if (skill === 'theatrical-audio' && Array.isArray(args) && speechCommands.has(args[0])) fail(SPEECH_UNSUPPORTED);
   if (!Object.hasOwn(commands,skill) || !Array.isArray(args) || args.length > 256
     || args.some(value => typeof value !== 'string' || value.includes('\0'))
     || Buffer.byteLength(JSON.stringify(args)) > 60000 || typeof input !== 'string' || Buffer.byteLength(input) > 65536
     || !commands[skill].includes(args[0])) fail('Invalid skill command');
   const options = args.filter(arg=>arg.startsWith('--')).map(arg=>arg.split('=')[0]);
   if (skill === 'validate-book' && options.some(option => ['--chromium','--pdftotext','--pdffonts','--pdfimages','--pdftohtml','--pdf2html'].includes(option))) fail('Executable overrides are not supported');
-  if (skill === 'theatrical-audio') {
-    if (options.some(option => ['--python','--config','--credentials-file','--workspace-root','--settings'].includes(option))) fail('Audio runtime or credential overrides are not supported');
-    const index=args.findIndex(arg=>arg==='--engine' || arg.startsWith('--engine='));
-    if (index !== -1) {
-      const engine=args[index].includes('=') ? args[index].slice('--engine='.length) : args[index+1];
-      if (!['piper','kokoro','qwen','test-tone'].includes(engine)) fail('Cloud audio engines are not supported');
-    }
-  }
+  if (skill === 'theatrical-audio' && options.some(option => ['--engine','--python','--config','--credentials-file','--workspace-root','--settings'].includes(option))) fail('Audio engine, runtime or credential overrides are not supported');
 }
 
 const RUNTIME='/opt/scriptahub/runtime';
@@ -83,8 +80,6 @@ export function sandboxCommand({virtualCwd,taskId,jobDirectory,skill,args,input,
   if(usesEditionClaim(skill,args))validateEditionClaimArgument(args,'tasks/'+taskId,virtualCwd);
   const claimBind=usesEditionClaim(skill,args)
     ? ['--ro-bind',path.join(jobDirectory,editionClaimPath),destination+'/'+editionClaimPath] : [];
-  const effectiveArgs=skill==='theatrical-audio' && ['say','render'].includes(args[0])
-    && !args.some(arg=>arg==='--cache'||arg.startsWith('--cache=')) ? [...args,'--cache','/tmp/cache/speech'] : args;
   const bwrap=['--die-with-parent','--new-session','--unshare-all','--cap-drop','ALL','--clearenv',
     '--ro-bind','/usr','/usr','--symlink','usr/bin','/bin','--symlink','usr/sbin','/sbin',
     '--symlink','usr/lib','/lib','--symlink','usr/lib64','/lib64',
@@ -96,7 +91,6 @@ export function sandboxCommand({virtualCwd,taskId,jobDirectory,skill,args,input,
     '--setenv','PATH','/usr/local/bin:/usr/bin:/bin','--setenv','HOME','/tmp/home',
     '--setenv','TMPDIR','/tmp','--setenv','XDG_CACHE_HOME','/tmp/cache',
     '--setenv','HF_HUB_OFFLINE','1','--setenv','TRANSFORMERS_OFFLINE','1',
-    '--setenv','AUDIO_ENGINE','piper',
-    '--','/usr/local/bin/node','/opt/scriptahub/runtime/run-skill.mjs',skill,...effectiveArgs];
+    '--','/usr/local/bin/node','/opt/scriptahub/runtime/run-skill.mjs',skill,...args];
   return {command:'/usr/bin/python3',args:[path.join(import.meta.dirname,'deployment/processing-launch.py'),String(process.pid),...bwrap],input};
 }

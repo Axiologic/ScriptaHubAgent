@@ -65,8 +65,7 @@ test('checkout reader refuses linked, directory and escaping inputs; image reade
 
 test('the real input list is valid, complete and every input is a regular tracked-layout file',async()=>{
   const listed=parseDependencyInputs(await fs.readFile(path.join(repo,INPUTS_PATH),'utf8'));
-  const required=new Set(['skills/theatrical-audio/tools/bootstrap.py','skills/theatrical-audio/tools/setup_piper.py',
-    'skills/theatrical-audio/runtime/kokoro.requirements.txt','skills/theatrical-audio/runtime/qwen.requirements.txt']);
+  const required=new Set();
   for(const name of Object.keys(await skillSource(path.join(repo,'skills'))))if(/^[^/]+\/external\//.test(name))required.add('skills/'+name);
   for(const name of await fs.readdir(path.join(repo,'scriptahubAgent/deployment')))if(!RUNTIME_ONLY.has(name))required.add('scriptahubAgent/deployment/'+name);
   assert.deepEqual(listed,[...required].sort((a,b)=>a<b?-1:a>b?1:0));
@@ -75,8 +74,8 @@ test('the real input list is valid, complete and every input is a regular tracke
 
 test('a source edit keeps the fingerprint and a dependency edit changes it',async t=>{
   const root=await tmp(t);
-  const sourceOnly=['skills/pdf2html/src/pdf2html/cli.mjs','skills/pdf2html/SKILL.md','scriptahubAgent/deployment/run-skill.mjs'];
-  const dependencies=['skills/doc2pdf/external/runtime/package-lock.json','scriptahubAgent/deployment/qwen-linux-x64.requirements.txt','skills/theatrical-audio/tools/bootstrap.py'];
+  const sourceOnly=['skills/pdf2html/src/pdf2html/cli.mjs','skills/pdf2html/SKILL.md','scriptahubAgent/deployment/run-skill.mjs','skills/theatrical-audio/tools/setup_piper.py'];
+  const dependencies=['skills/doc2pdf/external/runtime/package-lock.json','scriptahubAgent/deployment/skills-runtime.json','scriptahubAgent/deployment/prepare-skills.mjs'];
   for(const name of [...parseDependencyInputs(await fs.readFile(path.join(repo,INPUTS_PATH),'utf8')),...sourceOnly])await write(root,name,await fs.readFile(path.join(repo,name)));
   const measure=async()=>(await dependencyFingerprint(checkoutReader(root))).fingerprint;
   const base=await measure();

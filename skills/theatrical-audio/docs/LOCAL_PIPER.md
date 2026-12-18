@@ -1,6 +1,6 @@
 # Small local neural narration
 
-Piper is the default engine when no engine has been selected. English presentations use `en_US-ljspeech-medium`; another language needs a matching voice. It runs on CPU without an API key. It supports voice and speaking pace, not arbitrary acting instructions. Do not describe it as studio narration without listening review.
+Piper is optional and is never selected by default. On ScriptaHub no speech engine is supported, so do not set it up there. English presentations use `en_US-ljspeech-medium`; another language needs a matching voice. It runs on CPU without an API key. It supports voice and speaking pace, not arbitrary acting instructions. Do not describe it as studio narration without listening review.
 
 From the receiving project, invoke the absolute skill CLI path:
 
@@ -13,7 +13,7 @@ Setup also creates the project credential templates and ignore entries without o
 
 Create `audio.config.json` containing `{"engine":"piper"}` only when absent. Create `.env.audio.example` and `.env.audio` containing commented optional provider variables (`AUDIO_ENGINE`, `GEMINI_API_KEY`, `OPENAI_API_KEY`); ignore `.env.audio` and local caches in the receiving repository. Never overwrite existing credentials or provider choices. Load the secret file only with `--credentials-file .env.audio`. The CLI does not automatically read secret files.
 
-Setup requires authorization for local dependencies/downloads. A standing user/workspace instruction is sufficient; do not request it again. A failed cloud request never causes an automatic provider switch. Render fails if the model is missing or its language differs from the score.
+Run setup only when the user names Piper in the current task. A failed cloud request never causes an automatic provider switch. Render fails if the model is missing or its language differs from the score.
 
 Piper voice is selected per score with `piperVoice`, and must match the prepared model. Use one matching model per score. `--allow-degraded` acknowledges voice/pace control without free-form acting; this is appropriate for a user-authorized small-model fallback. Draft direction remains available for a future expressive renderer.
 

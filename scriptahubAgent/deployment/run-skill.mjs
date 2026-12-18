@@ -28,7 +28,7 @@ export function skillCommand(skill,args,cwd,root=path.dirname(fileURLToPath(impo
     command:launcher[0]==='node'?process.execPath:'/bin/sh',
     args:[path.join(directory,launcher.at(-1)),...args],cwd:workdir,
     env:{PATH:'/usr/local/bin:/usr/bin:/bin',HOME:'/tmp/home',TMPDIR:'/tmp',XDG_CACHE_HOME:'/tmp/cache',
-      HF_HUB_OFFLINE:'1',TRANSFORMERS_OFFLINE:'1',AUDIO_ENGINE:'piper',
+      HF_HUB_OFFLINE:'1',TRANSFORMERS_OFFLINE:'1',
       PDF2HTML_RUNTIME_ROOT:path.join(root,'skills/pdf2html'),
       VALIDATEBOOK_PDF2HTML:path.join(root,'skills/pdf2html/scripts/pdf2html'),
       PDF2HTML_CHROMIUM_EXECUTABLE:'/usr/local/bin/chromium-browser',
