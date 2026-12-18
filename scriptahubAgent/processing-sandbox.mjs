@@ -18,8 +18,8 @@ export function skillCommandContract(skills = Object.keys(commands)) {
   return Object.fromEntries(skills.filter(skill => Object.hasOwn(commands, skill)).map(skill => [skill, [...commands[skill]]]));
 }
 // The theatrical-audio commands above need no speech engine. Every other one (say, render, plan, voices, doctor, setup) does:
-// ScriptaHub installs none and calls no cloud voice service, so they are all refused with this reason.
-export const SPEECH_UNSUPPORTED = 'Speech generation is not supported on ScriptaHub: no speech engine is installed and no cloud voice service is used. Existing audio can still be verified, previewed and attached.';
+// ScriptaHub provides none and calls no cloud voice service, so they are all refused with this reason.
+export const SPEECH_UNSUPPORTED = 'Speech generation is not supported on ScriptaHub, with any voice engine or cloud voice service. Existing audio can still be verified and previewed.';
 // Why a skill's other commands are missing from its contract; the preflight receipt carries it to the task helper.
 export const unsupportedReasons = skills => skills.includes('theatrical-audio') ? {'theatrical-audio':SPEECH_UNSUPPORTED} : {};
 const fail = message => { throw Object.assign(new Error(message),{status:400}); };

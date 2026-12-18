@@ -6,6 +6,7 @@ import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { SPEECH_UNSUPPORTED, sandboxCommand } from '../processing-sandbox.mjs';
+import { speechPackages, unexpectedFiles } from '../image-contents.mjs';
 import { processingRuntime } from '../processing-runtime.mjs';
 import { locateSkills } from '../processing-source.mjs';
 import { isInstalledPath } from './skill-source.mjs';
@@ -92,7 +93,10 @@ PY`;
   await run('html2doc',['convert',work+'/baseline.html','--output',work+'/source.docx']);
   await run('doc2pdf',['convert',work+'/source.docx','--output',work+'/converted.pdf']);
   await fs.access(path.join(task,'converted.pdf'));
-  // Speech is refused at admission, with or without an engine name, and no engine it could use is installed. Debian's FFmpeg links the small flite library from the base image; no admitted command reaches it.
+  // The image holds no speech engine, model or Python environment of any name. flite in the base image's FFmpeg is the one accepted exception.
+  const unexpected=[...unexpectedFiles(),...speechPackages()];
+  if(unexpected.length)throw new Error('Unexpected speech engine, model or Python package in the image: '+unexpected.slice(0,20).join(', '));
+  // Speech is refused at admission, with or without an engine name.
   for(const args of [[],['--engine','piper'],['--engine','qwen'],['--engine','kokoro'],['--engine','openai']]) {
     const error=await run('theatrical-audio',['say','A small offline acceptance test.',...args,'--out',work+'/voice.wav']).then(()=>null,error=>error);
     if(error?.status!==400||error.message!==SPEECH_UNSUPPORTED)throw new Error(`Speech was not refused (${args.join(' ') || 'default'}): ${error?.message ?? 'accepted'}`);
@@ -108,7 +112,7 @@ PY`;
     case "$engine:$said" in :*'No speech engine is selected'*|?*:*"Missing "*"runtime/$engine.json"*) ;; *) echo "$said"; exit 8 ;; esac
   done
   if test -e ${work}/voice.wav; then exit 5; fi`});
-  console.log('speech generation refused; Piper, Qwen, Kokoro and eSpeak are not installed');
+  console.log('speech generation refused; no speech engine, model or Python package beside flite in the base image');
   await run('validate-book',['compare-edition',work+'/baseline.html','--candidate',work+'/candidate.html','--job-dir',work+'/edition-check']);
   await fs.access(path.join(task,'edition-check','report.json'));
   const killPlan=sandboxCommand({virtualCwd:cwd,taskId:'acceptance',jobDirectory:task,skill:'pdf2html',args:['doctor'],input:'',view:runtime.view});
