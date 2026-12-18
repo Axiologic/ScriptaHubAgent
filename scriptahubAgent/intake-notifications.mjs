@@ -18,22 +18,22 @@ export function queueIntakeNotifications(db, record, decision) {
   const reasons = [...new Set(decision.findings.map(item => findingMessage(item)))].join(' ');
   const message = (reasons || 'Open the dashboard for details.').slice(0, 4000);
   const title = rejected ? kind + (declined ? ' rejected by an administrator' : ' rejected') : kind + ' needs review';
-  if (rejected) discardPendingIntakeReview(db, id);
-  db.prepare(`INSERT OR IGNORE INTO activity_outbox(key,user,title,message,href) VALUES
-    (?,?,?,?,?), (?,?,?,?,?)`).run(
-    key, owner, rejected ? 'Your submission was rejected' : 'Your submission is awaiting review',
-    rejected ? message : 'An administrator needs to review your submission before processing can begin.',
-    'account/dashboard.html?tab=books',
-    key + ':admins', adminAudience, title, message, safetyHref);
+  const queue = db.prepare('INSERT OR IGNORE INTO activity_outbox(key,user,title,message,href) VALUES (?,?,?,?,?)');
+  if (rejected) {
+    discardPendingIntakeReview(db, id);
+    queue.run(key, owner, 'Your submission was rejected', message, 'account/dashboard.html?tab=books');
+  }
+  queue.run(key + ':admins', adminAudience, title, message, safetyHref);
 }
 
 export async function publishAdminActivity(db, item, publish, getAdmins) {
   const { userIds } = await getAdmins();
   if (!db.prepare('SELECT 1 FROM activity_outbox WHERE key=? AND sent IS NULL').get(item.key)) return;
   if (!Array.isArray(userIds) || !userIds.length) throw Error('Administrator directory unavailable');
-  // The requester already has a personal notice, even when they are also an administrator.
   const key = item.key.slice(0, -':admins'.length);
-  const requester = db.prepare('SELECT user FROM activity_outbox WHERE key=?').get(key)?.user;
+  const requester = key.endsWith(':rejected')
+    ? db.prepare('SELECT user FROM activity_outbox WHERE key=?').get(key)?.user
+    : undefined;
   const recipients = [...new Set(userIds)].filter(id => 'user:' + id !== requester);
   const deliveries = await Promise.allSettled(recipients.map(id => publish({
     action: 'publish', key, userId: 'user:' + id, title: item.title, message: item.message, href: item.href,

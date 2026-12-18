@@ -131,7 +131,7 @@ export class DashboardStore {
   event(actor, action, book = null, change = null, task = null, subjectUser = null) {
     const event = this.db.prepare('INSERT INTO events(book_id,change_id,task_id,actor,action,created_at,subject_user) VALUES(?,?,?,?,?,?,?)')
       .run(book, change, task, actor, action, now(), subjectUser);
-    queueDashboardEvent(this.db, {actor,action,book,change,task,subjectUser,eventId:event.lastInsertRowid});
+    queueDashboardEvent(this.db, {action,book,change,task,subjectUser,eventId:event.lastInsertRowid});
   }
   remember(user, catalogue = [], initialCredits = 0) {
     if (catalogue.length && !user.installationAdministratorId) fail('The system administrator identity is unavailable; imported books cannot be assigned yet.', 503);

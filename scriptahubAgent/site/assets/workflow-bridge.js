@@ -3,14 +3,14 @@
   const policy = import(new URL('submission-policy.js?v=duplicate-receipt-1', document.currentScript.src));
   const inputGuard = import(new URL('inputGuard.js?v=input-guard-1', document.currentScript.src));
   const translations = {
-    en: ['Submitting your contribution…', 'Contribution received. Reference:', 'Submitting this form sends it to ScriptaHub. Selected documents are uploaded after you accept the agreement.'],
-    ro: ['Se trimite contribuția…', 'Contribuția a fost primită. Referință:', 'Trimiterea formularului îl transmite către ScriptaHub. Documentele selectate sunt încărcate după acceptarea acordului.'],
-    fr: ['Envoi de votre contribution…', 'Contribution enregistrée. Référence :', 'Ce formulaire envoie votre contribution à ScriptaHub. Les documents sont téléversés après votre accord.'],
-    de: ['Beitrag wird gesendet…', 'Beitrag gespeichert. Referenz:', 'Dieses Formular sendet Ihren Beitrag an ScriptaHub. Dokumente werden nach Ihrer Zustimmung hochgeladen.'],
-    es: ['Enviando tu contribución…', 'Contribución guardada. Referencia:', 'Este formulario envía tu contribución a ScriptaHub. Los documentos se cargan después de aceptar el acuerdo.'],
-    pt: ['A enviar a contribuição…', 'Contribuição guardada. Referência:', 'Este formulário envia a contribuição à ScriptaHub. Os documentos são carregados após aceitar o acordo.'],
-    it: ['Invio del contributo…', 'Contributo salvato. Riferimento:', 'Questo modulo invia il contributo a ScriptaHub. I documenti vengono caricati dopo l’accettazione dell’accordo.'],
-    pl: ['Wysyłanie zgłoszenia…', 'Zgłoszenie zapisano. Identyfikator:', 'Ten formularz przesyła zgłoszenie do ScriptaHub. Dokumenty są wysyłane po zaakceptowaniu umowy.'],
+    en: ['Submitting your request…', 'Your request was submitted.', 'Submitting this form sends it to ScriptaHub. Selected documents are uploaded after you accept the agreement.'],
+    ro: ['Se trimite cererea…', 'Cererea a fost trimisă.', 'Trimiterea formularului îl transmite către ScriptaHub. Documentele selectate sunt încărcate după acceptarea acordului.'],
+    fr: ['Envoi de votre demande…', 'Votre demande a été envoyée.', 'Ce formulaire envoie votre contribution à ScriptaHub. Les documents sont téléversés après votre accord.'],
+    de: ['Anfrage wird gesendet…', 'Ihre Anfrage wurde gesendet.', 'Dieses Formular sendet Ihren Beitrag an ScriptaHub. Dokumente werden nach Ihrer Zustimmung hochgeladen.'],
+    es: ['Enviando tu solicitud…', 'Tu solicitud se ha enviado.', 'Este formulario envía tu contribución a ScriptaHub. Los documentos se cargan después de aceptar el acuerdo.'],
+    pt: ['A enviar o seu pedido…', 'O seu pedido foi enviado.', 'Este formulário envia a contribuição à ScriptaHub. Os documentos são carregados após aceitar o acordo.'],
+    it: ['Invio della richiesta…', 'La tua richiesta è stata inviata.', 'Questo modulo invia il contributo a ScriptaHub. I documenti vengono caricati dopo l’accettazione dell’accordo.'],
+    pl: ['Wysyłanie zgłoszenia…', 'Twoje zgłoszenie zostało wysłane.', 'Ten formularz przesyła zgłoszenie do ScriptaHub. Dokumenty są wysyłane po zaakceptowaniu umowy.'],
   };
   const lang = () => new URL(location.href).searchParams.get('lang') || 'en';
   const words = () => translations[lang()] || translations.en;
@@ -105,7 +105,7 @@
       const response = await fetch(new URL('api/submissions', root), { method: 'POST', credentials: 'same-origin', body });
       received = await response.json();
       if (!response.ok) throw new Error(received.error || `Upload failed (${response.status})`);
-      status.textContent = `${words()[1]} ${received.submissionId}`;
+      status.textContent = words()[1];
       if (received.duplicateOf) {
         status.textContent = (await policy).duplicateContributionMessage(lang());
       } else if (received.state === 'waiting_for_input_guard') {

@@ -12,7 +12,6 @@ import { renderAnimationPage, renderBookPage, validateContentBook } from './cont
 import { renderLegalPage } from './legal-page.mjs';
 import { readBody, readSubmission, saveSubmission, verifyRouterUser } from './submissions.mjs';
 import { handleActivity, startActivityDelivery } from './activity-notifications.mjs';
-import { startNotificationWorker } from './notifications.mjs';
 import { startCycleWorker } from './cycle-worker.mjs';
 import { defaultPoints, loadPointsPolicy } from './points-policy.mjs';
 import { DashboardStore } from './dashboard-store.mjs';
@@ -388,7 +387,6 @@ export async function main({ onShutdown = async () => {} } = {}) {
     liveSiteRoot: process.env.SCRIPTA_DEV_LIVE === '1' ? path.join(import.meta.dirname, 'site') : null,
   });
   server.listen(port, '0.0.0.0', () => console.log(`ScriptaHub on ${port}`));
-  const stopNotifications = startNotificationWorker({ dataDir });
   const stopActivity = startActivityDelivery(server.getDashboardStore);
   const stopCycles = startCycleWorker(server.getDashboardStore,()=>loadPointsPolicy(dataDir));
   const publisher = new TaskPublication(new TaskExecution(server.getDashboardStore(),dataDir));
@@ -410,7 +408,6 @@ export async function main({ onShutdown = async () => {} } = {}) {
     if (stopping) return;
     stopping = true;
     refresh.abort();
-    stopNotifications();
     clearInterval(publicationTimer);
     stopCancellations();
     catalogueWatcher?.close();

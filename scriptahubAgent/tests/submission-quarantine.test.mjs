@@ -170,7 +170,7 @@ test('inputGuard keeps uploads and text out of tasks, database and downloads unt
   assert.equal(intakeStatus.deferred, 1);
   assert.equal(intakeStatus.awaitingReview, 3);
   const alerts = id => store.db.prepare("SELECT * FROM activity_outbox WHERE key LIKE ?").all('intake:' + id + ':%');
-  assert.equal(alerts(reviewId).length, 2);
+  assert.deepEqual(alerts(reviewId).map(row => row.user), ['role:admin']);
   assert.equal(alerts(rejectedId).length, 2);
   assert.equal(alerts(slowId).length, 0);
   assert.equal(alerts(acceptedId).length, 0);

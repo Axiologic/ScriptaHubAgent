@@ -26,7 +26,7 @@ const taskTitles = {
   'task.cancelled': 'Your book request was cancelled',
 };
 
-export function queueDashboardEvent(db, { actor, action, change, task, book, subjectUser, eventId }) {
+export function queueDashboardEvent(db, { action, change, task, book, subjectUser, eventId }) {
   if (taskTitles[action]) {
     const entry = db.prepare('SELECT kind FROM tasks WHERE id=?').get(task);
     const requester = db.prepare("SELECT actor FROM events WHERE task_id=? AND action='edition.submitted' ORDER BY id LIMIT 1").get(task)?.actor
@@ -38,12 +38,6 @@ export function queueDashboardEvent(db, { actor, action, change, task, book, sub
   } else if (action === 'access.granted') {
     queueActivity(db, { key: 'activity:' + eventId, user: subjectUser, title: 'You were added as a book collaborator',
       message: db.prepare('SELECT title FROM books WHERE id=?').get(book)?.title || 'Open My Books to see your books.', tab: 'books', book });
-  } else if (change && ['change.accepted','change.proposed'].includes(action)) {
-    const entry = db.prepare('SELECT author,created_at,decided_at FROM changes WHERE id=?').get(change);
-    if (actor === entry?.author && (action === 'change.proposed' || entry.created_at === entry.decided_at
-      || !db.prepare("SELECT 1 FROM events WHERE change_id=? AND action='change.proposed'").get(change))) {
-      queueActivity(db, { key: 'received:' + change, user: actor, title: 'Contribution received' });
-    }
   }
 }
 
@@ -53,7 +47,9 @@ export function startActivityDelivery(getStore, { publish = notify, report = con
   let running;
   async function sweep() {
     const db = getStore().db;
-    const pending = db.prepare('SELECT * FROM activity_outbox WHERE sent IS NULL AND retry<=? ORDER BY rowid LIMIT 20').all(Date.now());
+    const pending = db.prepare(`SELECT * FROM activity_outbox WHERE sent IS NULL AND retry<=?
+      AND key NOT GLOB 'received:*' AND key NOT GLOB 'intake:*:review'
+      ORDER BY rowid LIMIT 20`).all(Date.now());
     let admins;
     const recipients = () => admins ??= getAdmins();
     const stillPending = db.prepare('SELECT 1 FROM activity_outbox WHERE key=? AND sent IS NULL');

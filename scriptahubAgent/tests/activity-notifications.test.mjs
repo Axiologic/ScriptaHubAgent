@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
 import { DatabaseSync } from 'node:sqlite';
-import { createActivityOutbox, handleActivity, queueActivity, startActivityDelivery } from '../activity-notifications.mjs';
+import { createActivityOutbox, handleActivity, queueActivity, queueDashboardEvent, startActivityDelivery } from '../activity-notifications.mjs';
 
 async function api(action, body, verifyUser) {
   const calls = [];
@@ -36,6 +36,10 @@ test('outbox publication preserves one event per operation and records the agent
     const event = {key:'task:abc',user:'user:active',title:'Published',book:'bk-example'};
     queueActivity(db,event);
     queueActivity(db,event);
+    queueDashboardEvent(db, {action:'change.accepted',change:'accepted',eventId:1});
+    queueDashboardEvent(db, {action:'change.proposed',change:'proposed',eventId:2});
+    queueActivity(db,{key:'received:old',user:'user:active',title:'Contribution received'});
+    queueActivity(db,{key:'intake:old:review',user:'user:active',title:'Your submission is awaiting review'});
     const calls = [];
     const stop = startActivityDelivery(() => ({db}),{publish:async input => {calls.push(input); return {id:'notice'};}});
     await stop();
@@ -45,7 +49,7 @@ test('outbox publication preserves one event per operation and records the agent
   } finally { db.close(); }
 });
 
-test('intake notifications reach all admins and the requester once per decision, including after a retry', async t => {
+test('intake review alerts reach administrators and rejection also reaches the requester', async t => {
   const { queueIntakeNotifications, safetyHref } = await import('../intake-notifications.mjs');
   const db = new DatabaseSync(':memory:');
   t.after(() => db.close());
@@ -59,27 +63,29 @@ test('intake notifications reach all admins and the requester once per decision,
   };
   const deliver = async () => {
     const stop = startActivityDelivery(() => ({db}), {publish, report: () => {},
-      getAdmins: async () => ({userIds: ['a','b','author']})});
+      getAdmins: async () => ({userIds: ['a','b']})});
     await stop();
   };
   const decision = {state:'review', findings:[{reason:'graphic_violence',fileName:'private.pdf'}]};
   queueIntakeNotifications(db, record, decision);
   queueIntakeNotifications(db, record, decision);
   await deliver();
-  assert.equal(notices.size,2);
+  assert.equal(notices.size,1);
   outage = false;
   db.exec('UPDATE activity_outbox SET retry=0');
   await deliver();
-  assert.equal(notices.size,3);
+  assert.equal(notices.size,2);
   for (const notice of notices.values()) {
     assert.match(notice.title,/review/);
     assert.doesNotMatch(notice.message,/private.pdf/);
-    assert.equal(notice.href, notice.userId === record.owner ? 'account/dashboard.html?tab=books' : safetyHref);
+    assert.equal(notice.href, safetyHref);
   }
   queueIntakeNotifications(db, record, {state:'rejected', findings:[{reason:'declined-by-reviewer'}]});
   await deliver();
-  assert.equal(notices.size,6);
+  assert.equal(notices.size,5);
   assert.equal([...notices.values()].filter(item => item.title.includes('rejected')).length,3);
+  assert.deepEqual([...notices.values()].filter(item => item.userId === record.owner).map(item => item.title),
+    ['Your submission was rejected']);
 });
 
 test('a rejection supersedes an undelivered review notice', async t => {
