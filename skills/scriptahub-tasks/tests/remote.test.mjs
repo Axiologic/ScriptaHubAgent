@@ -487,6 +487,20 @@ for(const skill of ['short-description','translate-html']) {
   }
 }
 
+test('a speech request is refused with the reason from the service and leaves no pending job',async t=>{
+  const reason='Speech generation is not supported.',skillCommands={'theatrical-audio':['providers','validate']};
+  for(const [unsupportedReasons,expected] of [[{'theatrical-audio':reason},reason+' Supported commands: providers, validate.'],[undefined,'Supported commands: providers, validate.']]) {
+    const f=await fixture(t),tools=[];
+    const call=async tool=>{tools.push(tool);return {ok:true,skillCommands,...(unsupportedReasons&&{unsupportedReasons})};};
+    for(const args of [['say','Hello'],['say','Hello','--engine','piper'],['setup','piper','--download']]) {
+      await assert.rejects(runRemoteSkill({executionId:'e',taskDirectory:'tasks/a',skill:'theatrical-audio',args},call,{root:f.root,sourceRoot:f.sources,stdout:f.sink,stderr:f.sink}),
+        {message:`Unsupported theatrical-audio command: ${args[0]}. ${expected}`});
+    }
+    assert.deepEqual(new Set(tools),new Set(['scriptahub_skills_preflight']));
+    await assert.rejects(fs.stat(path.join(f.task,'run-state/remote-processing/pending.json')),{code:'ENOENT'});
+  }
+});
+
 test('processing source digest includes the shared module from a separately mounted helper skill',async t=>{
   const f=await fixture(t),skill='short-description';
   const selected=path.join(f.sources,'roboteam-skill-1'),helper=path.join(f.sources,'roboteam-skill-0');

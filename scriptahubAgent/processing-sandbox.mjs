@@ -17,9 +17,11 @@ const commands = Object.freeze({
 export function skillCommandContract(skills = Object.keys(commands)) {
   return Object.fromEntries(skills.filter(skill => Object.hasOwn(commands, skill)).map(skill => [skill, [...commands[skill]]]));
 }
-// Every theatrical-audio command that needs a speech engine. ScriptaHub installs none and calls no cloud voice service.
-const speechCommands = new Set(['say','render','plan','voices','doctor']);
+// The theatrical-audio commands above need no speech engine. Every other one (say, render, plan, voices, doctor, setup) does:
+// ScriptaHub installs none and calls no cloud voice service, so they are all refused with this reason.
 export const SPEECH_UNSUPPORTED = 'Speech generation is not supported on ScriptaHub: no speech engine is installed and no cloud voice service is used. Existing audio can still be verified, previewed and attached.';
+// Why a skill's other commands are missing from its contract; the preflight receipt carries it to the task helper.
+export const unsupportedReasons = skills => skills.includes('theatrical-audio') ? {'theatrical-audio':SPEECH_UNSUPPORTED} : {};
 const fail = message => { throw Object.assign(new Error(message),{status:400}); };
 const fixedRoots = ['/usr','/bin','/sbin','/lib','/lib64','/opt','/proc','/dev','/tmp','/etc','/run','/var'];
 export const editionClaimPath = 'run-state/claimed.json';
@@ -43,7 +45,7 @@ export function validateVirtualCwd(value) {
 }
 
 export function validateSkillCommand(skill,args,input) {
-  if (skill === 'theatrical-audio' && Array.isArray(args) && speechCommands.has(args[0])) fail(SPEECH_UNSUPPORTED);
+  if (skill === 'theatrical-audio' && Array.isArray(args) && !commands[skill].includes(args[0])) fail(SPEECH_UNSUPPORTED);
   if (!Object.hasOwn(commands,skill) || !Array.isArray(args) || args.length > 256
     || args.some(value => typeof value !== 'string' || value.includes('\0'))
     || Buffer.byteLength(JSON.stringify(args)) > 60000 || typeof input !== 'string' || Buffer.byteLength(input) > 65536

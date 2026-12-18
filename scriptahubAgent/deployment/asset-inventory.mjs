@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 // pinned by size and SHA-256 in an inventory that is committed with the sources:
 // integrity.json (Docling models and ARM64 natives), native-notices.json and sources.json
 // (Eigen archive). Nothing is trusted from the place the files were fetched or copied from.
-// The runtime has no speech engine, so a voice model in an assets tree is an unexpected file.
+// Speech generation is not supported, so a voice model in an assets tree is an unexpected file.
 
 const deploymentDirectory = path.dirname(fileURLToPath(import.meta.url));
 const PLATFORMS = new Set(['linux-x64', 'linux-arm64']);

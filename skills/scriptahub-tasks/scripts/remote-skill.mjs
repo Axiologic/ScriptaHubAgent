@@ -333,7 +333,8 @@ async function runLockedCommand(input,call,{root,base,sourceRoot,stdout,stderr,p
     const supported=receipt?.ok===true && receipt.skillCommands && Object.hasOwn(receipt.skillCommands,skill) ? receipt.skillCommands[skill] : null;
     if(!Array.isArray(supported)||!supported.length||supported.some(command=>typeof command!=='string'||!/^[a-z][a-z0-9-]*$/.test(command)))throw Error('The service must advertise its skill command contract before processing. Update the service and helper together.');
     if(args.includes('--help')) {stdout.write(JSON.stringify({skill,commands:supported,usage:'Read this skill’s SKILL.md for command arguments.'})+'\n');return 0;}
-    if(!supported.includes(args[0]))throw Error(`Unsupported ${skill} command: ${args[0] || '(missing)'}. Supported commands: ${supported.join(', ')}.`);
+    const reason=receipt.unsupportedReasons&&Object.hasOwn(receipt.unsupportedReasons,skill)?receipt.unsupportedReasons[skill]:null;
+    if(!supported.includes(args[0]))throw Error(`Unsupported ${skill} command: ${args[0] || '(missing)'}. ${typeof reason==='string'?reason+' ':''}Supported commands: ${supported.join(', ')}.`);
     const skillDir=await findSkill(sourceRoot,skill);let source,dependencies=[];
     try {
       source=await inventory(skillDir,{source:true,skill});

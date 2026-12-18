@@ -53,7 +53,7 @@ try {
   }
   // Speech generation is not supported here: an engine or model in the runtime is an error, and the remaining audio commands need none.
   const audio=path.join(root,'skills/theatrical-audio');
-  for(const name of ['models','runtime/piper','runtime/qwen','runtime/kokoro'])
+  for(const name of ['models',...['piper','qwen','kokoro'].flatMap(engine=>['runtime/'+engine,'runtime/'+engine+'.json'])])
     if(await fs.access(path.join(audio,name)).then(()=>true,()=>false))throw new Error(`Unexpected speech engine in the runtime: ${name}`);
   await new Promise((resolve,reject)=>{
     const child=spawn(process.execPath,[path.join(audio,'bin/audio.mjs'),'validate',path.join(audio,'examples/minimal.score.json')],{stdio:'inherit',cwd});

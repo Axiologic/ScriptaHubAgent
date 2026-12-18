@@ -130,7 +130,11 @@ Runtime source fingerprints exclude these external source/notice trees. Do not e
 
 #### Speech generation is not supported
 
-The images contain no speech engine, voice model or speech runtime. ScriptaHub refuses the `theatrical-audio` commands `say`, `render`, `plan`, `voices` and `doctor` with status 400 and one message, for every engine name and for none. It never downloads a voice, selects another engine or calls a cloud service. `validate`, `draft`, `verify`, `preview` and `providers` work without an engine, and existing audio can still be published and attached to presentations. The assets check (`verify-assets.mjs --exact`), the runtime check (`verify-skills.mjs`, also the preflight) and the publication acceptance test each fail if an engine or voice model is present.
+The images contain no Piper, Qwen, Kokoro or eSpeak engine, voice model or speech runtime. ScriptaHub refuses every `theatrical-audio` command that needs an engine (`say`, `render`, `plan`, `voices`, `doctor`, `setup`) with one message, for every engine name and for none. The service answers status 400; the task helper reports the same reason from the preflight receipt. It never downloads a voice, selects another engine or calls a cloud service. `validate`, `draft`, `verify`, `preview` and `providers` work without an engine, and existing audio can still be published and attached to presentations. The assets check (`verify-assets.mjs --exact`), the runtime check (`verify-skills.mjs`, also the preflight) and the publication acceptance test each fail if one of these engines or a voice model is present.
+
+Debian's FFmpeg, part of the shared `ploinky-node` base image, links the small `flite` synthesiser library. ScriptaHub uses FFmpeg only through `ffprobe`, to measure existing audio, and no admitted command can reach flite. The checks above do not cover it.
+
+Before deploying this change over an older version, confirm that no `theatrical-audio` job is pending: such a job can no longer be resumed.
 
 #### Skill source mount and dependency fingerprint
 

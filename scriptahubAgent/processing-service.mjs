@@ -13,7 +13,7 @@ import { ProcessingStore } from './processing-store.mjs';
 import { processingRuntime } from './processing-runtime.mjs';
 import { pruneSnapshots } from './processing-source.mjs';
 import { parseProcessingManifest, processingPath, uploadProcessingChunk, verifyProcessingFile } from './processing-files.mjs';
-import { sandboxCommand, validateSkillCommand, skillCommandContract, editionClaimPath, usesEditionClaim, validateEditionClaimArgument } from './processing-sandbox.mjs';
+import { sandboxCommand, validateSkillCommand, skillCommandContract, unsupportedReasons, editionClaimPath, usesEditionClaim, validateEditionClaimArgument } from './processing-sandbox.mjs';
 import { processingSocketPath } from './processing-ipc.mjs';
 
 const MAX_WORKSPACE=4*1024**3, FLOOR=1024**3, MAX_LOG=16*1024**2, MAX_STORED=MAX_WORKSPACE+48*1024**2;
@@ -21,7 +21,7 @@ const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const fail = (message,status=400) => { throw Object.assign(new Error(message),{status}); };
 const time = () => new Date().toISOString();
 // The runtime view carries service paths; receipts and every MCP response leave it out.
-const commandReceipt = ({view,...receipt}) => ({...receipt, skillCommands:skillCommandContract(Object.keys(receipt.sourceDigests))});
+const commandReceipt = ({view,...receipt}) => ({...receipt, skillCommands:skillCommandContract(Object.keys(receipt.sourceDigests)), unsupportedReasons:unsupportedReasons(Object.keys(receipt.sourceDigests))});
 function processIdentity(pid) {
   try {
     if(process.platform==='linux') {

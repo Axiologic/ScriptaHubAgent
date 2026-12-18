@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SPEECH_UNSUPPORTED, sandboxCommand, skillCommandContract, validateSkillCommand, validateVirtualCwd } from '../processing-sandbox.mjs';
+import { SPEECH_UNSUPPORTED, sandboxCommand, skillCommandContract, unsupportedReasons, validateSkillCommand, validateVirtualCwd } from '../processing-sandbox.mjs';
 
 test('sandbox rejects system overlaps and dangerous command overrides',()=>{
   for (const cwd of ['/','/usr/x','/tmp','/a/../b','/opt/scriptahub']) assert.throws(()=>validateVirtualCwd(cwd));
@@ -17,7 +17,10 @@ test('every speech command is refused clearly, for any engine and for none',()=>
   const engines=[[],['--engine','piper'],['--engine=piper'],['--engine','kokoro'],['--engine','qwen'],['--engine','openai'],['--engine','test-tone'],['--engine'],['--engine','piper','--engine','qwen']];
   for (const command of ['say','render','plan','voices','doctor']) for (const engine of engines)
     assert.throws(()=>validateSkillCommand('theatrical-audio',[command,'text',...engine],''),refusal,[command,...engine].join(' '));
-  assert.throws(()=>validateSkillCommand('theatrical-audio',['setup','piper','--download'],''),{status:400,message:'Invalid skill command'});
+  for (const args of [['setup','piper','--download'],['--engine','piper','say','x'],['--allow-degraded','say','x'],[]])
+    assert.throws(()=>validateSkillCommand('theatrical-audio',args,''),refusal,args.join(' '));
+  assert.deepEqual(unsupportedReasons(['pdf2html']),{});
+  assert.deepEqual(unsupportedReasons(['pdf2html','theatrical-audio']),{'theatrical-audio':SPEECH_UNSUPPORTED});
   assert.deepEqual(skillCommandContract(['theatrical-audio']),{'theatrical-audio':['providers','validate','draft','verify','preview']});
 });
 

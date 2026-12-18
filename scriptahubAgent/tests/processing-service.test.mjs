@@ -733,7 +733,7 @@ test('preflight verifies the pinned snapshot view and its receipt carries no pat
   const receipt=await f.service.preflight();
   assert.equal(seen.exists,true);assert.equal(seen.pinned,true,'the verified snapshot is pinned while the check runs');assert.equal(f.service.pins.size,0);
   assert.equal(path.dirname(seen.input.view.snapshot),f.options.snapshotRoot);assert.deepEqual(seen.options,{imageRoot:f.options.runtimeRoot});
-  assert.deepEqual(Object.keys(receipt).sort(),['checkedAt','checks','ok','platform','runtimeId','skillCommands','sourceDigests']);
+  assert.deepEqual(Object.keys(receipt).sort(),['checkedAt','checks','ok','platform','runtimeId','skillCommands','sourceDigests','unsupportedReasons']);
   assert.deepEqual(receipt.checks,[{status:'passed',name:'installed-runtime'},{status:'passed',name:'dependency-fingerprint'}]);
   const strings=value=>typeof value==='string'?[value]:value&&typeof value==='object'?Object.entries(value).flatMap(([key,item])=>[key,...strings(item)]):[];
   assert.deepEqual(strings(receipt).filter(value=>value.startsWith('/')),[]);
