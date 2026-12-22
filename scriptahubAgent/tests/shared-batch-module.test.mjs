@@ -49,9 +49,26 @@ test('image dependency discovery accepts callable skills without optional descri
     'scriptahub-tasks/shared/css-references.mjs':'c'.repeat(64), 'validate-book/src/browser.mjs':'b'.repeat(64)
   });
   assert.deepEqual(Object.keys(dependencies).sort(),[...skills,'book-pdf','validate-book'].sort());
-  assert.deepEqual(dependencies['book-pdf'],['validate-book/src']);
+  assert.deepEqual(dependencies['book-pdf'],['validate-book/src','scriptahub-tasks/shared']);
   assert.deepEqual(dependencies['validate-book'],['scriptahub-tasks/shared']);
   assert.equal(Object.hasOwn(dependencies,'shf-presentation-creator'),false);
+});
+
+test('book-pdf declares every skill source its scripts import, directly or through another skill',async()=>{
+  const skillsRoot=path.join(root,'skills');
+  const {sourceDependencies}=JSON.parse(await fs.readFile(path.join(skillsRoot,'book-pdf/skill.json'),'utf8'));
+  const scripts=(await fs.readdir(path.join(skillsRoot,'book-pdf/scripts'))).filter(name=>name.endsWith('.mjs'));
+  const pending=scripts.map(name=>path.join(skillsRoot,'book-pdf/scripts',name)),visited=new Set();
+  while(pending.length) {
+    const file=pending.pop();
+    if(visited.has(file))continue;
+    visited.add(file);
+    for(const [,reference] of (await fs.readFile(file,'utf8')).matchAll(/(?:from|import)\s*\(?\s*['"](\.{1,2}\/[^'"]+)['"]/g))pending.push(path.resolve(path.dirname(file),reference));
+  }
+  // Digests cover only declared prefixes, so an indirect import must be declared too.
+  const outside=[...visited].map(file=>path.relative(skillsRoot,file)).filter(name=>!name.startsWith('book-pdf/'));
+  assert.ok(outside.includes('scriptahub-tasks/shared/reader-assets.mjs'));
+  assert.deepEqual([...new Set(outside.map(name=>name.split('/').slice(0,2).join('/')))].sort(),[...sourceDependencies].sort());
 });
 
 test('optional descriptor handling still rejects malformed JSON and missing or invalid dependencies',async t=>{
