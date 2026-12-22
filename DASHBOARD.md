@@ -193,7 +193,18 @@ The batch selectors confirm that their child workflow is runnable before reservi
 
 ### Content moderation
 
-The intake reader accepts established Input Guard decisions for the exact submitted fields and attachments. A missing or inconsistent verdict, an unknown reason, or an unfinished check leaves the request in quarantine. The dashboard shows **Security check on hold**. This is separate from editorial review. The author keeps the original submission, no task or charge is created, and other requests can advance. The next inspected run asks for the result again. Disabling checks does not clear an existing hold. A scanner outage or persistent version mismatch may need an operator to restore service.
+The intake reader accepts established Input Guard decisions for the exact submitted fields and attachments. A missing or inconsistent verdict, an unknown reason, or an unfinished check leaves the request in quarantine. The dashboard shows **Security check on hold**. This is separate from editorial review. The author keeps the original submission, no task or charge is created, and other requests can advance. The next inspected run asks for the result again. Disabling checks does not clear an existing hold. A persistent version mismatch may need an operator to restore service.
+
+Input Guard stops after three failed attempts and keeps answering that the check is unavailable. **Administration → Ethics & safety** then offers two decisions on that hold. A submission that was not checked cannot be approved.
+
+| Decision | Effect |
+| --- | --- |
+| **Retry check** | Verifies the signed submission, its attachments and the stored scan input, then asks Input Guard to restart the exhausted check. The hold stays until a later inspected run receives a result. If Input Guard is busy, already has a result or cannot be reached, the hold does not change and the dashboard shows the reason. |
+| **Reject request** | Uses the normal rejection: the author is notified, the payload is deleted and the scan input is removed so that Input Guard can release its reservation. It does not contact Input Guard, so it also works during an outage. It also works when an attachment is missing or no longer matches the signed record, because such a hold could not be cleared otherwise and nothing is admitted. |
+
+Both actions send the ID of the displayed hold. If the check fails again after a retry, the hold gets a new ID and an older page receives a conflict. Repeating the same decision has no further effect. The private dashboard database records each attempt in `intake_hold_decisions`: submission, hold, administrator, decision and time, plus the time Input Guard accepted a retry. The next run finishes a recorded rejection before any new check. Authors see only that the security check is on hold.
+
+Holds caused by an invalid or inconsistent result, or by changed attachments, do not offer these actions. Restarting an exhausted check does not address those causes, so an operator must look into them. Submissions excluded permanently through `intake_holds` are never decided here. A file that Input Guard could not inspect in full is rejected with that reason. An unfamiliar detail code is ignored; an unfamiliar reason keeps the request on hold.
 
 Administrators can approve or reject only the review currently displayed. Both actions send the review ID and verify the signed submission and attachment hashes again. Stale forms must be refreshed. Older reviews without this binding are reassessed on the next inspected run. The private dashboard database stores one decision per review in `intake_reviews`, including submission ID, reviewer, decision and time. The next run can finish applying that decision after an interruption. Optional observation data does not contribute to any verdict or appear on the dashboard.
 

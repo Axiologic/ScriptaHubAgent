@@ -1,9 +1,15 @@
 import { copy, findingMessage } from './intake-review-reason.js';
-import { contributionFieldLabels } from './dashboard-copy.js?v=ethics-safety-1';
+import { contributionFieldLabels } from './dashboard-copy.js?v=ethics-safety-2';
 
 const holdCopy = {
-  en: { held: 'Security check on hold', retry: 'Your files are saved. The next processing run will check again.', check: 'Verification needs attention. Check the scanner version and availability before retrying.' },
-  ro: { held: 'Verificarea de securitate este suspendată', retry: 'Fișierele tale sunt păstrate. Verificarea se va relua la următoarea procesare.', check: 'Verificarea necesită atenție. Verifică versiunea și disponibilitatea scanerului înainte de a reîncerca.' },
+  en: { held: 'Security check on hold', retry: 'Your files are saved. The next processing run will check again.', check: 'Verification needs attention. Check the scanner version and availability before retrying.',
+    retryCheck: 'Retry check',
+    unscanned: 'Input Guard could not check this submission. Retry asks for a new check. Reject declines the request and deletes its files. A submission that was not checked cannot be approved.',
+    requested: 'A new check was requested. The next processing run will collect the result. You can still reject the request.' },
+  ro: { held: 'Verificarea de securitate este suspendată', retry: 'Fișierele tale sunt păstrate. Verificarea se va relua la următoarea procesare.', check: 'Verificarea necesită atenție. Verifică versiunea și disponibilitatea scanerului înainte de a reîncerca.',
+    retryCheck: 'Reia verificarea',
+    unscanned: 'Input Guard nu a putut verifica această cerere. Reluarea cere o nouă verificare. Respingerea refuză cererea și îi șterge fișierele. O cerere neverificată nu poate fi aprobată.',
+    requested: 'S-a cerut o nouă verificare. Următoarea procesare va prelua rezultatul. Poți în continuare să respingi cererea.' },
 };
 export function pendingStatus(item) {
   return item.holdReason ? (holdCopy[document.documentElement.lang] || holdCopy.en).held : 'Pending';
@@ -72,7 +78,16 @@ export function renderInputGuard(items, { element, card, button, mutate, request
       : confirmDecision && item.state === 'review' ? text.review : t('Pending');
     const row = card(item.title || t(requestTypes[item.kind] || 'Library feedback'), status, date(item.createdAt), 'h3', item);
     if (item.holdReason) {
-      row.append(element('p', confirmDecision ? text.check : text.retry, 'dashboard-meta'));
+      const { submissionId, holdId, retryRequested } = item;
+      const explanation = holdId ? retryRequested ? text.requested : text.unscanned : text.check;
+      row.append(element('p', confirmDecision ? explanation : text.retry, 'dashboard-meta'));
+      if (confirmDecision && holdId) {
+        const decide = decision => () => mutate('/intake-hold', { submissionId, holdId, decision });
+        const actions = element('div', undefined, 'account-settings-actions');
+        if (!retryRequested) actions.append(button(text.retryCheck, decide('retry')));
+        actions.append(button(text.reject, decide('reject')));
+        row.append(actions);
+      }
       container.append(row);
       continue;
     }

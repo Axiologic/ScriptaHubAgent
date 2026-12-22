@@ -7,8 +7,8 @@ import { isDeepStrictEqual } from 'node:util';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { sealRecord, verifyRecord } from './record-integrity.mjs';
-import { confirmedScanPolicy, inspectSubmission, removeScanInput, submissionFields } from './inputGuard-scan.mjs';
-import { assessSubmission, attachmentsMatch, createApproval, createReview, validApproval, validReview } from './inputGuard-verdict.mjs';
+import { configuredScanPolicy, confirmedScanPolicy, inspectSubmission, removeScanInput, retryScan, scanInputMatches, submissionFields } from './inputGuard-scan.mjs';
+import { assessSubmission, attachmentsMatch, createApproval, createHold, createReview, holdToken, unscannedHold, validApproval, validReview } from './inputGuard-verdict.mjs';
 import { withFileLock } from './file-lock.mjs';
 import { submissionCreditCost } from './points-policy.mjs';
 import { resolveSubmissionActor } from './identity.mjs';
@@ -105,7 +105,8 @@ export async function quarantinedReceipt(directory, record, { reviewer = false, 
   }
   if (result?.state === 'operational_hold' || (review && (!payload || !validReview(payload, result)))) {
     return { submissionId: record.id, createdAt: record.createdAt, state: 'waiting_for_input_guard',
-      holdReason: result.holdReason === 'unavailable' ? 'unavailable' : 'invalid-result', findings: [], task: null };
+      holdReason: result.holdReason === 'unavailable' ? 'unavailable' : 'invalid-result',
+      ...(reviewer && await holdActions(directory, record, result, store)), findings: [], task: null };
   }
   const verified = reviewer && payload;
   return { submissionId: record.id, createdAt: record.createdAt, state: review ? 'review' : result?.state === 'approved' ? 'waiting_for_input_guard' : result?.state ?? 'waiting_for_input_guard',
@@ -113,6 +114,16 @@ export async function quarantinedReceipt(directory, record, { reviewer = false, 
     ...(verified && { reviewId: result.reviewId, reviewAttachments: [...new Set(findings.map(finding => finding.index).filter(Number.isSafeInteger))]
       .flatMap(index => payload.files[index] ? [{ index, name: payload.files[index].originalName }] : []) }),
     task: null };
+}
+
+// Administrators can decide only a hold that still belongs to the signed submission.
+async function holdActions(directory, control, hold, store) {
+  if (hold.state !== 'operational_hold') return {};
+  const payload = await readRecord(directory).catch(() => null);
+  if (!payload || payload.id !== control.id || payload.owner !== control.owner || !unscannedHold(payload, hold)) return {};
+  const holdId = holdToken(payload, hold);
+  const decided = store?.holdDecision(payload.id, holdId);
+  return decided === 'reject' ? {} : { holdId, ...(decided === 'retry' && { retryRequested: true }) };
 }
 
 async function purgeSubmissionPayload(directory) {
@@ -163,7 +174,9 @@ export async function quarantineOverview(dataDir, user, store) {
     const item = { ...receipt, kind: record.metadata.kind, own, ...(bookId && { bookId }) };
     if (receipt.holdReason && !own) {
       // A hold has no reliable scan outcome. Expose only its bounded status to other administrators.
+      const { holdId, retryRequested } = receipt;
       results.push({ submissionId: id, createdAt: record.createdAt, state: receipt.state, holdReason: receipt.holdReason,
+        ...(holdId && { holdId }), ...(retryRequested && { retryRequested }),
         kind: record.metadata.kind, own: false, findings: [], task: null });
       continue;
     }
@@ -343,6 +356,8 @@ async function inspectOne(context) {
     if (verdict.notificationPending) return 'rejected';
     return;
   }
+  // Finish a recorded rejection before any scan could release the request.
+  if (unscannedHold(record, verdict) && store.holdDecision(record.id, holdToken(record, verdict)) === 'reject') return rejectHold(context, record);
   const marker = path.join(directory, v2Marker);
   let requiresV2 = await fs.stat(marker).then(() => true, error => error.code === 'ENOENT' ? false : Promise.reject(error));
   const pinPresent = process.env.INPUT_GUARD_ANALYSIS_ID !== undefined || process.env.SECURITY_FIREWALL_ANALYSIS_ID !== undefined;
@@ -351,7 +366,7 @@ async function inspectOne(context) {
     requiresV2 = true;
   }
   if (requiresV2 && (!pinPresent || !inspect)) {
-    await writeDecision(directory, {state:'operational_hold',holdReason:'unavailable',recordProof:record.proof});
+    if (!unscannedHold(record, verdict)) await writeDecision(directory, createHold(record, 'unavailable'));
     return false;
   }
   if (validReview(record, verdict)) {
@@ -392,8 +407,10 @@ async function inspectOne(context) {
   if (state === 'pending') return false;
   if (state === 'operational_hold' || !await attachmentsMatch(directory, record)) {
     const holdReason = assessment.holdReason ?? 'invalid-result';
-    if (verdict?.holdReason !== holdReason || verdict.recordProof !== record.proof) {
-      await writeDecision(directory, { state: 'operational_hold', holdReason, recordProof: record.proof });
+    // A check that fails again after a retry is a new hold and needs a new decision.
+    const retried = unscannedHold(record, verdict) && store.holdDecision(record.id, holdToken(record, verdict)) === 'retry';
+    if (verdict?.holdReason !== holdReason || verdict.recordProof !== record.proof || retried) {
+      await writeDecision(directory, createHold(record, holdReason));
     }
     return false;
   }
@@ -451,6 +468,68 @@ export async function decideQuarantine({ dataDir, store, policy, user, submissio
   if (reviewed === false) throw Object.assign(Error('Verification changed. The request is retained for reassessment.'), { status: 409 });
   if (!reviewed) throw Object.assign(Error('This request is unavailable for review.'), { status: 409 });
   return reviewed;
+}
+
+async function rejectHold({ directory, dataDir, store }, record) {
+  await rejectSubmission(directory, [{ reason: 'declined-by-reviewer' }], record.files, store, record);
+  await removeScanInput(dataDir, record.id);
+  return 'rejected';
+}
+
+async function restartScan({ directory, store, call }, record, holdId, user) {
+  const conflict = message => Object.assign(Error(message), { status: 409 });
+  if (!await attachmentsMatch(directory, record)) throw conflict('The submission changed. It cannot be checked again.');
+  if (!await scanInputMatches(directory, record)) {
+    throw conflict('The scan input is missing or changed. Wait for the next processing run, then refresh.');
+  }
+  const failed = message => Object.assign(Error(message), { status: 503 });
+  // A request that entered version 2 must not be restarted as version 1.
+  const pinned = await fs.stat(path.join(directory, v2Marker)).catch(missing);
+  let policy = null;
+  try { policy = configuredScanPolicy(); } catch { /* Conflicting pins also count as missing. */ }
+  if (pinned && !policy) throw failed('The scanner version required for this request is not configured.');
+  const attempt = store.recordHoldDecision(record.id, holdId, user.id, 'retry');
+  let accepted;
+  try { accepted = await retryScan(directory, record, call); }
+  catch { throw failed('Input Guard could not restart this check. Try again later or reject the request.'); }
+  if (!accepted) throw conflict('Input Guard is still checking this request or already has a result. The next processing run will collect it.');
+  store.acceptHoldRetry(attempt);
+}
+
+// An unscanned submission can be checked again or rejected, never approved.
+export async function decideHold({ dataDir, store, user, submissionId, decision, holdId, call, lock = withFileLock }) {
+  if (!user.roles?.includes('admin')) throw Object.assign(Error('Admin access is required'), { status: 403 });
+  if (!submissionIdPattern.test(submissionId || '') || !['retry', 'reject'].includes(decision)) throw Error('Invalid hold decision');
+  if (store.db.prepare('SELECT 1 FROM intake_holds WHERE submission_id=?').get(submissionId)) throw Object.assign(Error('Submission unavailable'), {status:409});
+  const directory = path.join(quarantineFolder(dataDir), submissionId);
+  const context = { directory, dataDir, store, call };
+  const decided = await lock(path.join(directory, scanLock), async () => {
+    const control = await readQuarantineControl(directory);
+    const hold = await readDecision(directory);
+    const previous = typeof holdId === 'string' ? store.holdDecision(submissionId, holdId) : undefined;
+    const current = () => quarantinedReceipt(directory, control, { store });
+    // Repeating the decision that rejected this request changes nothing.
+    if (hold?.state === 'rejected' && decision === 'reject' && previous === 'reject' && control.id === submissionId) return current();
+    if (hold?.state !== 'operational_hold') throw Object.assign(Error('This request is not on hold.'), { status: 409 });
+    const payload = await readRecord(directory);
+    if (!unscannedHold(payload, hold) || holdId !== holdToken(payload, hold) || control.id !== submissionId
+      || control.id !== payload.id || control.owner !== payload.owner) {
+      throw Object.assign(Error('This hold changed. Refresh the request before deciding.'), { status: 409 });
+    }
+    if (await reconcileAdmission(context, payload)) return false;
+    if (decision === 'reject') {
+      // Attachments may differ from the record here: a check would leave the hold impossible to clear, and nothing is admitted.
+      // The audit row commits the rejection before any file is moved or purged.
+      if (previous !== 'reject') store.recordHoldDecision(submissionId, holdId, user.id, 'reject');
+      await rejectHold(context, payload);
+    } else if (previous === 'reject') {
+      throw Object.assign(Error('This request has already been rejected.'), { status: 409 });
+    } else if (previous !== 'retry') await restartScan(context, payload, holdId, user);
+    return current();
+  }).catch(error => error.code === 'ENOENT' ? null : Promise.reject(error));
+  if (decided === false) throw Object.assign(Error('This request has already been admitted.'), { status: 409 });
+  if (!decided) throw Object.assign(Error('This request is unavailable right now. Refresh and try again.'), { status: 409 });
+  return decided;
 }
 
 async function reviewItem(directory, control, decision) {

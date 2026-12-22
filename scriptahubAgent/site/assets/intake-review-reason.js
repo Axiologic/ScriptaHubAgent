@@ -1,6 +1,10 @@
 const details = {
   'antivirus-limit': ['ClamAV reached its scan limit before checking the entire file.', 'ClamAV a atins limita de scanare înainte de a verifica tot fișierul.'],
   'pdf-text-unavailable': ['The PDF text could not be extracted in full.', 'Textul din PDF nu a putut fi extras integral.'],
+  'pdf-structure-limit': [
+    'The PDF structure is too large to be inspected in full.',
+    'Structura PDF-ului este prea mare pentru a fi verificată integral.',
+  ],
   'uncertain-image-score': ['Image classification was inconclusive.', 'Clasificarea imaginii a fost neconcludentă.'],
   'image-format': ['The image format could not be classified.', 'Formatul imaginii nu a permis clasificarea.'],
   'no-page-text': ['No selectable text was found on this PDF page.', 'Pagina PDF nu conține text selectabil.'],

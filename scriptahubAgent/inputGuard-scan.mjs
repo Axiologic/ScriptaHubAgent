@@ -56,23 +56,43 @@ export function scanManifest(fields, files) {
   return { manifest, digest: createHash('sha256').update(manifest).digest('hex') };
 }
 
-export async function inspectSubmission(directory, record, call = scanCall) {
-  const { metadata } = record;
-  const fields = submissionFields(metadata);
+async function scanDetails(directory, record) {
+  const fields = submissionFields(record.metadata);
   const sources = scanSources(record);
   const files = [];
   for (const {file} of sources) {
     if (path.basename(file.name) !== file.name) throw Error('Invalid attachment path');
     files.push(scanFile(file, (await fs.stat(path.join(directory, file.name))).size));
   }
-  const { manifest, digest } = scanManifest(fields, files);
-  const root = scanInputRoot(path.dirname(path.dirname(directory)));
-  const destination = path.join(root, record.id);
+  const destination = path.join(scanInputRoot(path.dirname(path.dirname(directory))), record.id);
+  return { fields, sources, files, destination, ...scanManifest(fields, files) };
+}
+
+// Scans and retries must name the same version 2 job.
+async function scanIdentity(record, { fields, sources, files }, policy, call) {
+  const { metadata } = record;
+  const descriptor = await call({action:'describe',contractVersion:2});
+  if (!isDeepStrictEqual(descriptor,policy)) throw Error('Scanner policy mismatch');
+  const queue = ['edit','animation'].includes(metadata.kind) ? 'edit-book' : 'add-books';
+  if (sources.some(({file}) => file.role !== undefined && !['manuscript','cover'].includes(file.role))) throw Error('Unsupported source role');
+  const context = {owner:record.owner,workflow:queue,queue,kind:metadata.kind,
+    originalIndexes:sources.map(({index})=>index),
+    sources:[...Object.keys(fields).map((field,index)=>({id:`field-${index}`,field,role:field.startsWith('annotations.')?'annotation':queue === 'edit-book'?'edit_instruction':'brief'})),
+      ...sources.map(({file,index})=>({id:`file-${index}`,originalIndex:index,role:file.role === 'cover'?'cover':'manuscript'}))]};
+  return { context, identity: createScanIdentity({id:record.id,fields,files,policy,...context}) };
+}
+
+const readManifest = destination => fs.readFile(path.join(destination, 'input.json'), 'utf8').catch(error => {
+  if (error.code !== 'ENOENT') throw error;
+  return null;
+});
+
+export async function inspectSubmission(directory, record, call = scanCall) {
+  const details = await scanDetails(directory, record);
+  const { sources, manifest, digest, destination } = details;
+  const root = path.dirname(destination);
   await fs.mkdir(root, { recursive: true, mode: 0o700 });
-  const existing = await fs.readFile(path.join(destination, 'input.json'), 'utf8').catch(error => {
-    if (error.code !== 'ENOENT') throw error;
-    return null;
-  });
+  const existing = await readManifest(destination);
   if (existing === null) {
     const staging = await fs.mkdtemp(path.join(root, '.staging-'));
     try {
@@ -85,15 +105,7 @@ export async function inspectSubmission(directory, record, call = scanCall) {
   } else if (existing !== manifest) throw Error('Submission scan inputs changed');
   const policy = configuredScanPolicy();
   if (policy) {
-    const descriptor = await call({action:'describe',contractVersion:2});
-    if (!isDeepStrictEqual(descriptor,policy)) throw Error('Scanner policy mismatch');
-    const queue = ['edit','animation'].includes(metadata.kind) ? 'edit-book' : 'add-books';
-    if (sources.some(({file}) => file.role !== undefined && !['manuscript','cover'].includes(file.role))) throw Error('Unsupported source role');
-    const context = {owner:record.owner,workflow:queue,queue,kind:metadata.kind,
-      originalIndexes:sources.map(({index})=>index),
-      sources:[...Object.keys(fields).map((field,index)=>({id:`field-${index}`,field,role:field.startsWith('annotations.')?'annotation':queue === 'edit-book'?'edit_instruction':'brief'})),
-        ...sources.map(({file,index})=>({id:`file-${index}`,originalIndex:index,role:file.role === 'cover'?'cover':'manuscript'}))]};
-    const identity = createScanIdentity({id:record.id,fields,files,policy,...context});
+    const { context, identity } = await scanIdentity(record, details, policy, call);
     const response = await call({action:'scan',id:record.id,digest,contractVersion:2,identity,context});
     const result = verifyScanResult(identity,response);
     if (!isDeepStrictEqual(configuredScanPolicy(),policy)) throw Error('Scanner policy changed');
@@ -102,4 +114,21 @@ export async function inspectSubmission(directory, record, call = scanCall) {
   const result = await call({ action: 'scan', id: record.id, digest });
   if (result?.digest !== digest) return { state: 'unavailable' };
   return result;
+}
+
+// The stored scan input must still be the one derived from the signed record.
+export async function scanInputMatches(directory, record) {
+  const { destination, manifest } = await scanDetails(directory, record);
+  return await readManifest(destination) === manifest;
+}
+
+// True after a reset, false while the scanner is busy or already has a result.
+export async function retryScan(directory, record, call = scanCall) {
+  const details = await scanDetails(directory, record);
+  const policy = configuredScanPolicy();
+  const reply = await call(policy
+    ? { action: 'retry', contractVersion: 2, id: record.id, identity: (await scanIdentity(record, details, policy, call)).identity }
+    : { action: 'retry', id: record.id, digest: details.digest });
+  for (const ok of [true, false]) if (isDeepStrictEqual(reply, { ok })) return ok;
+  throw Error('Unexpected scanner answer');
 }

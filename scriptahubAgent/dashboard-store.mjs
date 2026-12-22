@@ -58,6 +58,10 @@ export class DashboardStore {
       CREATE TABLE IF NOT EXISTS intake_reviews (
         review_id TEXT PRIMARY KEY, submission_id TEXT NOT NULL, reviewer TEXT NOT NULL,
         decision TEXT NOT NULL CHECK(decision IN ('approve','reject')), decided_at TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS intake_hold_decisions (
+        id INTEGER PRIMARY KEY, hold_id TEXT NOT NULL, submission_id TEXT NOT NULL, reviewer TEXT NOT NULL,
+        decision TEXT NOT NULL CHECK(decision IN ('retry','reject')), decided_at TEXT NOT NULL, accepted_at TEXT);
+      CREATE INDEX IF NOT EXISTS intake_hold_decisions_hold ON intake_hold_decisions(hold_id);
       CREATE INDEX IF NOT EXISTS changes_book ON changes(book_id,created_at);
       CREATE INDEX IF NOT EXISTS tasks_state ON tasks(state,created_at);`);
     // Preserve the exclusion independently of the retired reader tables. Import
@@ -122,6 +126,19 @@ export class DashboardStore {
       VALUES(?,?,?,?,?) ON CONFLICT(review_id) DO NOTHING`).run(reviewId, submissionId, reviewer, decision, now());
     if (!saved.changes) fail('This review has already been decided.', 409);
     return this.intakeDecision(reviewId);
+  }
+  // A rejection counts once recorded. A retry counts only after the scanner accepted it.
+  holdDecision(submissionId, holdId) {
+    return this.db.prepare(`SELECT decision FROM intake_hold_decisions
+      WHERE hold_id=? AND submission_id=? AND (decision='reject' OR accepted_at IS NOT NULL)
+      ORDER BY decision='reject' DESC LIMIT 1`).get(holdId, submissionId)?.decision;
+  }
+  recordHoldDecision(submissionId, holdId, reviewer, decision) {
+    return this.db.prepare(`INSERT INTO intake_hold_decisions(hold_id,submission_id,reviewer,decision,decided_at)
+      VALUES(?,?,?,?,?)`).run(holdId, submissionId, reviewer, decision, now()).lastInsertRowid;
+  }
+  acceptHoldRetry(id) {
+    this.db.prepare('UPDATE intake_hold_decisions SET accepted_at=? WHERE id=?').run(now(), id);
   }
   transaction(fn) {
     this.db.exec('BEGIN IMMEDIATE');

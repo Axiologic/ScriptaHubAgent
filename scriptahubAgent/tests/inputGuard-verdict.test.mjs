@@ -8,7 +8,8 @@ import { sealRecord } from '../record-integrity.mjs';
 import { DashboardStore } from '../dashboard-store.mjs';
 import { pendingStatus, renderInputGuard } from '../site/assets/inputGuard-review.js';
 import { inspectSubmission } from '../inputGuard-scan.mjs';
-import { createReview } from '../inputGuard-verdict.mjs';
+import { assessSubmission, createReview } from '../inputGuard-verdict.mjs';
+import { findingMessage } from '../site/assets/intake-review-reason.js';
 import { decideQuarantine, previewQuarantine, processQuarantine, quarantineOverview,
   quarantinedReceipt, writeQuarantineControl } from '../submission-quarantine.mjs';
 
@@ -117,6 +118,43 @@ test('invalid results retain the signed record and payload while the cursor adva
   await processQuarantine({ ...args, scan: async () => pass });
   assert.equal(new Set(submitted).size, records.length);
   assert.equal(submitted.length, records.length);
+});
+
+test('unfamiliar review details and reasons stay readable and never release or remove a submission', async t => {
+  const { args, add, submitted } = await fixture(t);
+  const listing = { state: 'review', index: 0, reason: 'inspection-incomplete', detail: 'a-detail-this-version-does-not-know' };
+  const item = await add();
+  // A file that could not be read in full is refused with its reason; the unfamiliar detail is dropped.
+  const assessed = assessSubmission({ state: 'review', findings: [listing] }, item.record);
+  assert.deepEqual(assessed, { state: 'rejected', findings: [{ reason: 'inspection-incomplete', state: 'review', index: 0 }] });
+  await processQuarantine({ ...args, scan: async () => ({ state: 'review', findings: [listing] }) });
+  const [refused] = await quarantineOverview(args.dataDir, admin, args.store);
+  assert.equal(findingMessage(refused.findings[0]), 'The attachment could not be fully inspected.');
+  assert.equal(findingMessage(refused.findings[0], 'ro'), 'Atașamentul nu a putut fi inspectat complet.');
+  const author = args.store.db.prepare('SELECT message FROM activity_outbox WHERE user=?').get(owner.id);
+  assert.equal(author.message, 'The attachment could not be fully inspected.');
+
+  // The scanner reports a PDF listing over its limit with this detail.
+  const large = await add();
+  await processQuarantine({ ...args, scan: async () => ({ state: 'review', findings: [{ ...listing, detail: 'pdf-structure-limit' }] }) });
+  const [finding] = (await large.receipt()).findings;
+  assert.equal(findingMessage(finding), 'The PDF structure is too large to be inspected in full.');
+  assert.equal(findingMessage(finding, 'ro'), 'Structura PDF-ului este prea mare pentru a fi verificată integral.');
+
+  const visual = { ...listing, reason: 'visual-review-required' }, reviewed = await add();
+  await processQuarantine({ ...args, scan: async () => ({ state: 'review', findings: [visual] }) });
+  assert.equal((await reviewed.receipt()).state, 'review');
+  assert.equal(findingMessage((await reviewed.receipt()).findings[0]), 'The attachment needs visual review.');
+
+  const held = await add();
+  await processQuarantine({ ...args, scan: async () => ({ state: 'review', findings: [{ ...listing, reason: 'listing-limit' }] }) });
+  assert.equal((await held.receipt()).holdReason, 'invalid-result');
+  assert.deepEqual(await fs.readFile(path.join(held.directory, file)), source);
+  for (const reason of ['listing-limit', 'constructor', '__proto__']) {
+    assert.equal(findingMessage({ reason, detail: reason }), 'The exact reason was not recorded.');
+    assert.equal(findingMessage({ reason, detail: reason }, 'ro'), 'Motivul exact nu a fost înregistrat.');
+  }
+  assert.deepEqual(submitted, []);
 });
 
 test('only a verified technical refusal permits cleanup, observations never affect a decision', async t => {

@@ -3,7 +3,7 @@ import { loadPointsPolicy, savePointsPolicy } from './points-policy.mjs';
 import { describePointsLedger } from './points-ledger.mjs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { decideQuarantine, previewQuarantine, quarantineOverview } from './submission-quarantine.mjs';
+import { decideHold, decideQuarantine, previewQuarantine, quarantineOverview } from './submission-quarantine.mjs';
 import { readBody } from './submissions.mjs';
 import { verifyRecord } from './record-integrity.mjs';
 import { publishedEditionReaders } from './edition-recheck.mjs';
@@ -197,6 +197,8 @@ export async function handleDashboard({ req, res, url, pathname, verifyUser, get
     if (pathname === '/api/dashboard/intake-review') {
       result = await decideQuarantine({ dataDir, store, policy, user, submissionId: input.submissionId,
         decision: input.decision, reviewId: input.reviewId });
+    } else if (pathname === '/api/dashboard/intake-hold') {
+      result = await decideHold({ dataDir, store, user, submissionId: input.submissionId, decision: input.decision, holdId: input.holdId });
     } else if (pathname === '/api/dashboard/review') result = store.decide(user, input.changeId, input.decision, input.note, input.annotationDecisions, input.attempt);
     else if (pathname === '/api/dashboard/editions') {
       const {editionCost} = policy;

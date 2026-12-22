@@ -75,6 +75,20 @@ export function createReview(record, findings, scanDigest, scanBinding) {
   return { ...decision, reviewId: decisionDigest(record, decision) };
 }
 
+// Only a hold without any scan result can be decided. A changed generation makes an open page stale.
+export function createHold(record, holdReason) {
+  return { state: 'operational_hold', holdReason, recordProof: record.proof, generation: randomUUID() };
+}
+
+export function unscannedHold(record, decision) {
+  return decision?.state === 'operational_hold' && decision.holdReason === 'unavailable' && decision.recordProof === record.proof;
+}
+
+export function holdToken(record, hold) {
+  return createHash('sha256').update(JSON.stringify(['hold-v1', record.owner, record.id, record.proof,
+    hold.state, hold.holdReason, hold.generation ?? null])).digest('hex');
+}
+
 function currentBinding(decision) {
   try {
     const policy = configuredScanPolicy();
