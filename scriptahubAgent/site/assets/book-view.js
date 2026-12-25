@@ -1,10 +1,10 @@
+import { detailsLabels } from './i18n/locales/book-view.js';
 /* Shared book presentation: one metadata model, structure and textShow lifecycle. */
 (() => {
   'use strict';
-  import(new URL('book-covers.js', document.currentScript.src));
-  const rootURL = new URL('../', document.currentScript.src);
+  import(new URL('book-covers.js', import.meta.url));
+  const rootURL = new URL('../', import.meta.url);
   const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const detailsLabels = {en:'View Book',fr:'Voir le livre',de:'Buch ansehen',es:'Ver libro',pt:'Ver detalhes',it:'Vedi il libro',ro:'Vezi cartea',pl:'Zobacz książkę'};
   const localized = (value, language) => value?.[language] || value?.en || Object.values(value || {}).find(Boolean) || '';
   const url = (path, language) => {
     if (!path) return '';

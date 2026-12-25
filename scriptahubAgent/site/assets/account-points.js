@@ -1,20 +1,19 @@
-import { dashboardText } from './dashboard-copy.js?v=credit-release-1';
+import { i18n } from './i18n/languages.js';
+import { accountText as t, accountLanguage } from './dashboard-copy.js';
 import { newSubmissionId } from './submission-policy.js';
 import { openPaymentDialog } from './payment-dialog.js?v=shared-dialog-1';
 import { stripeCurrencyUnits } from './stripe-currencies.js?v=stripe-units-1';
 
 const root = new URL('../',import.meta.url);
-const ro = new URL(location.href).searchParams.get('lang') === 'ro';
-const t = (en,romanian) => ro ? romanian : en;
 const el = (name, text, props = {}) => Object.assign(document.createElement(name),{textContent:text,...props});
-const control = (en,romanian) => el('button',t(en,romanian),{type:'button',className:'button button-quiet'});
+const control = key => el('button',t(key),{type:'button',className:'button button-quiet'});
 export async function pointsApi(suffix = '', body) {
   const url = new URL('api/dashboard/points' + suffix,root);
   const response = await fetch(url,{cache:'no-store',credentials:'same-origin',
     ...(body ? {method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)} : {})});
   if (!response.ok) {
     const details = await response.json().catch(() => null);
-    throw Object.assign(new Error(t('Credits service unavailable. Try again.','Serviciul de credite nu este disponibil. Încearcă din nou.')), {
+    throw Object.assign(new Error(t("Credits service unavailable. Try again.")), {
       status:response.status, code:details?.code,
     });
   }
@@ -24,14 +23,14 @@ export async function pointsApi(suffix = '', body) {
 export async function mountPoints(section, {userId = '', accountId = '', creditPurchasesEnabled = false} = {}) {
   const status = el('p','',{role:'status'});
   status.dataset.pointsStatus = '';
-  const purchaseHelp = t('Choose how many credits you want to buy.','Alege câte credite vrei să cumperi.');
+  const purchaseHelp = t("Choose how many credits you want to buy.");
   const purchaseStatus = el('div','',{className:'account-credit-purchase-status',role:'status'});
   const paymentLabels = {
-    pending:t('Payment processing','Plată în curs de procesare'),
-    paid:t('Payment confirmed. Credits added','Plată confirmată. Credite adăugate'),
-    failed:t('Payment failed','Plată eșuată'),
-    expired:t('Payment expired','Sesiune de plată expirată'),
-    unavailable:t('Status unavailable. Checking again shortly','Stare indisponibilă. Verificăm din nou în scurt timp'),
+    pending:t("Payment processing"),
+    paid:t("Payment confirmed. Credits added"),
+    failed:t("Payment failed"),
+    expired:t("Payment expired"),
+    unavailable:t("Status unavailable. Checking again shortly"),
   };
   let offer, checkoutId, pollTimer, checking=false, checkoutOpen=false, dialogSession;
   let updatePurchaseControls=()=>{};
@@ -48,17 +47,17 @@ export async function mountPoints(section, {userId = '', accountId = '', creditP
       const details = [];
       if (payment.currency && Number.isSafeInteger(payment.amountMinor)) {
         const {digits,scale}=stripeCurrencyUnits(payment.currency);
-        details.push(new Intl.NumberFormat(ro?'ro-RO':'en',{
+        details.push(i18n.numbers(accountLanguage(),{
           style:'currency',currency:payment.currency,minimumFractionDigits:digits,maximumFractionDigits:digits,
         }).format(payment.amountMinor / scale));
       }
       if (Number.isSafeInteger(payment.credits)) {
-        details.push(payment.credits===1 ? '1 credit' : t(`${payment.credits} credits`,`${payment.credits} credite`));
+        details.push(payment.credits===1 ? t('1 credit') : t("{count} credits", {count: payment.credits}));
       }
       if (payment.createdAt && Number.isFinite(Date.parse(payment.createdAt))) {
-        details.push(new Intl.DateTimeFormat(ro?'ro-RO':'en',{
+        details.push(i18n.date(accountLanguage(), payment.createdAt,{
           day:'numeric',month:'long',year:'numeric',hour:'2-digit',minute:'2-digit',
-        }).format(new Date(payment.createdAt)));
+        }));
       }
       const label = paymentLabels[payment.status];
       const row = el('p',[...details,label].join(' · '));
@@ -129,9 +128,7 @@ export async function mountPoints(section, {userId = '', accountId = '', creditP
           applyPaymentStatus(sessionId,{status:'unavailable'});
         }
       }
-      if (refreshBalance) await render().catch(()=>showPayments(t(
-        'Refresh the page to see the updated balance.','Reîncarcă pagina pentru a vedea soldul actualizat.'
-      )));
+      if (refreshBalance) await render().catch(()=>showPayments(t("Refresh the page to see the updated balance.")));
     } finally {
       checking=false;
       schedulePaymentCheck();
@@ -178,18 +175,18 @@ export async function mountPoints(section, {userId = '', accountId = '', creditP
     wallet.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M20 8V6a2 2 0 0 0-2-2H6a3 3 0 0 0 0 6h13a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H6a3 3 0 0 1-3-3V7m18 6h-4a1.5 1.5 0 0 0 0 3h4"/></svg>';
     const balanceDetails = el('div','');
     balanceDetails.append(
-      el('h2',t('Available credits','Credite disponibile')),
+      el('h2',t("Available credits")),
       el('strong',String(balance.balance),{className:'account-credit-available'}),
-      el('p',t(`Reserved: ${balance.reservedBalance}`,`Rezervate: ${balance.reservedBalance}`),{className:'account-credit-reserved'}),
+      el('p',t("Reserved: {count}", {count: balance.reservedBalance}),{className:'account-credit-reserved'}),
     );
     balanceCard.append(wallet,balanceDetails);
     overview.append(balanceCard);
     section.replaceChildren(overview);
     for (const lot of balance.expiring || []) {
-      const date = new Date(lot.expiresAt).toLocaleDateString(ro ? 'ro' : 'en',{timeZone:'UTC'});
+      const date = i18n.date(accountLanguage(), lot.expiresAt,{timeZone:'UTC'});
       const expiry = lot.amount === 1
-        ? t(`1 credit expires on ${date}`,`1 credit expiră pe ${date}`)
-        : t(`${lot.amount} credits expire on ${date}`,`${lot.amount} credite expiră pe ${date}`);
+        ? t("1 credit expires on {date}", {date})
+        : t("{count} credits expire on {date}", {count: lot.amount, date});
       balanceDetails.append(el('p',expiry,{className:'account-credit-expiry'}));
     }
     if (!userId && creditPurchasesEnabled) {
@@ -197,16 +194,16 @@ export async function mountPoints(section, {userId = '', accountId = '', creditP
         const purchase = el('form','',{className:'account-credit-purchase'});
         const amount = el('input','',{type:'number',min:1,max:Math.floor(99999999 / offer.unitAmountMinor),step:1,value:purchaseQuantity,placeholder:'0',required:true});
         const {digits,scale} = stripeCurrencyUnits(offer.currency);
-        const formatter = new Intl.NumberFormat(ro ? 'ro-RO' : 'en', {
+        const formatter = i18n.numbers(accountLanguage(), {
           style:'currency',currency:offer.currency,minimumFractionDigits:digits,maximumFractionDigits:digits,
         });
         const unitPrice = formatter.format(offer.unitAmountMinor / scale);
-        const label = el('label',t('Number of credits','Număr de credite'),{className:'account-credit-quantity'});
+        const label = el('label',t("Number of credits"),{className:'account-credit-quantity'});
         label.append(amount);
         const total = el('input','',{type:'text',readOnly:true});
-        const totalLabel = el('label','Total',{className:'account-credit-total'});
+        const totalLabel = el('label',t('Total'),{className:'account-credit-total'});
         totalLabel.append(total);
-        const buy = control('Buy','Cumpără');
+        const buy = control("Buy");
         buy.type = 'submit';
         buy.classList.add('button-no-icon');
         buy.insertAdjacentHTML('afterbegin','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"></rect><path d="M3 10h18m-14 5h4"></path></svg>');
@@ -249,12 +246,10 @@ export async function mountPoints(section, {userId = '', accountId = '', creditP
               if (result.status==='error') showPayments(result.message);
               else if (applyPaymentStatus(dialogSession,result)) {
                 purchaseQuantity='';
-                await render().catch(()=>showPayments(t(
-                  'Refresh the page to see the updated balance.','Reîncarcă pagina pentru a vedea soldul actualizat.'
-                )));
+                await render().catch(()=>showPayments(t("Refresh the page to see the updated balance.")));
               }
             } else if (result.status==='error') showPayments(result.message);
-          }).catch(()=>showPayments(t('Could not complete the checkout.','Nu am putut finaliza sesiunea de plată.'))).finally(()=>{
+          }).catch(()=>showPayments(t("Could not complete the checkout."))).finally(()=>{
             dialogSession=undefined;
             checkoutOpen=false;
             updatePurchaseControls();
@@ -263,40 +258,40 @@ export async function mountPoints(section, {userId = '', accountId = '', creditP
         };
         const purchaseHeader = el('div','',{className:'account-credit-purchase-header'});
         const price = el('p','',{className:'account-credit-unit-price'});
-        price.append(el('strong',unitPrice),' per credit');
-        purchaseHeader.append(el('h2',t('Buy credits','Cumpără credite')),price);
+        price.append(el('strong',unitPrice), ' ' + t('per credit'));
+        purchaseHeader.append(el('h2',t("Buy credits")),price);
         const purchaseActions = el('div','',{className:'account-credit-purchase-actions'});
         purchaseActions.append(purchaseStatus,buy);
         purchase.append(purchaseHeader,label,totalLabel,purchaseActions);
         overview.append(purchase);
       } else {
-        section.append(el('p',t('Credit purchases are unavailable.','Cumpărarea de credite nu este disponibilă.')));
+        section.append(el('p',t("Credit purchases are unavailable.")));
         if (payments.size) section.append(purchaseStatus);
       }
     }
     if (!userId && !creditPurchasesEnabled) {
       const notice = el('div','',{className:'account-credit-beta'});
       notice.append(
-        el('h2',t('Need more credits?','Ai nevoie de mai multe credite?')),
-        el('p',dashboardText(document.documentElement.lang,'ScriptaHub is in beta. Contact a platform administrator for additional credits.')),
+        el('h2',t("Need more credits?")),
+        el('p',t('ScriptaHub is in beta. Contact a platform administrator for additional credits.')),
       );
       overview.append(notice);
     }
     const history = el('ul','');
-    const names = {grant:t('Awarded','Acordate'),purchase:t('Purchased','Cumpărate'),reserve:t('Reserved','Rezervate'),
-      spend:t('Spent','Cheltuite'),release:t('Released','Eliberate'),refund:t('Refunded','Restituite'),adminAdjustment:t('Adjusted','Ajustate'),expire:t('Expired','Expirate')};
+    const names = {grant:t("Awarded"),purchase:t("Purchased"),reserve:t("Reserved"),
+      spend:t("Spent"),release:t("Released"),refund:t("Refunded"),adminAdjustment:t("Adjusted"),expire:t("Expired")};
     const reasons = {
-      'Approved book proposal': t('Published book reward','Recompensă pentru carte publicată'),
-      'Initial ScriptaHub credits': t('Initial credits','Credite inițiale'),
-      'Approved manuscript': t('Published book reward','Recompensă pentru carte publicată'),
-      'Approved corrections': t('Corrections included in a published edition','Corecturi incluse într-o ediție publicată'),
-      'New book edition': t('New book edition','Ediție nouă a cărții'),
-      'AI book generation': t('AI book generation','Generare carte cu AI'),
-      'Derived book': t('Derived book','Carte derivată'),
+      'Approved book proposal': t("Published book reward"),
+      'Initial ScriptaHub credits': t("Initial credits"),
+      'Approved manuscript': t("Published book reward"),
+      'Approved corrections': t("Corrections included in a published edition"),
+      'New book edition': t("New book edition"),
+      'AI book generation': t("AI book generation"),
+      'Derived book': t("Derived book"),
     };
     for (const entry of ledger.entries) {
-      const day = new Date(entry.createdAt).toLocaleDateString(ro ? 'ro' : 'en');
-      const item = el('li', [day,names[entry.type] || entry.type,`${entry.amount} ${entry.amount === 1 ? 'credit' : t('credits','credite')}`,reasons[entry.reason] || entry.reason].filter(Boolean).join(' · '));
+      const day = i18n.date(accountLanguage(), entry.createdAt);
+      const item = el('li', [day,names[entry.type] || entry.type,entry.amount === 1 ? t('1 credit') : t('{count} credits', {count: entry.amount}),reasons[entry.reason] || entry.reason].filter(Boolean).join(' · '));
       if (entry.book?.title) {
         item.append(document.createTextNode(' · '));
         if (entry.book.path) {
@@ -308,11 +303,11 @@ export async function mountPoints(section, {userId = '', accountId = '', creditP
       }
       history.append(item);
     }
-    section.append(el('h2',t('Credit history','Istoricul creditelor'),{className:'account-credit-history-title'}),history);
-    if (!history.childElementCount) section.append(el('p',t('No credit activity yet.','Încă nu există operațiuni cu credite.')));
+    section.append(el('h2',t("Credit history"),{className:'account-credit-history-title'}),history);
+    if (!history.childElementCount) section.append(el('p',t("No credit activity yet.")));
     const pages = el('nav','');
-    const previous = control('Previous','Înapoi');
-    const next = control('Next','Înainte');
+    const previous = control("Previous");
+    const next = control("Next");
     previous.onclick = () => void run(previous,()=>render(Math.max(0,start-25)));
     next.onclick = () => void run(next,()=>render(start+25));
     if (start) pages.append(previous);

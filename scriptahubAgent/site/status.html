@@ -1,11 +1,11 @@
 <!doctype html>
-<html lang="ro">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow,noarchive">
   <script>try{const t=localStorage.getItem('scripta-site-theme');document.documentElement.dataset.theme=['light','orange','nord','dark','dark-orange'].includes(t)?t:'dark-orange'}catch{document.documentElement.dataset.theme='dark-orange'}</script>
-  <title>Progresul cărților și prezentărilor · ScriptaHub</title>
+  <title>Book and presentation progress · ScriptaHub</title>
   <link rel="stylesheet" href="assets/site.css?v=uniform-controls-2">
   <style>
     .status-page{max-width:1180px;margin:0 auto;padding:48px clamp(20px,4vw,64px) 80px}.status-page h1{margin:0;font-size:clamp(2rem,5vw,3.5rem)}.status-page>p{max-width:72ch;color:var(--muted,#6d7475);font-size:1.05rem}.status-updated{margin:32px 0 20px}.status-counts{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:12px}.status-counts div,.status-group{background:var(--surface,#fff);border:1px solid color-mix(in srgb,var(--ink,#172725) 14%,transparent);border-radius:14px}.status-counts div{padding:18px}.status-counts strong{display:block;font-size:2rem;line-height:1;color:var(--accent,#ff7900)}.status-counts span{display:block;margin-top:8px;font-size:.85rem}.status-group{margin-top:26px;padding:20px}.status-group h2{margin:0 0 14px;font-size:1.22rem}.status-group h2 small{color:var(--muted,#6d7475);font-weight:400}.status-list{display:grid;gap:8px}.status-list article{display:grid;grid-template-columns:1fr auto;gap:10px 16px;align-items:center;padding:14px 0;border-top:1px solid color-mix(in srgb,var(--ink,#172725) 12%,transparent)}.status-list article:first-child{border-top:0}.status-list h3{margin:0;font-size:1rem}.status-list p{margin:5px 0 0;color:var(--muted,#6d7475);font-size:.9rem}.status-actions{display:flex;gap:10px;white-space:nowrap}.status-actions a{font-size:.86rem;font-weight:700}.status-list details{grid-column:1/-1}.status-list summary{cursor:pointer;font-weight:700;font-size:.9rem}.status-list ol{margin:12px 0 0;padding-left:1.4rem;line-height:1.48}.status-list li+li{margin-top:4px}.status-plan{margin:10px 0;color:var(--muted,#6d7475);font-size:.9rem}.status-note{font-size:.9rem;color:var(--muted,#6d7475)}@media(max-width:580px){.status-page{padding-top:28px}.status-list article{display:flex;align-items:flex-start;flex-direction:column}.status-actions{padding-top:3px}}
@@ -38,17 +38,17 @@
 </head>
 <body data-app-page="true">
   <main class="status-page">
-    <p class="status-note">Pagină internă de lucru · fără link în navigarea publică</p>
-    <h1>Progresul cărților</h1>
-    <p>Stadiul conversiilor din <code>income</code>, cu ediții integrale și scurte în engleză și română.</p>
-    <div data-book-release-status aria-live="polite">Se încarcă progresul cărților…</div>
-    <h2 class="status-section-heading">Prezentările cărților</h2>
-    <p>Textele narate, planurile vizuale și producția audio sunt urmărite separat mai jos.</p>
-    <div data-voice-status aria-live="polite">Se încarcă progresul prezentărilor…</div>
+    <p class="status-note" data-progress-text="Internal page outside public navigation">Internal page outside public navigation</p>
+    <h1 data-progress-text="Book progress">Book progress</h1>
+    <p data-progress-text="Conversions from income, full and short editions in English and Romanian.">Conversions from income, full and short editions in English and Romanian.</p>
+    <div data-book-release-status aria-live="polite" data-progress-text="Loading book progress…">Loading book progress…</div>
+    <h2 class="status-section-heading" data-progress-text="Book presentations">Book presentations</h2>
+    <p data-progress-text="Narration, visual plans and audio production are tracked separately below.">Narration, visual plans and audio production are tracked separately below.</p>
+    <div data-voice-status aria-live="polite" data-progress-text="Loading presentations…">Loading presentations…</div>
   </main>
   <script src="assets/book-release-status.js"></script>
-  <script src="assets/book-release-status-view.js"></script>
+  <script type="module" src="assets/book-release-status-view.js"></script>
   <script src="assets/voice-migration-status.js?v=curiosity-v2"></script>
-  <script src="assets/status.js?v=book-progress-v6"></script>
+  <script type="module" src="assets/status.js?v=languages-1"></script>
 </body>
 </html>

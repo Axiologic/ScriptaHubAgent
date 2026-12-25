@@ -1,3 +1,6 @@
+import { currentLanguage as language } from './i18n/languages.js';
+import { ui } from './i18n/locales/all-books.js';
+import { moreLabels, errorLabels } from './i18n/locales/common.js';
 import { catalogue } from './catalogue-client.js';
 import { shelfLabel, local } from './library-shelves.js';
 
@@ -7,23 +10,7 @@ import { shelfLabel, local } from './library-shelves.js';
   if (!host) return;
   let pending;
 
-  const ui = {
-    en: ["All Books", "Browse the complete library by subject. Every book appears in one shelf; use search to find a title or idea across all shelves.", "Search books, subjects or ideas", "books across", "shelves", "No books match your search.", "Categories"],
-    fr: ["Tous les livres", "Parcourez toute la bibliothèque par sujet. Chaque livre figure dans un rayon ; cherchez un titre ou une idée dans tous les rayons.", "Rechercher un livre, un sujet ou une idée", "livres dans", "rayons", "Aucun livre ne correspond à cette recherche.", "Catégories"],
-    de: ["Alle Bücher", "Entdecken Sie die gesamte Bibliothek nach Themen. Jedes Buch steht in einem Regal; die Suche erfasst alle Regale.", "Bücher, Themen oder Ideen suchen", "Bücher in", "Regalen", "Keine Bücher gefunden.", "Kategorien"],
-    es: ["Todos los libros", "Explora toda la biblioteca por temas. Cada libro aparece en una sección; la búsqueda abarca todas.", "Buscar libros, temas o ideas", "libros en", "secciones", "No hay libros que coincidan.", "Categorías"],
-    pt: ["Todos os livros", "Explore toda a biblioteca por assunto. Cada livro aparece numa secção; a pesquisa abrange todas.", "Pesquisar livros, temas ou ideias", "livros em", "secções", "Nenhum livro corresponde à pesquisa.", "Categorias"],
-    it: ["Tutti i libri", "Esplora tutta la biblioteca per argomento. Ogni libro compare in una sezione; la ricerca le comprende tutte.", "Cerca libri, argomenti o idee", "libri in", "sezioni", "Nessun libro corrisponde alla ricerca.", "Categorie"],
-    ro: ["Toate cărțile", "Răsfoiește întreaga bibliotecă pe teme. Fiecare carte are un raft; căutarea acoperă toate rafturile.", "Caută cărți, subiecte sau idei", "cărți în", "rafturi", "Nicio carte nu corespunde căutării.", "Categorii"],
-    pl: ["Wszystkie książki", "Przeglądaj całą bibliotekę według tematów. Każda książka należy do jednej kategorii; wyszukiwarka obejmuje wszystkie.", "Szukaj książek, tematów lub pomysłów", "książek w", "kategoriach", "Brak pasujących książek.", "Kategorie"],
-  };
   const escape = value => String(value ?? "").replace(/[&<>"']/g, char => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]));
-  const moreLabels = { en: "Show more", ro: "Arată mai multe", fr: "Afficher plus", de: "Mehr anzeigen",
-    es: "Mostrar más", pt: "Mostrar mais", it: "Mostra altro", pl: "Pokaż więcej" };
-  const errorLabels = { en: "The library could not be loaded.", ro: "Biblioteca nu s-a putut încărca.",
-    fr: "La bibliothèque n’a pas pu être chargée.", de: "Die Bibliothek konnte nicht geladen werden.",
-    es: "No se pudo cargar la biblioteca.", pt: "Não foi possível carregar a biblioteca.",
-    it: "Non è stato possibile caricare la biblioteca.", pl: "Nie udało się wczytać biblioteki." };
 
   function bookMarkup(book, language, categoryLabel) {
     const path = book.editions?.[language]?.book || book.editions?.en?.book || Object.values(book.editions || {}).find(edition => edition.book)?.book;
@@ -110,7 +97,6 @@ import { shelfLabel, local } from './library-shelves.js';
     input.addEventListener("input", () => requestListing(true));
     requestListing();
   }
-  const language = () => ui[document.documentElement.lang] ? document.documentElement.lang : "en";
   document.addEventListener("scriptahub:language", event => render(event.detail.language));
   render(language());
 })();

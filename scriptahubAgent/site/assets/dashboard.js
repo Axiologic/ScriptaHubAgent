@@ -1,9 +1,10 @@
+import { i18n } from './i18n/languages.js';
 import { catalogue } from "./catalogue-client.js";
 import { showToast } from './notifications.js';
 import './reading.js';
 import { duplicateContributionMessage, hasRevisionInstructions, isPendingBookRequest, newSubmissionId } from './submission-policy.js?v=pending-books-1';
-import { contributionFieldLabels, dashboardText } from './dashboard-copy.js?v=ethics-safety-1';
-import { pendingStatus, renderInputGuard } from './inputGuard-review.js?v=input-guard-1';
+import { contributionFieldLabels, dashboardText } from './dashboard-copy.js';
+import { pendingStatus, renderInputGuard } from './inputGuard-review.js?v=review-i18n-1';
 import { currentChangeStatus } from './change-status.js';
 const root = new URL('../', import.meta.url);
 const seenDuplicateNotices = new Set();
@@ -141,7 +142,7 @@ function disclosure(key, className, defaultOpen = false) {
   return node;
 }
 function detail(label, key, defaultOpen) { const node = disclosure(key, undefined, defaultOpen); node.append(element('summary', t(label))); return node; }
-function date(value) { return new Date(value).toLocaleString(document.documentElement.lang); }
+function date(value) { return i18n.date(document.documentElement.lang, value, {dateStyle:'short',timeStyle:'medium'}); }
 async function api(endpoint = '', body) {
   const response = await fetch(new URL(`api/dashboard${endpoint}`, root), { credentials: 'same-origin', cache: 'no-store',
     ...(body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}) });
@@ -1090,7 +1091,7 @@ window.addEventListener('focus', () => {
 document.addEventListener('scriptahub:points-policy', () => { void api('/points-policy').then(policy => { if(data) data.pointsPolicy=policy; }).catch(error => showToast(error.message,'error')); });
 function localize() {
   document.title = `${t('Dashboard')} · ScriptaHub`;
-  for (const node of document.querySelectorAll('[data-dashboard-text]')) node.textContent = t(node.dataset.dashboardText);
+  i18n.render(document, 'data-dashboard-text', t);
   for (const node of document.querySelectorAll('[data-dashboard-label]')) node.setAttribute('aria-label', t(node.dataset.dashboardLabel));
   if (data?.canManageTasks) document.querySelector('#dashboard-books-tab').textContent = t('All books');
   document.querySelector('#refresh').title = t('Refresh dashboard');

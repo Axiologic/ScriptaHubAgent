@@ -29,12 +29,19 @@ export function translationOutcome(value, {languages} = {}) {
   }
   return {sourceLanguage,requestedLanguages,publishedLanguages,omitted,partial:omitted.length>0};
 }
-export function translationOutcomeMessage(value) {
+function translationParams(value) {
   const outcome=translationOutcome(value);
   if(!outcome?.partial)return '';
-  return `Partially completed. Published languages: ${outcome.publishedLanguages.join(', ')}. Not published: ${outcome.omitted.map(item=>`${item.language} — ${item.reason}`).join('; ')}.`;
+  return {
+    published: outcome.publishedLanguages.join(', '),
+    omitted: outcome.omitted.map(item => `${item.language} — ${item.reason}`).join('; '),
+  };
+}
+export function translationOutcomeMessage(value) {
+  const params = translationParams(value);
+  return params ? `Partially completed. Published languages: ${params.published}. Not published: ${params.omitted}.` : '';
 }
 export function taskTranslationWarning(store,taskId) {
   const row=store.db.prepare(`SELECT p.manifest FROM task_publications p JOIN task_executions e ON e.id=p.execution_id WHERE e.task_id=? AND p.receipt IS NOT NULL`).get(taskId);
-  return row ? translationOutcomeMessage(JSON.parse(row.manifest).validation?.translationOutcome) : '';
+  return row ? translationParams(JSON.parse(row.manifest).validation?.translationOutcome) : '';
 }

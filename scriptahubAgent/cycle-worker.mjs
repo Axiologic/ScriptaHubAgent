@@ -51,7 +51,7 @@ export async function advanceCycles(store, { apply = points, send = sendEmail, r
         if (result.insufficient) {
           store.transaction(() => {
             db.prepare("UPDATE tasks SET state='cancelled',updated_at=? WHERE id=? AND state='queued'").run(timestamp(),row.task_id);
-            const notice = cycles.notify(row,'Request restored',`Your request was restored. You need ${result.missing} more credits before trying again.`);
+            const notice = cycles.notifyEvent(row, 'missingCredits', { count: result.missing });
             transition('retryable','Insufficient points.',result.missing,notice);
           });
         } else if (row.kind === 'animation') {
@@ -88,16 +88,14 @@ export async function advanceCycles(store, { apply = points, send = sendEmail, r
                   JOIN approval_cycles next_reward ON next_reward.id=newer.reward_id
                   WHERE newer.change_id=member.change_id AND next_reward.rowid>reward.rowid))`).run(timestamp(),row.id);
           const edition = db.prepare('SELECT 1 FROM edition_reward_members WHERE reward_id=? LIMIT 1').get(row.id);
-          cycles.notify(row,'Points awarded',edition
-            ? `Your corrections in the published edition earned ${row.reward} points. This is one reward for all your corrections included in that edition.`
-            : `Your contribution earned ${row.reward} points.`);
+          cycles.notifyEvent(row, edition ? 'correctionReward' : 'contributionReward', { count: row.reward });
           transition('completed');
         });
       } else if (row.phase === 'restoring') {
         if (row.cost) await apply(row,'refund',row.cost);
         store.transaction(() => {
           if (row.kind === 'animation' && !row.task_id) {
-            const notice = cycles.notify(row,'Animation suggestion declined','Your animation suggestion was declined. The credits were returned.');
+            const notice = cycles.notifyEvent(row, 'animationDeclined', { refunded: true });
             transition('rejected',null,null,notice);
             return;
           }
@@ -111,14 +109,14 @@ export async function advanceCycles(store, { apply = points, send = sendEmail, r
             transition('rejected',row.task_error,null,notice);
             return;
           }
-          const notice = cycles.notify(row,'Request restored',`Processing ${row.task_state === 'cancelled' ? 'was cancelled' : 'failed'}. Your request was restored.${restored} You can try again from your dashboard.`);
+          const notice = cycles.notifyEvent(row, 'restored', { cancelled: row.task_state === 'cancelled', refunded: !!row.cost });
           transition('retryable',row.task_error || (row.task_state === 'cancelled' ? 'Processing was cancelled.' : 'Processing failed.'),null,notice);
         });
       } else if (row.task_state === 'completed') {
         store.transaction(() => {
           const warning=taskTranslationWarning(store,row.task_id);
-          if (row.kind === 'animation') cycles.notify(row,'Animation published','Your animation is available on the book page.');
-          else if (warning) cycles.notify(row,'Book published with incomplete translations',warning);
+          if (row.kind === 'animation') cycles.notifyEvent(row, 'animationPublished');
+          else if (warning) cycles.notifyEvent(row, 'partial', warning);
           else if (!row.reward) cycles.notify(row,'Book processing complete','Your book request has completed.');
           transition(row.reward ? 'rewarding' : 'completed');
         });
@@ -155,8 +153,9 @@ export async function checkRewardExpiry(store, policy, { apply = points, report 
       const threshold = days > 0 && [policy.lastNoticeDays,policy.firstNoticeDays].find(limit=>limit && days<=limit);
       store.transaction(() => {
         if (threshold && remaining) {
-          cycles.notify(row,`Points expiration reminder (${threshold} days)`,
-            `${remaining} contribution points expire on ${row.expires_at.slice(0,10)} (UTC). Check your points balance in My account.`);
+          cycles.notifyEvent(row, 'expiry', {
+            days: threshold, count: remaining, date: row.expires_at.slice(0,10),
+          });
         }
         db.prepare('UPDATE approval_cycles SET expiry_checked_at=? WHERE id=?').run(days<=0 ? -1 : time,row.id);
       });

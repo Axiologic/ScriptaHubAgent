@@ -1,24 +1,18 @@
+import { localizeProvider } from './i18n/provider.js';
+import { accountLabels, homeLabels } from './i18n/locales/common.js';
+import { selectedLanguage } from './i18n/languages.js';
 import { accountLogoutPath } from './account-context.js';
 (() => {
   'use strict';
   const root = new URL('../', import.meta.url);
-  const labels = {
-    en: ['My account', 'Home', 'Sign-in & security'],
-    ro: ['Contul meu', 'Acasă', 'Autentificare și securitate'],
-    fr: ['Mon compte', 'Accueil', 'Connexion et sécurité'],
-    de: ['Mein Konto', 'Startseite', 'Anmeldung und Sicherheit'],
-    es: ['Mi cuenta', 'Inicio', 'Inicio de sesión y seguridad'],
-    pt: ['A minha conta', 'Início', 'Acesso e segurança'],
-    it: ['Il mio account', 'Home', 'Accesso e sicurezza'],
-    pl: ['Moje konto', 'Strona główna', 'Logowanie i bezpieczeństwo'],
-  };
-  const requested = new URL(location.href).searchParams.get('lang') || 'en';
-  const language = labels[requested] ? requested : 'en';
-  const words = labels[language];
-  document.documentElement.lang = language;
-  document.title = words[0] + ' · ScriptaHub';
-  const homeLabel = document.querySelector('[data-account-text="home"]');
-  if (homeLabel) homeLabel.textContent = words[1];
+  let language = selectedLanguage();
+  function localize() {
+    document.documentElement.lang = language;
+    document.title = accountLabels[language] + ' · ScriptaHub';
+    const homeLabel = document.querySelector('[data-account-text="home"]');
+    if (homeLabel) homeLabel.textContent = homeLabels[language];
+  }
+  localize();
   const frame = document.querySelector('.account-security-frame');
   function syncAccountTheme() {
     try {
@@ -27,6 +21,7 @@ import { accountLogoutPath } from './account-context.js';
       const actual = new URL(frame.contentWindow.location.href);
       if (!document?.head || expected.origin !== location.origin || actual.origin !== expected.origin
         || !actual.pathname.startsWith(expected.pathname)) return;
+      localizeProvider(document, language);
       document.documentElement.dataset.scriptaEmbedded = 'true';
       for (const signOut of document.querySelectorAll('.account-sign-out')) {
         signOut.setAttribute('href', accountLogoutPath(root, location.href));
@@ -54,6 +49,13 @@ import { accountLogoutPath } from './account-context.js';
       if (error.name !== 'SecurityError') throw error;
     }
   }
+  document.addEventListener('scriptahub:language', event => {
+    language = event.detail.language;
+    localize();
+    frame.title = accountLabels[language];
+    syncAccountTheme();
+  });
+  frame.title = accountLabels[language];
   frame.addEventListener('load', syncAccountTheme);
   window.addEventListener('resize', syncAccountTheme);
   new MutationObserver(syncAccountTheme).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'style'] });

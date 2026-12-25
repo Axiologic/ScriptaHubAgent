@@ -12,13 +12,15 @@ import { createReview } from '../inputGuard-verdict.mjs';
 import { decideQuarantine, previewQuarantine, processQuarantine, quarantineOverview,
   quarantinedReceipt, writeQuarantineControl } from '../submission-quarantine.mjs';
 
+const documentMetrics = [{ index: 0, pages: 4, words: 800, repeated: 0, transitions: 3, linked: 3,
+  replacements: 0, form: 0, illustrated: 0, empty: 0 }];
 process.env.SCRIPTA_RECORD_KEY = 'test-key-for-quarantine-contract-00000';
 const admin = { id: 'user:reviewer', roles: ['admin'] };
 const owner = { id: 'user:author' };
 const file = 'manuscript.pdf';
 const source = Buffer.from('%PDF-1.7\nOffline synthetic fixture');
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
-const pass = { state: 'passed', findings: [], pendingChecks: [] };
+const pass = { state: 'passed', documentMetrics, findings: [], pendingChecks: [] };
 const refusal = { state: 'rejected', reason: 'malware', index: 0 };
 const editorial = { state: 'review', field: 'titles', reason: 'graphic_violence', range: { start: 0, end: 4 } };
 const unknown = { state: 'review', field: 'titles', reason: 'prompt_injection' };
@@ -233,4 +235,18 @@ test('review UI distinguishes held items in both languages and sends the current
   renderInputGuard([{ ...identity, state: 'review', findings: [] }], view);
   for (const action of actions) await action();
   assert.deepEqual(calls, ['reject', 'approve'].map(decision => ({path: '/intake-review', body: { ...identity, decision }})));
+});
+
+test('short manuscript waits for admin approval without creating a task or scanning twice', async t => {
+  const { args, add, submitted } = await fixture(t);
+  const item = await add();
+  const scan = async () => ({ ...pass, documentMetrics: [{ ...documentMetrics[0], words: 48, pages: 1, transitions: 0, linked: 0 }] });
+  await processQuarantine({ ...args, scan });
+  assert.deepEqual(submitted, []);
+  const decision = await item.decision();
+  assert.equal(decision.state, 'review');
+  assert.deepEqual(decision.findings.map(f => f.reason), ['manuscript-single-page', 'manuscript-short']);
+  assert.equal((await item.receipt()).findings[0].words, 48);
+  await decideQuarantine({ ...args, user: admin, submissionId: item.id, reviewId: decision.reviewId, decision: 'approve' });
+  assert.deepEqual(submitted, [item.id]);
 });

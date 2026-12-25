@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import crypto from 'node:crypto';
-import vm from 'node:vm';
+
 import { LANGUAGES, validateContentBook, normalizeContentBook, renderBookPage } from '../content-v2.mjs';
 import { resolveSources, buildSnapshot, combineCollections } from '../sync.mjs';
 import { createSiteServer } from '../server.mjs';
@@ -172,9 +172,8 @@ test('Romanian-only books render and route through available languages and forma
   assert.match(renderBookPage(withCredits, 'ro'), /data-book-contributors href="[^"]*contributors\/index.html\?[^"]*">Colaboratori</);
   const emptyCreditList = {...book, contributions:[{number:1, entries:[]}]};
   assert.match(renderBookPage(emptyCreditList, 'ro'), /data-book-contributors data-manage-book-collaborators hidden>Colaboratori</);
-  const context = vm.createContext({ URL, URLSearchParams });
-  vm.runInContext(await fs.readFile(new URL('../site/assets/reading.js', import.meta.url), 'utf8'), context);
-  const reading = context.ScriptaReading;
+  await import('../site/assets/reading.js');
+  const reading = globalThis.ScriptaReading;
   const url = reading.readingUrl(book, 'en', 'read', 'en', 'http://fixture/');
   assert.equal(url.searchParams.get('language'), 'ro');
   assert.match(url.searchParams.get('html'), /ro\/full.html$/);

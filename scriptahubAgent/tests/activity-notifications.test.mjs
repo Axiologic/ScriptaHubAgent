@@ -77,7 +77,8 @@ test('intake review alerts reach administrators and rejection also reaches the r
   assert.equal(notices.size,2);
   for (const notice of notices.values()) {
     assert.match(notice.title,/review/);
-    assert.doesNotMatch(notice.message,/private.pdf/);
+    assert.doesNotMatch(JSON.stringify(notice),/private.pdf/);
+    assert.equal(notice.i18n.key,'manuscriptReview');
     assert.equal(notice.href, safetyHref);
   }
   queueIntakeNotifications(db, record, {state:'rejected', findings:[{reason:'declined-by-reviewer'}]});

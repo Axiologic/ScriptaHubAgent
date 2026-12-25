@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs/promises';
+import { browserSource } from './browser-source.mjs';
 import vm from 'node:vm';
 import { webcrypto } from 'node:crypto';
 import { uploadLimits, submissionBodyLimit, validateDocuments, validateCoverImage, coverImageBytes, newSubmissionId } from '../site/assets/submission-policy.js';
@@ -73,7 +73,7 @@ async function bridgeFixture({language='en'} = {}) {
     requests.push(options.body);
     return { ok: response.ok, status: response.status, json: async () => response.value };
   } });
-  const script = new vm.Script(await fs.readFile(new URL('../site/assets/workflow-bridge.js', import.meta.url), 'utf8'), {
+  const script = new vm.Script(await browserSource('workflow-bridge.js', context), {
     importModuleDynamically: vm.constants.USE_MAIN_CONTEXT_DEFAULT_LOADER,
   });
   script.runInContext(context);

@@ -1,7 +1,11 @@
+import { creationDraft } from './create-draft.js';
+import { i18n, currentLanguage as language } from './i18n/languages.js';
+import { text, annotationError, backToContribution, createFieldLabels, descriptionCopy, backLabels, submitLabels, proposalLabels, creationCopy, bookLanguageLabels, revisionLabels, changeCoverLabels, editionLanguageLabels } from './i18n/locales/workflow.js';
+import { instructionPickerCopy, instructionDialogHelp, instructionPreviewCopy, instructionHints, instructionLabels, instructionOptions, coverCopy, coverOptions, coverUploadCopy } from './i18n/locales/book-options.js';
 (() => {
   "use strict";
 
-  const siteRoot = new URL("../", document.currentScript.src);
+  const siteRoot = new URL("../", import.meta.url);
   const supportedLanguages = globalThis.ScriptaSiteLanguages || globalThis.SCRIPTA_COLLECTION?.supportedLanguages;
   const root = document.querySelector("[data-workflow-content]");
   if (!supportedLanguages || !root) return;
@@ -10,336 +14,16 @@
   let book = embeddedContext ? JSON.parse(embeddedContext.textContent) :
     globalThis.SCRIPTA_COLLECTION?.books?.find(item => item.directory === directory || item.id === document.body.dataset.animationBook);
 
-  const text = {
-    en: {
-      createKicker: "Create with the community", createTitle: "Propose a book worth making.",       files: "Source documents", prompt: "Instructions for the book", promptHint: "Audience, purpose, scope, structure, viewpoints to include, quality criteria…", titles: "Proposed titles", titlesHint: "One or several possible titles", propose: "Propose book", createSubject: "ScriptaHub book proposal",
-      contractTitle: "Contribution agreement", contractIntro: "Before proposing a book, you agree to these submission terms:", contractItems: ["You own the intellectual-property rights in everything you submit, have permission to submit it, or it is public-domain or compatibly licensed material.", "You give ScriptaHub a worldwide, non-exclusive permission to review, store, edit, translate, combine and adapt the submission to evaluate and create book editions.", "You agree that the portions of your contribution included in a published edition are dedicated to the public domain under CC0 1.0, to the extent permitted by law.", "You will not submit confidential, unlawfully obtained, privacy-violating or infringing material. You remain responsible for the submission and keep ownership of your original material."], contractAccept: "I have read and accept this contribution agreement.", contractLink: "Read the CC0 1.0 summary",
-      feedbackKicker: "Improve this edition", feedbackTitle: "Suggest a valuable change.", feedbackLead: "Point to a stylistic, editorial, factual or conceptual improvement. Be specific enough that editors can evaluate and incorporate it.", promise: "Suggestions considered valuable by AI-assisted checks and human reviewers can be incorporated into the next edition. Collaborators who make substantial contributions may be credited in the book; acceptance and credit are editorial decisions, not automatic promises.", kind: "Type of contribution", kinds: ["Editorial structure", "Writing style", "Factual correction", "Argument or viewpoint", "Accessibility", "Other"], feedback: "Your proposed change or feedback", feedbackHint: "Quote or identify the passage when possible, explain the issue and propose a better version.", sources: "Sources or supporting context", sourcesHint: "Links, citations, examples or reasoning", send: "Send feedback", feedbackSubject: "ScriptaHub edition feedback", missingBook: "The book context is missing or invalid. Open this page from a book page so the proposal can be linked to the correct edition.",
-      editionsKicker: "Publication history", editionsTitle: "Editions", editionsLead: "Publication dates, change logs and durable PDF downloads for every published edition.", current: "Current", published: "Published", changes: "What changed", download: "Download PDF", back: "View Book", loadError: "The edition history could not be loaded.",
-    },
-    fr: {
-      createKicker: "Créer avec la communauté", createTitle: "Proposez un livre qui mérite d’exister.",       files: "Documents sources", prompt: "Instructions pour le livre", promptHint: "Public, objectif, périmètre, structure, points de vue, critères de qualité…", titles: "Titres proposés", titlesHint: "Un ou plusieurs titres possibles", propose: "Proposer le livre", createSubject: "Proposition de livre ScriptaHub",
-      contractTitle: "Accord de contribution", contractIntro: "Avant de proposer un livre, vous acceptez les conditions suivantes :", contractItems: ["Vous détenez les droits de propriété intellectuelle sur tout élément envoyé, avez l’autorisation de l’envoyer, ou il appartient au domaine public ou dispose d’une licence compatible.", "Vous accordez à ScriptaHub une autorisation mondiale et non exclusive d’examiner, conserver, modifier, traduire, combiner et adapter l’envoi afin d’évaluer et de créer des éditions.", "Vous acceptez que les parties de votre contribution intégrées à une édition publiée soient placées dans le domaine public sous CC0 1.0, dans la mesure permise par la loi.", "Vous n’enverrez aucun contenu confidentiel, obtenu illégalement, portant atteinte à la vie privée ou aux droits d’autrui. Vous restez responsable de l’envoi et propriétaire de votre contenu original."], contractAccept: "J’ai lu et j’accepte cet accord de contribution.", contractLink: "Lire le résumé de la licence CC0 1.0",
-      feedbackKicker: "Améliorer cette édition", feedbackTitle: "Proposez une modification utile.", feedbackLead: "Signalez une amélioration stylistique, éditoriale, factuelle ou conceptuelle, assez précise pour être évaluée et intégrée.", promise: "Les suggestions jugées utiles par les vérifications assistées par IA et les relecteurs humains pourront entrer dans la prochaine édition. Les contributions substantielles peuvent être créditées ; acceptation et crédit relèvent du choix éditorial.", kind: "Type de contribution", kinds: ["Structure éditoriale", "Style d’écriture", "Correction factuelle", "Argument ou point de vue", "Accessibilité", "Autre"], feedback: "Modification ou retour proposé", feedbackHint: "Citez ou localisez le passage, expliquez le problème et proposez une meilleure version.", sources: "Sources ou contexte", sourcesHint: "Liens, références, exemples ou raisonnement", send: "Envoyer le retour", feedbackSubject: "Retour sur une édition ScriptaHub", missingBook: "Le contexte du livre manque ou n’est pas valide. Ouvrez cette page depuis une page de livre.",
-      editionsKicker: "Historique de publication", editionsTitle: "Éditions", editionsLead: "Dates, journaux des modifications et PDF durables de chaque édition publiée.", current: "Actuelle", published: "Publiée le", changes: "Modifications", download: "Télécharger le PDF", back: "Voir le livre", loadError: "Impossible de charger l’historique des éditions.",
-    },
-    de: {
-      createKicker: "Mit der Gemeinschaft erstellen", createTitle: "Ein Buch vorschlagen, das sich lohnt.",       files: "Quelldokumente", prompt: "Anweisungen für das Buch", promptHint: "Zielgruppe, Zweck, Umfang, Struktur, Perspektiven, Qualitätskriterien…", titles: "Titelvorschläge", titlesHint: "Ein oder mehrere mögliche Titel", propose: "Buch vorschlagen", createSubject: "ScriptaHub-Buchvorschlag",
-      contractTitle: "Vereinbarung für Beiträge", contractIntro: "Bevor Sie ein Buch vorschlagen, stimmen Sie diesen Bedingungen zu:", contractItems: ["Sie besitzen die Rechte an allem Eingereichten, dürfen es einreichen oder das Material ist gemeinfrei beziehungsweise kompatibel lizenziert.", "Sie erteilen ScriptaHub eine weltweite, nicht ausschließliche Erlaubnis, die Einreichung zur Prüfung und Erstellung von Buchausgaben zu prüfen, zu speichern, zu bearbeiten, zu übersetzen, zu kombinieren und anzupassen.", "Du stimmst zu, dass die in eine veröffentlichte Ausgabe aufgenommenen Teile deines Beitrags im gesetzlich zulässigen Umfang unter CC0 1.0 der Gemeinfreiheit übergeben werden.", "Sie reichen keine vertraulichen, rechtswidrig beschafften, persönlichkeits- oder rechtsverletzenden Inhalte ein. Sie bleiben verantwortlich und behalten das Eigentum an Ihrem Originalmaterial."], contractAccept: "Ich habe diese Vereinbarung gelesen und akzeptiere sie.", contractLink: "Zusammenfassung von CC0 1.0 lesen",
-      feedbackKicker: "Diese Ausgabe verbessern", feedbackTitle: "Eine wertvolle Änderung vorschlagen.", feedbackLead: "Beschreiben Sie eine stilistische, redaktionelle, sachliche oder konzeptionelle Verbesserung so genau, dass sie geprüft und eingearbeitet werden kann.", promise: "Vorschläge, die KI-gestützte Prüfungen und menschliche Gutachter für wertvoll halten, können in die nächste Ausgabe einfließen. Wesentliche Mitwirkende können genannt werden; Annahme und Nennung sind redaktionelle Entscheidungen.", kind: "Art des Beitrags", kinds: ["Redaktionelle Struktur", "Schreibstil", "Sachliche Korrektur", "Argument oder Perspektive", "Barrierefreiheit", "Sonstiges"], feedback: "Vorgeschlagene Änderung oder Rückmeldung", feedbackHint: "Nennen Sie möglichst die Stelle, erklären Sie das Problem und schlagen Sie eine bessere Fassung vor.", sources: "Quellen oder Kontext", sourcesHint: "Links, Zitate, Beispiele oder Begründung", send: "Feedback senden", feedbackSubject: "Feedback zu einer ScriptaHub-Ausgabe", missingBook: "Der Buchkontext fehlt oder ist ungültig. Öffnen Sie diese Seite von einer Buchseite aus.",
-      editionsKicker: "Publikationsverlauf", editionsTitle: "Ausgaben", editionsLead: "Daten, Änderungsprotokolle und dauerhafte PDF-Downloads aller veröffentlichten Ausgaben.", current: "Aktuell", published: "Veröffentlicht", changes: "Änderungen", download: "PDF herunterladen", back: "Buch ansehen", loadError: "Der Ausgabenverlauf konnte nicht geladen werden.",
-    },
-    es: {
-      createKicker: "Crear con la comunidad", createTitle: "Propón un libro que merezca existir.",       files: "Documentos fuente", prompt: "Instrucciones para el libro", promptHint: "Público, objetivo, alcance, estructura, perspectivas, criterios de calidad…", titles: "Títulos propuestos", titlesHint: "Uno o varios títulos posibles", propose: "Proponer libro", createSubject: "Propuesta de libro para ScriptaHub",
-      contractTitle: "Acuerdo de contribución", contractIntro: "Antes de proponer un libro, aceptas estas condiciones:", contractItems: ["Posees los derechos de propiedad intelectual de todo lo enviado, tienes permiso para enviarlo o es material de dominio público o con licencia compatible.", "Concedes a ScriptaHub un permiso mundial y no exclusivo para revisar, almacenar, editar, traducir, combinar y adaptar el envío con el fin de evaluarlo y crear ediciones.", "Aceptas que las partes de tu contribución incorporadas a una edición publicada se dediquen al dominio público bajo CC0 1.0, en la medida permitida por la ley.", "No enviarás material confidencial, obtenido ilegalmente, que vulnere la privacidad o infrinja derechos. Sigues siendo responsable y conservas la propiedad de tu material original."], contractAccept: "He leído y acepto este acuerdo de contribución.", contractLink: "Leer el resumen de CC0 1.0",
-      feedbackKicker: "Mejorar esta edición", feedbackTitle: "Propón un cambio valioso.", feedbackLead: "Señala una mejora de estilo, editorial, factual o conceptual con suficiente precisión para evaluarla e incorporarla.", promise: "Las sugerencias que las comprobaciones asistidas por IA y los revisores humanos consideren valiosas podrán incorporarse a la próxima edición. Las contribuciones sustanciales pueden acreditarse; aceptación y crédito son decisiones editoriales.", kind: "Tipo de contribución", kinds: ["Estructura editorial", "Estilo de escritura", "Corrección factual", "Argumento o perspectiva", "Accesibilidad", "Otro"], feedback: "Cambio o comentario propuesto", feedbackHint: "Identifica el pasaje, explica el problema y propone una versión mejor cuando sea posible.", sources: "Fuentes o contexto", sourcesHint: "Enlaces, citas, ejemplos o razonamiento", send: "Enviar comentarios", feedbackSubject: "Comentarios sobre una edición de ScriptaHub", missingBook: "Falta el contexto del libro o no es válido. Abre esta página desde la página de un libro.",
-      editionsKicker: "Historial de publicación", editionsTitle: "Ediciones", editionsLead: "Fechas, registros de cambios y descargas PDF duraderas de cada edición publicada.", current: "Actual", published: "Publicada", changes: "Cambios", download: "Descargar PDF", back: "Ver libro", loadError: "No se pudo cargar el historial de ediciones.",
-    },
-    pt: {
-      createKicker: "Criar com a comunidade", createTitle: "Proponha um livro que valha a pena.",       files: "Documentos de origem", prompt: "Instruções para o livro", promptHint: "Público, objetivo, escopo, estrutura, perspectivas, critérios de qualidade…", titles: "Títulos propostos", titlesHint: "Um ou vários títulos possíveis", propose: "Propor livro", createSubject: "Proposta de livro ScriptaHub",
-      contractTitle: "Acordo de contribuição", contractIntro: "Antes de propor um livro, você aceita estas condições:", contractItems: ["Você possui os direitos de propriedade intelectual de tudo o que envia, tem permissão para enviar ou o material é de domínio público ou tem licença compatível.", "Você concede ao ScriptaHub uma permissão mundial e não exclusiva para revisar, armazenar, editar, traduzir, combinar e adaptar o envio a fim de avaliá-lo e criar edições.", "Aceitas que as partes da tua contribuição incorporadas numa edição publicada sejam dedicadas ao domínio público sob CC0 1.0, na medida permitida por lei.", "Você não enviará material confidencial, obtido ilegalmente, que viole privacidade ou direitos. Continua responsável e mantém a propriedade do material original."], contractAccept: "Li e aceito este acordo de contribuição.", contractLink: "Ler o resumo da CC0 1.0",
-      feedbackKicker: "Melhorar esta edição", feedbackTitle: "Sugira uma mudança valiosa.", feedbackLead: "Indique uma melhoria de estilo, editorial, factual ou conceitual com precisão suficiente para ser avaliada e incorporada.", promise: "Sugestões consideradas valiosas por verificações assistidas por IA e revisores humanos podem entrar na próxima edição. Contribuições substanciais podem receber crédito; aceitação e crédito são decisões editoriais.", kind: "Tipo de contribuição", kinds: ["Estrutura editorial", "Estilo de escrita", "Correção factual", "Argumento ou perspectiva", "Acessibilidade", "Outro"], feedback: "Mudança ou feedback proposto", feedbackHint: "Identifique a passagem, explique o problema e proponha uma versão melhor quando possível.", sources: "Fontes ou contexto", sourcesHint: "Links, citações, exemplos ou raciocínio", send: "Enviar feedback", feedbackSubject: "Feedback sobre edição ScriptaHub", missingBook: "O contexto do livro está ausente ou é inválido. Abra esta página a partir de uma página de livro.",
-      editionsKicker: "Histórico de publicação", editionsTitle: "Edições", editionsLead: "Datas, registros de alterações e PDFs duradouros de todas as edições publicadas.", current: "Atual", published: "Publicada", changes: "Alterações", download: "Baixar PDF", back: "Ver livro", loadError: "Não foi possível carregar o histórico de edições.",
-    },
-    it: {
-      createKicker: "Creare con la comunità", createTitle: "Proponi un libro che valga la pena creare.",       files: "Documenti sorgente", prompt: "Istruzioni per il libro", promptHint: "Pubblico, obiettivo, ambito, struttura, punti di vista, criteri di qualità…", titles: "Titoli proposti", titlesHint: "Uno o più titoli possibili", propose: "Proponi il libro", createSubject: "Proposta di libro ScriptaHub",
-      contractTitle: "Accordo di contribuzione", contractIntro: "Prima di proporre un libro, accetti queste condizioni:", contractItems: ["Possiedi i diritti di proprietà intellettuale su tutto ciò che invii, hai il permesso di inviarlo oppure il materiale è di pubblico dominio o con licenza compatibile.", "Concedi a ScriptaHub un permesso mondiale e non esclusivo per esaminare, conservare, modificare, tradurre, combinare e adattare l’invio al fine di valutarlo e creare edizioni.", "Accetti che le parti del tuo contributo incluse in un’edizione pubblicata siano dedicate al pubblico dominio con CC0 1.0, nei limiti consentiti dalla legge.", "Non invierai materiali riservati, ottenuti illegalmente, lesivi della privacy o dei diritti altrui. Resti responsabile e conservi la proprietà del materiale originale."], contractAccept: "Ho letto e accetto questo accordo di contribuzione.", contractLink: "Leggi il riepilogo della CC0 1.0",
-      feedbackKicker: "Migliora questa edizione", feedbackTitle: "Proponi una modifica utile.", feedbackLead: "Indica un miglioramento stilistico, editoriale, fattuale o concettuale con precisione sufficiente per valutarlo e integrarlo.", promise: "I suggerimenti ritenuti validi dai controlli assistiti dall’IA e dai revisori umani potranno entrare nella prossima edizione. I contributi sostanziali possono essere accreditati; accettazione e credito sono decisioni editoriali.", kind: "Tipo di contributo", kinds: ["Struttura editoriale", "Stile di scrittura", "Correzione fattuale", "Argomento o punto di vista", "Accessibilità", "Altro"], feedback: "Modifica o feedback proposto", feedbackHint: "Individua il passaggio, spiega il problema e proponi una versione migliore quando possibile.", sources: "Fonti o contesto", sourcesHint: "Link, citazioni, esempi o ragionamento", send: "Invia feedback", feedbackSubject: "Feedback su un’edizione ScriptaHub", missingBook: "Il contesto del libro manca o non è valido. Apri questa pagina dalla pagina di un libro.",
-      editionsKicker: "Cronologia di pubblicazione", editionsTitle: "Edizioni", editionsLead: "Date, registri delle modifiche e PDF permanenti di ogni edizione pubblicata.", current: "Attuale", published: "Pubblicata", changes: "Modifiche", download: "Scarica PDF", back: "Vedi il libro", loadError: "Impossibile caricare la cronologia delle edizioni.",
-    },
-    ro: {
-      createKicker: "Creează împreună cu comunitatea", createTitle: "Propune o carte care merită creată.",       files: "Documente-sursă", prompt: "Indicații pentru carte", promptHint: "Public, scop, domeniu, structură, perspective de inclus, criterii de calitate…", titles: "Titluri propuse", titlesHint: "Unul sau mai multe titluri posibile", propose: "Propune cartea", createSubject: "Propunere de carte ScriptaHub",
-      contractTitle: "Acord de contribuție", contractIntro: "Înainte să propui o carte, accepți următoarele condiții:", contractItems: ["Deții drepturile de proprietate intelectuală pentru tot ce trimiți, ai permisiunea de a trimite materialul sau acesta este în domeniul public ori are o licență compatibilă.", "Acorzi ScriptaHub o permisiune neexclusivă, valabilă la nivel mondial, de a analiza, stoca, edita, traduce, combina și adapta contribuția pentru evaluare și crearea edițiilor.", "Accepți ca părțile contribuției tale preluate într-o ediție publicată să fie dedicate domeniului public prin CC0 1.0, în măsura permisă de lege.", "Nu vei trimite materiale confidențiale, obținute ilegal, care încalcă viața privată sau drepturile altora. Rămâi responsabil pentru contribuție și păstrezi proprietatea materialului original."], contractAccept: "Am citit și accept acest acord de contribuție.", contractLink: "Citește rezumatul dedicării CC0 1.0",
-      feedbackKicker: "Îmbunătățește ediția", feedbackTitle: "Propune o modificare valoroasă.", feedbackLead: "Semnalează o îmbunătățire de stil, editorială, factuală sau conceptuală suficient de precisă pentru a putea fi evaluată și încorporată.", promise: "Sugestiile considerate valoroase de verificările asistate de AI și de reviewerii umani pot fi încorporate în ediția următoare. Colaboratorii care contribuie substanțial pot fi menționați; acceptarea și creditarea sunt decizii editoriale, nu promisiuni automate.", kind: "Tipul contribuției", kinds: ["Structură editorială", "Stil de scriere", "Corecție factuală", "Argument sau perspectivă", "Accesibilitate", "Altceva"], feedback: "Modificarea sau feedbackul propus", feedbackHint: "Indică pasajul când este posibil, explică problema și propune o versiune mai bună.", sources: "Surse sau context ajutător", sourcesHint: "Linkuri, citări, exemple sau argumente", send: "Trimite feedbackul", feedbackSubject: "Feedback pentru o ediție ScriptaHub", missingBook: "Contextul cărții lipsește sau nu este valid. Deschide această pagină din pagina cărții, ca propunerea să fie asociată ediției corecte.",
-      editionsKicker: "Istoric de publicare", editionsTitle: "Ediții", editionsLead: "Datele publicării, jurnalele schimbărilor și PDF-urile păstrate pentru fiecare ediție publicată.", current: "Curentă", published: "Publicată", changes: "Ce s-a schimbat", download: "Descarcă PDF", back: "Vezi cartea", loadError: "Istoricul edițiilor nu a putut fi încărcat.",
-    },
-    pl: {
-      createKicker: "Twórz ze społecznością", createTitle: "Zaproponuj książkę wartą stworzenia.",       files: "Dokumenty źródłowe", prompt: "Wytyczne do książki", promptHint: "Odbiorcy, cel, zakres, struktura, perspektywy, kryteria jakości…", titles: "Proponowane tytuły", titlesHint: "Jeden lub kilka możliwych tytułów", propose: "Zaproponuj książkę", createSubject: "Propozycja książki ScriptaHub",
-      contractTitle: "Umowa dotycząca wkładu", contractIntro: "Przed zaproponowaniem książki akceptujesz następujące warunki:", contractItems: ["Posiadasz prawa własności intelektualnej do wszystkiego, co przesyłasz, masz zgodę na przesłanie albo materiał jest w domenie publicznej lub ma zgodną licencję.", "Udzielasz ScriptaHub ogólnoświatowej, niewyłącznej zgody na przeglądanie, przechowywanie, redagowanie, tłumaczenie, łączenie i adaptowanie zgłoszenia w celu oceny i tworzenia wydań.", "Zgadzasz się, aby części Twojego wkładu włączone do opublikowanego wydania przekazano do domeny publicznej na warunkach CC0 1.0, w zakresie dozwolonym przez prawo.", "Nie prześlesz materiałów poufnych, uzyskanych nielegalnie, naruszających prywatność lub cudze prawa. Odpowiadasz za zgłoszenie i zachowujesz własność oryginalnego materiału."], contractAccept: "Przeczytałem(-am) i akceptuję tę umowę.", contractLink: "Przeczytaj podsumowanie CC0 1.0",
-      feedbackKicker: "Ulepsz to wydanie", feedbackTitle: "Zaproponuj wartościową zmianę.", feedbackLead: "Opisz poprawkę stylistyczną, redakcyjną, rzeczową lub koncepcyjną na tyle dokładnie, aby można ją było ocenić i włączyć.", promise: "Sugestie uznane za wartościowe przez kontrole wspomagane AI i ludzkich recenzentów mogą trafić do kolejnego wydania. Współpracownicy, którzy wnoszą istotny wkład, mogą zostać wymienieni; przyjęcie i uznanie autorstwa to decyzje redakcyjne.", kind: "Rodzaj wkładu", kinds: ["Struktura redakcyjna", "Styl pisania", "Korekta faktów", "Argument lub perspektywa", "Dostępność", "Inne"], feedback: "Proponowana zmiana lub opinia", feedbackHint: "Wskaż fragment, wyjaśnij problem i w miarę możliwości zaproponuj lepszą wersję.", sources: "Źródła lub kontekst", sourcesHint: "Linki, cytowania, przykłady lub uzasadnienie", send: "Wyślij opinię", feedbackSubject: "Opinia o wydaniu ScriptaHub", missingBook: "Brakuje kontekstu książki lub jest on nieprawidłowy. Otwórz tę stronę ze strony książki.",
-      editionsKicker: "Historia publikacji", editionsTitle: "Wydania", editionsLead: "Daty, rejestry zmian i trwałe pliki PDF wszystkich opublikowanych wydań.", current: "Aktualne", published: "Opublikowano", changes: "Zmiany", download: "Pobierz PDF", back: "Zobacz książkę", loadError: "Nie udało się wczytać historii wydań.",
-    },
-  };
-
-  const contractIntros = {
-    en: "Before submitting a contribution, you agree to these terms:",
-    fr: "Avant d’envoyer une contribution, vous acceptez les conditions suivantes :",
-    de: "Bevor Sie einen Beitrag senden, stimmen Sie diesen Bedingungen zu:",
-    es: "Antes de enviar una contribución, aceptas estas condiciones:",
-    pt: "Antes de enviar uma contribuição, você aceita estas condições:",
-    it: "Prima di inviare un contributo, accetti queste condizioni:",
-    ro: "Înainte să trimiți o contribuție, accepți următoarele condiții:",
-    pl: "Przed wysłaniem wkładu akceptujesz następujące warunki:",
-  };
-  Object.entries(contractIntros).forEach(([code, intro]) => { text[code].contractIntro = intro; });
-
-  const agreementSteps = {
-    en: ["Next", "Back to contribution", "Submit contribution", "Complete a contribution form before continuing.", "Your draft could not be saved in this tab; allow session storage and try again.", "I declare, on my own responsibility, that I hold the intellectual-property rights needed to submit this material and grant the permissions below, or that I am authorised to do so by the rights holder, public-domain status or a compatible licence."],
-    fr: ["Suivant", "Retour à la contribution", "Envoyer la contribution", "Remplissez un formulaire de contribution avant de continuer.", "Votre brouillon n’a pas pu être enregistré dans cet onglet ; autorisez le stockage de session et réessayez.", "Je déclare sous ma propre responsabilité détenir les droits de propriété intellectuelle nécessaires pour soumettre ces éléments et accorder les autorisations ci-dessous, ou y être autorisé par le titulaire des droits, le domaine public ou une licence compatible."],
-    de: ["Weiter", "Zurück zum Beitrag", "Beitrag senden", "Füllen Sie zuerst ein Beitragsformular aus.", "Der Entwurf konnte in diesem Tab nicht gespeichert werden; erlauben Sie Sitzungsspeicher und versuchen Sie es erneut.", "Ich erkläre in eigener Verantwortung, dass ich die erforderlichen geistigen Eigentumsrechte besitze, um dieses Material einzureichen und die folgenden Nutzungsrechte zu gewähren, oder dazu vom Rechteinhaber, aufgrund der Gemeinfreiheit oder einer kompatiblen Lizenz berechtigt bin."],
-    es: ["Siguiente", "Volver a la contribución", "Enviar contribución", "Completa un formulario de contribución antes de continuar.", "No se pudo guardar el borrador en esta pestaña; permite el almacenamiento de sesión e inténtalo de nuevo.", "Declaro bajo mi propia responsabilidad que poseo los derechos de propiedad intelectual necesarios para enviar este material y conceder los permisos siguientes, o que estoy autorizado por el titular, el dominio público o una licencia compatible."],
-    pt: ["Seguinte", "Voltar à contribuição", "Enviar contribuição", "Preencha um formulário de contribuição antes de continuar.", "Não foi possível guardar o rascunho nesta aba; permita o armazenamento de sessão e tente novamente.", "Declaro sob minha própria responsabilidade que detenho os direitos de propriedade intelectual necessários para enviar este material e conceder as permissões abaixo, ou que estou autorizado pelo titular dos direitos, pelo domínio público ou por uma licença compatível."],
-    it: ["Avanti", "Torna al contributo", "Invia il contributo", "Compila un modulo di contribuzione prima di continuare.", "Impossibile salvare la bozza in questa scheda; consenti l’archiviazione di sessione e riprova.", "Dichiaro sotto la mia responsabilità di detenere i diritti di proprietà intellettuale necessari per inviare questo materiale e concedere le autorizzazioni seguenti, oppure di essere autorizzato dal titolare dei diritti, dal pubblico dominio o da una licenza compatibile."],
-    ro: ["Înainte", "Înapoi la contribuție", "Trimite contribuția", "Completează un formular de contribuție înainte de a continua.", "Ciorna nu a putut fi salvată în această filă; permite stocarea de sesiune și încearcă din nou.", "Declar pe propria răspundere că dețin drepturile de proprietate intelectuală necesare pentru a trimite aceste materiale și a acorda permisiunile de mai jos sau că sunt autorizat să fac acest lucru de titularul drepturilor, de statutul de domeniu public ori de o licență compatibilă."],
-    pl: ["Dalej", "Wróć do wkładu", "Wyślij zgłoszenie", "Najpierw wypełnij formularz wkładu.", "Nie udało się zapisać szkicu w tej karcie; zezwól na pamięć sesji i spróbuj ponownie.", "Oświadczam na własną odpowiedzialność, że posiadam prawa własności intelektualnej niezbędne do przesłania tych materiałów i udzielenia poniższych zezwoleń lub jestem do tego uprawniony przez właściciela praw, status domeny publicznej albo zgodną licencję."],
-  };
-  Object.entries(agreementSteps).forEach(([code, words]) => { text[code].contractItems[0] = words[5]; });
-
-  const createFieldLabels = {
-    en: { title: "Proposed title", titleHint: "A working title (optional)", chooseFiles: "Choose attachments" },
-    fr: { title: "Titre proposé", titleHint: "Un titre de travail (facultatif)", chooseFiles: "Choisir les pièces jointes" },
-    de: { title: "Vorgeschlagener Titel", titleHint: "Ein Arbeitstitel (optional)", chooseFiles: "Anhänge auswählen" },
-    es: { title: "Título propuesto", titleHint: "Un título provisional (opcional)", chooseFiles: "Elegir adjuntos" },
-    pt: { title: "Título proposto", titleHint: "Um título provisório (opcional)", chooseFiles: "Escolher anexos" },
-    it: { title: "Titolo proposto", titleHint: "Un titolo provvisorio (facoltativo)", chooseFiles: "Scegli allegati" },
-    ro: { title: "Titlu propus", titleHint: "Un titlu de lucru (opțional)", chooseFiles: "Alege atașamente" },
-    pl: { title: "Proponowany tytuł", titleHint: "Tytuł roboczy (opcjonalnie)", chooseFiles: "Wybierz załączniki" },
-  };
-
   const instructionFields = ["audience", "purpose", "scope", "structure", "viewpoints", "qualityCriteria"];
-  const instructionPickerCopy = {
-    en: ["Done", "Close", "Remove", "Custom option", "Add"],
-    ro: ["Gata", "Închide", "Elimină", "Opțiune personalizată", "Adaugă"],
-    fr: ["Terminé", "Fermer", "Retirer", "Option personnalisée", "Ajouter"],
-    de: ["Fertig", "Schließen", "Entfernen", "Eigene Option", "Hinzufügen"],
-    es: ["Listo", "Cerrar", "Quitar", "Opción personalizada", "Añadir"],
-    pt: ["Concluir", "Fechar", "Remover", "Opção personalizada", "Adicionar"],
-    it: ["Fatto", "Chiudi", "Rimuovi", "Opzione personalizzata", "Aggiungi"],
-    pl: ["Gotowe", "Zamknij", "Usuń", "Własna opcja", "Dodaj"],
-  };
-  const instructionDialogHelp = {
-    en: {
-      audience: "You can tick more than one group of readers. If you have another audience in mind, write it below and choose Add.",
-      purpose: "You can tick more than one thing you want the book to achieve. To add another goal, write it below and choose Add.",
-      scope: "You can tick more than one direction for the book’s content. To suggest a particular topic or a limit on what to cover, write it below and choose Add.",
-      structure: "You can tick more than one way to organize the book. If you prefer a different structure, describe it below and choose Add.",
-      viewpoints: "You can tick more than one perspective to include in the book. To suggest another voice or point of view, write it below and choose Add.",
-      qualityCriteria: "You can tick more than one quality you want the book to have. If something else matters to you, write it below and choose Add.",
-      coverStyle: "You can tick more than one style to inspire the cover. If you have another style in mind, describe it below and choose Add.",
-      coverPalette: "You can tick more than one color combination for the cover. To suggest other colors, write what you would like below and choose Add.",
-      coverComposition: "You can tick more than one idea for arranging the title and artwork on the cover. If you have another idea, describe it below and choose Add.",
-    },
-    ro: {
-      audience: "Poți bifa mai multe grupuri de cititori. Dacă ai în minte un alt public, scrie-l în câmpul de mai jos și apasă „Adaugă”.",
-      purpose: "Poți bifa mai multe lucruri pe care vrei să le realizeze cartea. Pentru un alt scop, scrie ce îți dorești mai jos și apasă „Adaugă”.",
-      scope: "Poți bifa mai multe opțiuni despre ce va cuprinde cartea. Dacă vrei să incluzi un anumit subiect sau să restrângi tema, scrie mai jos ce ai în minte și apasă „Adaugă”.",
-      structure: "Poți bifa mai multe feluri de a organiza cartea. Dacă preferi o altă structură, descrie-o mai jos și apasă „Adaugă”.",
-      viewpoints: "Poți bifa mai multe perspective de inclus în carte. Pentru o altă voce sau un alt punct de vedere, scrie ce ai în minte mai jos și apasă „Adaugă”.",
-      qualityCriteria: "Poți bifa mai multe calități pe care vrei să le aibă cartea. Dacă mai este ceva important pentru tine, scrie mai jos și apasă „Adaugă”.",
-      coverStyle: "Poți bifa mai multe stiluri care să inspire coperta. Dacă ai alt stil în minte, descrie-l mai jos și apasă „Adaugă”.",
-      coverPalette: "Poți bifa mai multe combinații de culori pentru copertă. Pentru alte culori, scrie ce îți dorești mai jos și apasă „Adaugă”.",
-      coverComposition: "Poți bifa mai multe idei pentru așezarea titlului și a imaginii pe copertă. Dacă ai altă idee, descrie-o mai jos și apasă „Adaugă”.",
-    },
-    fr: {
-      audience: "Vous pouvez cocher plusieurs groupes de lecteurs. Si vous pensez à un autre public, indiquez-le ci-dessous, puis appuyez sur Ajouter.",
-      purpose: "Vous pouvez cocher plusieurs objectifs pour le livre. Pour proposer un autre objectif, écrivez-le ci-dessous, puis appuyez sur Ajouter.",
-      scope: "Vous pouvez cocher plusieurs orientations pour le contenu du livre. Pour préciser un sujet ou une limite aux thèmes abordés, écrivez votre souhait ci-dessous, puis appuyez sur Ajouter.",
-      structure: "Vous pouvez cocher plusieurs façons d’organiser le livre. Si vous préférez une autre structure, décrivez-la ci-dessous, puis appuyez sur Ajouter.",
-      viewpoints: "Vous pouvez cocher plusieurs perspectives à inclure dans le livre. Pour proposer une autre voix ou un autre point de vue, indiquez-le ci-dessous, puis appuyez sur Ajouter.",
-      qualityCriteria: "Vous pouvez cocher plusieurs qualités que vous souhaitez pour le livre. Si autre chose vous tient à cœur, écrivez-le ci-dessous, puis appuyez sur Ajouter.",
-      coverStyle: "Vous pouvez cocher plusieurs styles pour inspirer la couverture. Si vous avez un autre style en tête, décrivez-le ci-dessous, puis appuyez sur Ajouter.",
-      coverPalette: "Vous pouvez cocher plusieurs associations de couleurs pour la couverture. Pour proposer d’autres couleurs, indiquez vos souhaits ci-dessous, puis appuyez sur Ajouter.",
-      coverComposition: "Vous pouvez cocher plusieurs idées pour disposer le titre et l’illustration sur la couverture. Si vous avez une autre idée, décrivez-la ci-dessous, puis appuyez sur Ajouter.",
-    },
-    de: {
-      audience: "Sie können mehrere Lesergruppen ankreuzen. Wenn Sie eine andere Zielgruppe im Sinn haben, tragen Sie diese unten ein und wählen Sie Hinzufügen.",
-      purpose: "Sie können mehrere Ziele für das Buch ankreuzen. Für ein weiteres Ziel schreiben Sie Ihren Wunsch unten auf und wählen Sie Hinzufügen.",
-      scope: "Sie können mehrere inhaltliche Richtungen für das Buch ankreuzen. Wenn Sie ein bestimmtes Thema oder eine Eingrenzung wünschen, beschreiben Sie dies unten und wählen Sie Hinzufügen.",
-      structure: "Sie können mehrere Möglichkeiten ankreuzen, das Buch aufzubauen. Wenn Sie einen anderen Aufbau bevorzugen, beschreiben Sie ihn unten und wählen Sie Hinzufügen.",
-      viewpoints: "Sie können mehrere Perspektiven für das Buch ankreuzen. Wenn Sie eine weitere Stimme oder Sichtweise wünschen, tragen Sie diese unten ein und wählen Sie Hinzufügen.",
-      qualityCriteria: "Sie können mehrere Eigenschaften ankreuzen, die Ihnen am Buch wichtig sind. Falls Ihnen noch etwas am Herzen liegt, schreiben Sie es unten auf und wählen Sie Hinzufügen.",
-      coverStyle: "Sie können mehrere Stile als Anregung für das Buchcover ankreuzen. Wenn Sie einen anderen Stil im Sinn haben, beschreiben Sie ihn unten und wählen Sie Hinzufügen.",
-      coverPalette: "Sie können mehrere Farbkombinationen für das Buchcover ankreuzen. Wenn Sie andere Farben wünschen, schreiben Sie diese unten auf und wählen Sie Hinzufügen.",
-      coverComposition: "Sie können mehrere Ideen für die Anordnung von Titel und Bild auf dem Buchcover ankreuzen. Wenn Sie eine andere Idee haben, beschreiben Sie diese unten und wählen Sie Hinzufügen.",
-    },
-    es: {
-      audience: "Puedes marcar varios grupos de lectores. Si tienes otro público en mente, escríbelo abajo y pulsa Añadir.",
-      purpose: "Puedes marcar varios objetivos para el libro. Para proponer otro, escribe lo que deseas abajo y pulsa Añadir.",
-      scope: "Puedes marcar varias orientaciones para el contenido del libro. Si quieres precisar un tema o limitar lo que se tratará, escríbelo abajo y pulsa Añadir.",
-      structure: "Puedes marcar varias formas de organizar el libro. Si prefieres otra estructura, descríbela abajo y pulsa Añadir.",
-      viewpoints: "Puedes marcar varias perspectivas para incluir en el libro. Si quieres proponer otra voz o punto de vista, escríbelo abajo y pulsa Añadir.",
-      qualityCriteria: "Puedes marcar varias cualidades que quieres para el libro. Si hay algo más que te importe, escríbelo abajo y pulsa Añadir.",
-      coverStyle: "Puedes marcar varios estilos para inspirar la portada. Si tienes otro estilo en mente, descríbelo abajo y pulsa Añadir.",
-      coverPalette: "Puedes marcar varias combinaciones de colores para la portada. Para proponer otros colores, escribe lo que deseas abajo y pulsa Añadir.",
-      coverComposition: "Puedes marcar varias ideas para colocar el título y la ilustración en la portada. Si tienes otra idea, descríbela abajo y pulsa Añadir.",
-    },
-    pt: {
-      audience: "Pode marcar vários grupos de leitores. Se tiver outro público em mente, escreva-o abaixo e carregue em Adicionar.",
-      purpose: "Pode marcar vários objetivos para o livro. Para propor outro, escreva o que pretende abaixo e carregue em Adicionar.",
-      scope: "Pode marcar várias orientações para o conteúdo do livro. Para indicar um tema específico ou limitar os assuntos a abordar, escreva abaixo e carregue em Adicionar.",
-      structure: "Pode marcar várias formas de organizar o livro. Se preferir outra estrutura, descreva-a abaixo e carregue em Adicionar.",
-      viewpoints: "Pode marcar várias perspetivas a incluir no livro. Para propor outra voz ou ponto de vista, escreva abaixo e carregue em Adicionar.",
-      qualityCriteria: "Pode marcar várias qualidades que deseja para o livro. Se houver algo mais que considere importante, escreva abaixo e carregue em Adicionar.",
-      coverStyle: "Pode marcar vários estilos para inspirar a capa. Se tiver outro estilo em mente, descreva-o abaixo e carregue em Adicionar.",
-      coverPalette: "Pode marcar várias combinações de cores para a capa. Para propor outras cores, escreva o que pretende abaixo e carregue em Adicionar.",
-      coverComposition: "Pode marcar várias ideias para dispor o título e a ilustração na capa. Se tiver outra ideia, descreva-a abaixo e carregue em Adicionar.",
-    },
-    it: {
-      audience: "Puoi selezionare più gruppi di lettori. Se hai in mente un altro pubblico, scrivilo qui sotto e premi Aggiungi.",
-      purpose: "Puoi selezionare più obiettivi per il libro. Per proporne un altro, scrivi ciò che desideri qui sotto e premi Aggiungi.",
-      scope: "Puoi selezionare più direzioni per il contenuto del libro. Per indicare un tema preciso o delimitare gli argomenti da trattare, scrivi qui sotto e premi Aggiungi.",
-      structure: "Puoi selezionare più modi di organizzare il libro. Se preferisci un’altra struttura, descrivila qui sotto e premi Aggiungi.",
-      viewpoints: "Puoi selezionare più prospettive da includere nel libro. Per proporre un’altra voce o un altro punto di vista, scrivilo qui sotto e premi Aggiungi.",
-      qualityCriteria: "Puoi selezionare più qualità che desideri per il libro. Se c’è qualcos’altro a cui tieni, scrivilo qui sotto e premi Aggiungi.",
-      coverStyle: "Puoi selezionare più stili a cui ispirare la copertina. Se hai in mente un altro stile, descrivilo qui sotto e premi Aggiungi.",
-      coverPalette: "Puoi selezionare più combinazioni di colori per la copertina. Per proporre altri colori, scrivi ciò che desideri qui sotto e premi Aggiungi.",
-      coverComposition: "Puoi selezionare più idee per disporre il titolo e l’illustrazione sulla copertina. Se hai un’altra idea, descrivila qui sotto e premi Aggiungi.",
-    },
-    pl: {
-      audience: "Możesz zaznaczyć kilka grup czytelników. Jeśli masz na myśli innych odbiorców, wpisz ich poniżej i wybierz Dodaj.",
-      purpose: "Możesz zaznaczyć kilka celów książki. Aby zaproponować inny cel, opisz go poniżej i wybierz Dodaj.",
-      scope: "Możesz zaznaczyć kilka kierunków dla treści książki. Aby wskazać konkretny temat lub zawęzić zakres, opisz to poniżej i wybierz Dodaj.",
-      structure: "Możesz zaznaczyć kilka sposobów uporządkowania książki. Jeśli wolisz inną strukturę, opisz ją poniżej i wybierz Dodaj.",
-      viewpoints: "Możesz zaznaczyć kilka perspektyw do uwzględnienia w książce. Aby zaproponować inny głos lub punkt widzenia, wpisz go poniżej i wybierz Dodaj.",
-      qualityCriteria: "Możesz zaznaczyć kilka cech, na których zależy Ci w książce. Jeśli coś jeszcze jest dla Ciebie ważne, napisz o tym poniżej i wybierz Dodaj.",
-      coverStyle: "Możesz zaznaczyć kilka stylów jako inspirację dla okładki. Jeśli masz na myśli inny styl, opisz go poniżej i wybierz Dodaj.",
-      coverPalette: "Możesz zaznaczyć kilka zestawień kolorów na okładkę. Aby zaproponować inne kolory, wpisz je poniżej i wybierz Dodaj.",
-      coverComposition: "Możesz zaznaczyć kilka pomysłów na ułożenie tytułu i ilustracji na okładce. Jeśli masz inny pomysł, opisz go poniżej i wybierz Dodaj.",
-    },
-  };
-  const instructionPreviewCopy = {
-    en: ['View all', 'selected'], ro: ['Vezi toate', 'selectate'],
-    fr: ['Tout voir', 'sélectionnés'], de: ['Alle anzeigen', 'ausgewählt'],
-    es: ['Ver todas', 'seleccionadas'], pt: ['Ver todas', 'selecionadas'],
-    it: ['Mostra tutte', 'selezionate'], pl: ['Zobacz wszystkie', 'wybrano'],
-  };
-  const instructionHints = {
-    en: ["Who is the book for?", "What should the book achieve?", "What should it cover?", "How should it be organized?", "Whose perspectives should it include?", "What standards should it meet?"],
-    ro: ["Cui îi este destinată cartea?", "Ce vrei să realizeze cartea?", "Ce ar trebui să acopere?", "Cum ar trebui organizată?", "Ale cui perspective vrei să incluzi?", "Ce standarde ar trebui să respecte?"],
-    fr: ["À qui s’adresse le livre ?", "Quel est le but du livre ?", "Que doit-il couvrir ?", "Comment doit-il être organisé ?", "Quels points de vue inclure ?", "Quels critères doit-il respecter ?"],
-    de: ["Für wen ist das Buch gedacht?", "Was soll das Buch erreichen?", "Was soll es abdecken?", "Wie soll es aufgebaut sein?", "Welche Sichtweisen sollen einfließen?", "Welche Standards soll es erfüllen?"],
-    es: ["¿Para quién es el libro?", "¿Qué debe lograr el libro?", "¿Qué debe abarcar?", "¿Cómo debe organizarse?", "¿Qué perspectivas debe incluir?", "¿Qué criterios debe cumplir?"],
-    pt: ["A quem se destina o livro?", "Que objetivo deve cumprir?", "O que deve abranger?", "Como deve ser organizado?", "Que perspetivas deve incluir?", "Que critérios deve cumprir?"],
-    it: ["A chi si rivolge il libro?", "Qual è il suo obiettivo?", "Che cosa deve trattare?", "Come deve essere organizzato?", "Quali punti di vista includere?", "Quali criteri deve rispettare?"],
-    pl: ["Dla kogo jest książka?", "Jaki jest cel książki?", "Co ma obejmować?", "Jak ją uporządkować?", "Czyje perspektywy uwzględnić?", "Jakie standardy ma spełniać?"],
-  };
-  const instructionLabels = {
-    en: ["Audience", "Purpose", "Scope", "Structure", "Viewpoints to include", "Quality criteria"],
-    fr: ["Public cible", "Objectif", "Périmètre", "Structure", "Points de vue à inclure", "Critères de qualité"],
-    de: ["Zielgruppe", "Zweck", "Umfang", "Struktur", "Einzubeziehende Perspektiven", "Qualitätskriterien"],
-    es: ["Público objetivo", "Objetivo", "Alcance", "Estructura", "Perspectivas que incluir", "Criterios de calidad"],
-    pt: ["Público-alvo", "Objetivo", "Âmbito", "Estrutura", "Perspetivas a incluir", "Critérios de qualidade"],
-    it: ["Pubblico di riferimento", "Obiettivo", "Ambito", "Struttura", "Punti di vista da includere", "Criteri di qualità"],
-    ro: ["Public țintă", "Scop", "Subiecte și limite", "Structură", "Perspective de inclus", "Criterii de calitate"],
-    pl: ["Grupa docelowa", "Cel", "Zakres", "Struktura", "Perspektywy do uwzględnienia", "Kryteria jakości"],
-  };
-  const descriptionCopy = {
-    en: ["Book description", "What is the book about? Describe the main topic, central idea, or story."],
-    ro: ["Descrierea cărții", "Despre ce este cartea? Descrie subiectul, ideea centrală sau povestea."],
-    fr: ["Description du livre", "De quoi parle le livre ? Décrivez le sujet, l’idée centrale ou l’histoire."],
-    de: ["Beschreibung des Buches", "Worum geht es im Buch? Beschreiben Sie das Thema, die zentrale Idee oder die Handlung."],
-    es: ["Descripción del libro", "¿De qué trata el libro? Describe el tema, la idea central o la historia."],
-    pt: ["Descrição do livro", "Sobre o que é o livro? Descreva o tema, a ideia central ou a história."],
-    it: ["Descrizione del libro", "Di cosa parla il libro? Descrivi il tema, l’idea centrale o la storia."],
-    pl: ["Opis książki", "O czym jest książka? Opisz temat, główną ideę lub fabułę."],
-  };
-  // Rows follow instructionFields: audience, purpose, scope, structure, viewpoints, quality.
-  const instructionOptions = {
-    en: [
-      ["General readers", "Beginners", "Students", "Professionals and specialists", "Children", "Teenagers", "Educators", "Researchers"],
-      ["Explain a topic", "Teach a practical skill", "Explore and compare ideas", "Tell a story", "Introduce a debate", "Document an experience", "Present research", "Support a decision"],
-      ["Focused topic", "Introductory overview", "In-depth treatment", "Broad survey", "Foundational concepts", "Practical applications", "Recent developments", "Selected examples"],
-      ["Thematic chapters", "Step-by-step guide", "Chronological narrative", "Case studies", "Questions and answers", "Problem and solution", "Theory and practice", "Essays and reflections"],
-      ["Multiple perspectives", "Expert and practitioner perspectives", "Experiences of affected people", "Historical and contemporary perspectives", "Interdisciplinary perspectives", "Different cultural contexts", "Critical perspectives", "Policy and ethics"],
-      ["Clear and accessible writing", "Factual accuracy and reliable sources", "Practical examples", "Balanced analysis", "Consistent terminology", "Transparent citations", "Clear argumentation", "Useful chapter summaries"],
-    ],
-    ro: [
-      ["Public larg", "Începători", "Elevi și studenți", "Profesioniști și specialiști", "Copii", "Adolescenți", "Cadre didactice", "Cercetători"],
-      ["Explicarea unui subiect", "Predarea unei abilități practice", "Explorarea și compararea ideilor", "Spunerea unei povești", "Introducerea unei dezbateri", "Documentarea unei experiențe", "Prezentarea unei cercetări", "Sprijinirea unei decizii"],
-      ["Subiect bine delimitat", "Privire de ansamblu introductivă", "Tratare aprofundată", "Panoramă amplă", "Concepte fundamentale", "Aplicații practice", "Evoluții recente", "Exemple selectate"],
-      ["Capitole tematice", "Ghid pas cu pas", "Narațiune cronologică", "Studii de caz", "Întrebări și răspunsuri", "Problemă și soluție", "Teorie și practică", "Eseuri și reflecții"],
-      ["Perspective diverse", "Perspective ale experților și practicienilor", "Experiențele persoanelor afectate", "Perspective istorice și contemporane", "Perspective interdisciplinare", "Contexte culturale diferite", "Perspective critice", "Politici publice și etică"],
-      ["Limbaj clar și accesibil", "Acuratețe factuală și surse credibile", "Exemple practice", "Analiză echilibrată", "Terminologie consecventă", "Citări transparente", "Argumentare clară", "Rezumate utile pe capitole"],
-    ],
-    fr: [
-      ["Grand public", "Débutants", "Étudiants", "Professionnels et spécialistes", "Enfants", "Adolescents", "Enseignants", "Chercheurs"],
-      ["Expliquer un sujet", "Enseigner une compétence pratique", "Explorer et comparer des idées", "Raconter une histoire", "Introduire un débat", "Documenter une expérience", "Présenter une recherche", "Éclairer une décision"],
-      ["Sujet précis", "Vue d’ensemble introductive", "Étude approfondie", "Panorama général", "Notions fondamentales", "Applications pratiques", "Évolutions récentes", "Exemples choisis"],
-      ["Chapitres thématiques", "Guide pas à pas", "Récit chronologique", "Études de cas", "Questions et réponses", "Problème et solution", "Théorie et pratique", "Essais et réflexions"],
-      ["Points de vue variés", "Experts et praticiens", "Expériences des personnes concernées", "Perspectives historiques et contemporaines", "Perspectives interdisciplinaires", "Contextes culturels variés", "Perspectives critiques", "Politiques publiques et éthique"],
-      ["Écriture claire et accessible", "Exactitude et sources fiables", "Exemples pratiques", "Analyse équilibrée", "Terminologie cohérente", "Références transparentes", "Argumentation claire", "Résumés utiles par chapitre"],
-    ],
-    de: [
-      ["Allgemeines Publikum", "Einsteiger", "Lernende und Studierende", "Fachleute", "Kinder", "Jugendliche", "Lehrkräfte", "Forschende"],
-      ["Ein Thema erklären", "Eine praktische Fertigkeit vermitteln", "Ideen erkunden und vergleichen", "Eine Geschichte erzählen", "Eine Debatte einführen", "Eine Erfahrung dokumentieren", "Forschung vorstellen", "Eine Entscheidung unterstützen"],
-      ["Eng umrissenes Thema", "Einführender Überblick", "Vertiefte Betrachtung", "Breiter Überblick", "Grundbegriffe", "Praktische Anwendungen", "Neuere Entwicklungen", "Ausgewählte Beispiele"],
-      ["Thematische Kapitel", "Schritt-für-Schritt-Anleitung", "Chronologische Erzählung", "Fallstudien", "Fragen und Antworten", "Problem und Lösung", "Theorie und Praxis", "Essays und Reflexionen"],
-      ["Vielfältige Perspektiven", "Fachleute und Praktiker", "Erfahrungen betroffener Personen", "Historische und heutige Sichtweisen", "Interdisziplinäre Perspektiven", "Unterschiedliche kulturelle Kontexte", "Kritische Perspektiven", "Politik und Ethik"],
-      ["Klare und verständliche Sprache", "Sachliche Genauigkeit und verlässliche Quellen", "Praxisbeispiele", "Ausgewogene Analyse", "Einheitliche Terminologie", "Nachvollziehbare Quellenangaben", "Klare Argumentation", "Nützliche Kapitelzusammenfassungen"],
-    ],
-    es: [
-      ["Público general", "Principiantes", "Estudiantes", "Profesionales y especialistas", "Niños", "Adolescentes", "Docentes", "Investigadores"],
-      ["Explicar un tema", "Enseñar una habilidad práctica", "Explorar y comparar ideas", "Contar una historia", "Introducir un debate", "Documentar una experiencia", "Presentar una investigación", "Orientar una decisión"],
-      ["Tema específico", "Panorama introductorio", "Análisis en profundidad", "Panorama amplio", "Conceptos fundamentales", "Aplicaciones prácticas", "Avances recientes", "Ejemplos seleccionados"],
-      ["Capítulos temáticos", "Guía paso a paso", "Narración cronológica", "Estudios de caso", "Preguntas y respuestas", "Problema y solución", "Teoría y práctica", "Ensayos y reflexiones"],
-      ["Perspectivas diversas", "Expertos y profesionales", "Experiencias de las personas afectadas", "Perspectivas históricas y actuales", "Perspectivas interdisciplinarias", "Contextos culturales diversos", "Perspectivas críticas", "Políticas públicas y ética"],
-      ["Redacción clara y accesible", "Precisión y fuentes fiables", "Ejemplos prácticos", "Análisis equilibrado", "Terminología coherente", "Citas transparentes", "Argumentación clara", "Resúmenes útiles por capítulo"],
-    ],
-    pt: [
-      ["Público geral", "Principiantes", "Estudantes", "Profissionais e especialistas", "Crianças", "Adolescentes", "Docentes", "Investigadores"],
-      ["Explicar um tema", "Ensinar uma competência prática", "Explorar e comparar ideias", "Contar uma história", "Introduzir um debate", "Documentar uma experiência", "Apresentar uma investigação", "Apoiar uma decisão"],
-      ["Tema específico", "Visão introdutória", "Abordagem aprofundada", "Panorama abrangente", "Conceitos fundamentais", "Aplicações práticas", "Desenvolvimentos recentes", "Exemplos selecionados"],
-      ["Capítulos temáticos", "Guia passo a passo", "Narrativa cronológica", "Estudos de caso", "Perguntas e respostas", "Problema e solução", "Teoria e prática", "Ensaios e reflexões"],
-      ["Perspetivas diversas", "Especialistas e profissionais", "Experiências das pessoas afetadas", "Perspetivas históricas e atuais", "Perspetivas interdisciplinares", "Contextos culturais distintos", "Perspetivas críticas", "Políticas públicas e ética"],
-      ["Escrita clara e acessível", "Rigor factual e fontes fiáveis", "Exemplos práticos", "Análise equilibrada", "Terminologia coerente", "Citações transparentes", "Argumentação clara", "Resumos úteis por capítulo"],
-    ],
-    it: [
-      ["Pubblico generale", "Principianti", "Studenti", "Professionisti e specialisti", "Bambini", "Adolescenti", "Docenti", "Ricercatori"],
-      ["Spiegare un tema", "Insegnare una competenza pratica", "Esplorare e confrontare idee", "Raccontare una storia", "Introdurre un dibattito", "Documentare un’esperienza", "Presentare una ricerca", "Orientare una decisione"],
-      ["Tema circoscritto", "Panoramica introduttiva", "Trattazione approfondita", "Panoramica ampia", "Concetti fondamentali", "Applicazioni pratiche", "Sviluppi recenti", "Esempi selezionati"],
-      ["Capitoli tematici", "Guida passo passo", "Narrazione cronologica", "Casi di studio", "Domande e risposte", "Problema e soluzione", "Teoria e pratica", "Saggi e riflessioni"],
-      ["Prospettive diverse", "Esperti e professionisti", "Esperienze delle persone coinvolte", "Prospettive storiche e contemporanee", "Prospettive interdisciplinari", "Contesti culturali diversi", "Prospettive critiche", "Politiche pubbliche ed etica"],
-      ["Scrittura chiara e accessibile", "Accuratezza e fonti affidabili", "Esempi pratici", "Analisi equilibrata", "Terminologia coerente", "Citazioni trasparenti", "Argomentazione chiara", "Sintesi utili per capitolo"],
-    ],
-    pl: [
-      ["Szeroka publiczność", "Początkujący", "Uczniowie i studenci", "Specjaliści", "Dzieci", "Młodzież", "Nauczyciele", "Badacze"],
-      ["Wyjaśnić temat", "Nauczyć praktycznej umiejętności", "Omówić i porównać idee", "Opowiedzieć historię", "Wprowadzić do debaty", "Udokumentować doświadczenie", "Przedstawić badania", "Pomóc w podjęciu decyzji"],
-      ["Wąski temat", "Przegląd wprowadzający", "Dogłębne omówienie", "Szeroki przegląd", "Podstawowe pojęcia", "Zastosowania praktyczne", "Najnowsze osiągnięcia", "Wybrane przykłady"],
-      ["Rozdziały tematyczne", "Poradnik krok po kroku", "Narracja chronologiczna", "Studia przypadków", "Pytania i odpowiedzi", "Problem i rozwiązanie", "Teoria i praktyka", "Eseje i refleksje"],
-      ["Różne perspektywy", "Eksperci i praktycy", "Doświadczenia osób, których dotyczy temat", "Perspektywy historyczne i współczesne", "Perspektywy interdyscyplinarne", "Różne konteksty kulturowe", "Perspektywy krytyczne", "Polityka publiczna i etyka"],
-      ["Jasny i przystępny język", "Rzetelność i wiarygodne źródła", "Praktyczne przykłady", "Wyważona analiza", "Spójna terminologia", "Przejrzyste cytowania", "Jasna argumentacja", "Przydatne podsumowania rozdziałów"],
-    ],
-  };
 
   const escape = (value) => String(value ?? "").replace(/[&<>'"]/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;" })[character]);
   const params = () => new URLSearchParams(location.search);
-  const language = () => supportedLanguages.some((item) => item.code === document.documentElement.lang) ? document.documentElement.lang : "en";
   const activeBook = () => book;
   const field = (label, name, type = "text", wide = false, placeholder = "", required = false, extraClass = "") => `<label class="form-field${wide ? " form-field-wide" : ""}${extraClass ? ` ${extraClass}` : ""}"><span>${escape(label)}</span><input type="${type}" name="${name}" placeholder="${escape(placeholder)}"${required ? " required" : ""}></label>`;
   const textarea = (label, name, placeholder, required = false, extraClass = "", maxLength) => `<label class="form-field form-field-wide${extraClass ? ` ${extraClass}` : ""}"><span>${escape(label)}</span><textarea name="${name}" placeholder="${escape(placeholder)}"${maxLength ? ` maxlength="${maxLength}"` : ""}${required ? " required" : ""}></textarea></label>`;
   const coverFields = ["coverStyle", "coverPalette", "coverComposition"];
   const pickerFields = [...instructionFields, ...coverFields];
   // Empty selections intentionally mean automatic art direction based on the book.
-  const coverCopy = {
-    en: ["Book cover", "Optional. AI uses the title, subject and book instructions. Leave the options empty to let it choose.", "Visual style", "Color palette", "Composition", "Choose a style, or let AI decide", "Choose colors, or let AI decide", "Guide the layout, or let AI decide", "Your cover description", "Describe imagery, symbols, mood, elements to include or avoid…"],
-    ro: ["Coperta cărții", "Opțional. AI folosește titlul, subiectul și indicațiile cărții. Lasă opțiunile necompletate pentru alegere automată.", "Stil vizual", "Paletă de culori", "Compoziție", "Alege stilul sau lasă AI să decidă", "Alege culorile sau lasă AI să decidă", "Indică aranjarea sau lasă AI să decidă", "Descrierea copertei", "Descrie imagini, simboluri, atmosferă, elemente de inclus sau de evitat…"],
-    fr: ["Couverture du livre", "Facultatif. L’IA utilise le titre, le sujet et les consignes. Sans sélection, elle choisit automatiquement.", "Style visuel", "Palette de couleurs", "Composition", "Choisissez un style ou laissez faire l’IA", "Choisissez les couleurs ou laissez faire l’IA", "Guidez la composition ou laissez faire l’IA", "Votre description", "Décrivez les images, symboles, l’ambiance et les éléments à inclure ou éviter…"],
-    de: ["Buchcover", "Optional. Die KI nutzt Titel, Thema und Buchvorgaben. Ohne Auswahl entscheidet sie automatisch.", "Visueller Stil", "Farbpalette", "Komposition", "Stil wählen oder der KI überlassen", "Farben wählen oder der KI überlassen", "Anordnung wählen oder der KI überlassen", "Coverbeschreibung", "Beschreiben Sie Motive, Symbole, Stimmung und gewünschte oder unerwünschte Elemente…"],
-    es: ["Portada del libro", "Opcional. La IA usa el título, el tema y las instrucciones. Sin selección, elige automáticamente.", "Estilo visual", "Paleta de colores", "Composición", "Elige un estilo o deja decidir a la IA", "Elige colores o deja decidir a la IA", "Guía el diseño o deja decidir a la IA", "Descripción de la portada", "Describe imágenes, símbolos, ambiente y elementos que incluir o evitar…"],
-    pt: ["Capa do livro", "Opcional. A IA usa o título, o tema e as instruções. Sem seleção, escolhe automaticamente.", "Estilo visual", "Paleta de cores", "Composição", "Escolha um estilo ou deixe a IA decidir", "Escolha cores ou deixe a IA decidir", "Oriente a composição ou deixe a IA decidir", "Descrição da capa", "Descreva imagens, símbolos, ambiente e elementos a incluir ou evitar…"],
-    it: ["Copertina del libro", "Facoltativo. L’IA usa titolo, tema e istruzioni. Senza selezioni sceglie automaticamente.", "Stile visivo", "Palette di colori", "Composizione", "Scegli lo stile o lascia decidere all’IA", "Scegli i colori o lascia decidere all’IA", "Indica la composizione o lascia decidere all’IA", "Descrizione della copertina", "Descrivi immagini, simboli, atmosfera ed elementi da includere o evitare…"],
-    pl: ["Okładka książki", "Opcjonalnie. AI używa tytułu, tematu i wskazówek. Bez wyboru dobiera opcje automatycznie.", "Styl wizualny", "Paleta kolorów", "Kompozycja", "Wybierz styl lub pozostaw wybór AI", "Wybierz kolory lub pozostaw wybór AI", "Określ układ lub pozostaw wybór AI", "Opis okładki", "Opisz obrazy, symbole, nastrój i elementy do uwzględnienia lub pominięcia…"],
-  };
-  const coverOptions = {
-    en: ["Minimalist;Editorial illustration;Geometric;Abstract;Botanical;Vintage;Scientific;Literary", "Warm earth tones;Cool blue and teal;Forest green;Black and white;Soft pastels;Rich jewel tones;High contrast", "Large title;Central illustration;Symbolic motif;Framed composition;Generous negative space;Full-bleed illustration"],
-    ro: ["Minimalist;Ilustrație editorială;Geometric;Abstract;Botanic;Vintage;Științific;Literar", "Tonuri calde de pământ;Albastru și turcoaz;Verde de pădure;Alb și negru;Pasteluri delicate;Culori intense;Contrast puternic", "Titlu mare;Ilustrație centrală;Motiv simbolic;Compoziție în ramă;Spațiu liber generos;Ilustrație pe toată coperta"],
-    fr: ["Minimaliste;Illustration éditoriale;Géométrique;Abstrait;Botanique;Vintage;Scientifique;Littéraire", "Tons terre chauds;Bleu et turquoise;Vert forêt;Noir et blanc;Pastels doux;Couleurs intenses;Contraste élevé", "Grand titre;Illustration centrale;Motif symbolique;Composition encadrée;Espace libre généreux;Illustration pleine page"],
-    de: ["Minimalistisch;Editorial-Illustration;Geometrisch;Abstrakt;Botanisch;Vintage;Wissenschaftlich;Literarisch", "Warme Erdtöne;Blau und Türkis;Waldgrün;Schwarzweiß;Sanfte Pastelltöne;Kräftige Farben;Starker Kontrast", "Großer Titel;Zentrale Illustration;Symbolisches Motiv;Gerahmte Komposition;Viel Freiraum;Randfüllende Illustration"],
-    es: ["Minimalista;Ilustración editorial;Geométrico;Abstracto;Botánico;Vintage;Científico;Literario", "Tonos tierra cálidos;Azul y turquesa;Verde bosque;Blanco y negro;Pasteles suaves;Colores intensos;Alto contraste", "Título grande;Ilustración central;Motivo simbólico;Composición enmarcada;Espacio libre amplio;Ilustración a sangre"],
-    pt: ["Minimalista;Ilustração editorial;Geométrico;Abstrato;Botânico;Vintage;Científico;Literário", "Tons terra quentes;Azul e turquesa;Verde floresta;Preto e branco;Pastéis suaves;Cores intensas;Alto contraste", "Título grande;Ilustração central;Motivo simbólico;Composição emoldurada;Espaço livre amplo;Ilustração de ponta a ponta"],
-    it: ["Minimalista;Illustrazione editoriale;Geometrico;Astratto;Botanico;Vintage;Scientifico;Letterario", "Toni caldi della terra;Blu e turchese;Verde bosco;Bianco e nero;Pastelli delicati;Colori intensi;Alto contrasto", "Titolo grande;Illustrazione centrale;Motivo simbolico;Composizione incorniciata;Ampio spazio libero;Illustrazione a tutta pagina"],
-    pl: ["Minimalistyczny;Ilustracja redakcyjna;Geometryczny;Abstrakcyjny;Botaniczny;Vintage;Naukowy;Literacki", "Ciepłe kolory ziemi;Błękit i turkus;Leśna zieleń;Czerń i biel;Delikatne pastele;Intensywne kolory;Silny kontrast", "Duży tytuł;Centralna ilustracja;Motyw symboliczny;Kompozycja w ramie;Dużo wolnej przestrzeni;Ilustracja do krawędzi"],
-  };
-  const coverUploadCopy = {
-    en: ["Use your own cover image", "Create with AI or upload your image.", "Choose an image", "Remove image", "Your chosen cover", "This image will be used as your cover. Remove it to create a new one instead.", "Choose a PNG, JPG or WebP image that opens correctly.", "Choose an image no larger than 10 MB.", "Preparing your image…", "PNG, JPG or WebP, up to 10 MB. Your image will be used as it is."],
-    ro: ["Folosește o imagine proprie pentru copertă", "Creează coperta cu AI sau încarcă o imagine.", "Alege o imagine", "Elimină imaginea", "Coperta aleasă", "Această imagine va fi folosită drept copertă. Elimin-o dacă vrei să creăm o copertă nouă.", "Alege o imagine PNG, JPG sau WebP care se deschide corect.", "Alege o imagine de cel mult 10 MB.", "Se pregătește imaginea…", "PNG, JPG sau WebP, până la 10 MB. Imaginea va fi folosită ca atare."],
-    fr: ["Utiliser votre propre image de couverture", "Créez avec l’IA ou importez votre image.", "Choisir une image", "Retirer l’image", "Votre couverture", "Cette image sera utilisée comme couverture. Retirez-la pour créer une nouvelle couverture.", "Choisissez une image PNG, JPG ou WebP qui s’ouvre correctement.", "Choisissez une image de 10 Mo maximum.", "Préparation de votre image…", "PNG, JPG ou WebP, jusqu’à 10 Mo. Votre image sera utilisée telle quelle."],
-    de: ["Ein eigenes Coverbild verwenden", "Mit KI erstellen oder ein eigenes Bild hochladen.", "Bild auswählen", "Bild entfernen", "Ihr ausgewähltes Cover", "Dieses Bild wird als Cover verwendet. Entfernen Sie es, wenn ein neues Cover erstellt werden soll.", "Wählen Sie ein PNG-, JPG- oder WebP-Bild, das sich öffnen lässt.", "Wählen Sie ein Bild mit höchstens 10 MB.", "Ihr Bild wird vorbereitet…", "PNG, JPG oder WebP, bis zu 10 MB. Ihr Bild wird unverändert verwendet."],
-    es: ["Usar tu propia imagen de portada", "Crea con IA o sube tu imagen.", "Elegir una imagen", "Quitar imagen", "Tu portada elegida", "Esta imagen se usará como portada. Quítala si quieres que creemos una nueva.", "Elige una imagen PNG, JPG o WebP que se abra correctamente.", "Elige una imagen de hasta 10 MB.", "Preparando tu imagen…", "PNG, JPG o WebP, hasta 10 MB. Tu imagen se usará tal cual."],
-    pt: ["Usar uma imagem sua para a capa", "Crie com IA ou carregue a sua imagem.", "Escolher uma imagem", "Remover imagem", "A capa escolhida", "Esta imagem será usada como capa. Remova-a se quiser que seja criada uma nova.", "Escolha uma imagem PNG, JPG ou WebP que abra corretamente.", "Escolha uma imagem com até 10 MB.", "A preparar a sua imagem…", "PNG, JPG ou WebP, até 10 MB. A sua imagem será usada tal como está."],
-    it: ["Usa una tua immagine per la copertina", "Crea con l’IA o carica la tua immagine.", "Scegli un’immagine", "Rimuovi immagine", "La copertina scelta", "Questa immagine sarà usata come copertina. Rimuovila se vuoi crearne una nuova.", "Scegli un’immagine PNG, JPG o WebP che si apra correttamente.", "Scegli un’immagine di massimo 10 MB.", "Preparazione dell’immagine…", "PNG, JPG o WebP, fino a 10 MB. La tua immagine sarà usata così com’è."],
-    pl: ["Użyj własnego obrazu na okładkę", "Stwórz z AI lub prześlij swój obraz.", "Wybierz obraz", "Usuń obraz", "Wybrana okładka", "Ten obraz zostanie użyty jako okładka. Usuń go, jeśli chcesz utworzyć nową.", "Wybierz obraz PNG, JPG lub WebP, który otwiera się poprawnie.", "Wybierz obraz o rozmiarze do 10 MB.", "Przygotowywanie obrazu…", "PNG, JPG lub WebP, do 10 MB. Twój obraz zostanie użyty bez zmian."],
-  };
   function coverUpload(lang, panelId) {
     const upload = coverUploadCopy[lang];
     return `<div class="cover-upload">
@@ -610,7 +294,6 @@
     }
   }
   const pageHero = (kicker, title, lead = "") => `<section class="workflow-hero"><div><p class="eyebrow">${escape(kicker)}</p><h1 title="${escape(title)}">${escape(title)}</h1></div>${lead ? `<p class="lead">${escape(lead)}</p>` : ""}</section>`;
-  const backLabels = { en: "Back to book", fr: "Retour au livre", de: "Zurück zum Buch", es: "Volver al libro", pt: "Voltar ao livro", it: "Torna al libro", ro: "Înapoi la carte", pl: "Powrót do książki" };
   const backToBook = (book, lang) => {
     const href = book && ScriptaBookView.model(book, lang).href;
     return href ? `<nav class="workflow-back"><a class="button button-quiet" href="${escape(href)}">${escape(backLabels[lang])}</a></nav>` : "";
@@ -618,7 +301,6 @@
   const bookWorkflowHeader = (title, book, lang) => `<div class="book-workflow-header"><p class="eyebrow">${escape(title)}</p>${backToBook(book, lang)}</div>`;
   const workflowCover = (presentation, className) => `<img class="${className}" data-book-cover data-book-id="${escape(presentation.id)}" ${presentation.thumbnail ? `src="${escape(presentation.thumbnail)}"` : ""} alt="" decoding="async">`;
   const agreementTerms = (words) => `<p>${escape(words.contractIntro)}</p><ol>${words.contractItems.map(item => `<li>${escape(item)}</li>`).join("")}</ol><a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener noreferrer">${escape(words.contractLink)}</a>`;
-  const submitLabels = {en:'Submit proposal',ro:'Trimite propunerea',fr:'Soumettre la proposition',de:'Vorschlag einreichen',es:'Enviar propuesta',pt:'Enviar proposta',it:'Invia proposta',pl:'Prześlij propozycję'};
   function prepareContributionForm(form, lang) {
     const words=text[lang], section=document.createElement('section');
     section.className='inline-contribution-agreement';
@@ -679,26 +361,15 @@
         await ScriptaContributionBridge.deleteDraftFiles(params().get('draft')).catch(()=>{});
       }
       return submitted;
-    } catch(error) {status.textContent=error.message;return false;}
+    } catch(error) {status.textContent=await ScriptaContributionBridge.submissionError(error.message);return false;}
   }
   // This URL remains a read-only destination for existing agreement links.
   // Contributions are submitted exclusively from their original form.
   function renderAgreement(lang) {
     const words=text[lang],draft=readDraft();
     document.title=`${words.contractTitle} · ScriptaHub`;
-    root.innerHTML=`${pageHero("ScriptaHub",words.contractTitle)}${draft?`<nav class="workflow-back"><a class="button button-quiet" href="${escape(draft.returnUrl)}">${escape(agreementSteps[lang][1])}</a></nav>`:''}<section class="agreement-page"><div class="contribution-agreement">${agreementTerms(words)}</div></section>`;
+    root.innerHTML=`${pageHero("ScriptaHub",words.contractTitle)}${draft?`<nav class="workflow-back"><a class="button button-quiet" href="${escape(draft.returnUrl)}">${escape(backToContribution[lang])}</a></nav>`:''}<section class="agreement-page"><div class="contribution-agreement">${agreementTerms(words)}</div></section>`;
   }
-
-  const proposalLabels = {
-    en: ["Propose a derived book", "Build on this book with a new direction, audience or perspective.", "What should the derived book retain, change or add?", "Describe the new purpose, audience, scope and relationship to the source book.", "Suggest an animation", "This book has no animation yet. Help shape its introduction.", "Improve this presentation", "What would make this book introduction clearer or more compelling?", "Your suggestion", "Suggest the opening, distinctive ideas, visual approach or changes to a scene; include a timestamp if useful."],
-    ro: ["Propune o carte derivată", "Pornește de la această carte cu o nouă direcție, perspectivă sau un alt public.", "Ce ar trebui păstrat, schimbat sau adăugat?", "Descrie scopul, publicul, conținutul și legătura cu această carte.", "Propune o animație", "Această carte nu are încă o animație. Ajută la conturarea prezentării.", "Îmbunătățește prezentarea", "Cum ar putea această introducere să fie mai clară sau mai convingătoare?", "Sugestia ta", "Propune deschiderea, ideile distinctive, stilul vizual sau modificarea unei scene; indică momentul dacă este util."],
-    fr: ["Proposer un livre dérivé", "Développez ce livre pour un nouveau public, une autre direction ou perspective.", "Que faut-il conserver, modifier ou ajouter ?", "Décrivez l’objectif, le public, le périmètre et le lien avec le livre source.", "Proposer une animation", "Ce livre n’a pas encore d’animation. Aidez à concevoir son introduction.", "Améliorer cette présentation", "Comment rendre cette introduction plus claire ou plus convaincante ?", "Votre suggestion", "Proposez une ouverture, des idées distinctives, une approche visuelle ou une modification de scène ; précisez le moment si utile."],
-    de: ["Ein abgeleitetes Buch vorschlagen", "Entwickeln Sie dieses Buch für eine neue Zielgruppe, Richtung oder Perspektive weiter.", "Was soll erhalten, geändert oder ergänzt werden?", "Beschreiben Sie Zweck, Zielgruppe, Umfang und Bezug zum Ausgangsbuch.", "Eine Animation vorschlagen", "Dieses Buch hat noch keine Animation. Gestalten Sie seine Einführung mit.", "Diese Präsentation verbessern", "Wie könnte diese Bucheinführung klarer oder überzeugender werden?", "Ihr Vorschlag", "Schlagen Sie einen Einstieg, besondere Ideen, eine Bildsprache oder Szenenänderungen vor; nennen Sie bei Bedarf einen Zeitpunkt."],
-    es: ["Proponer un libro derivado", "Desarrolla este libro con otra dirección, público o perspectiva.", "¿Qué debería conservar, cambiar o añadir?", "Describe el propósito, público, alcance y relación con el libro original.", "Proponer una animación", "Este libro aún no tiene animación. Ayuda a diseñar su introducción.", "Mejorar esta presentación", "¿Cómo podría esta introducción ser más clara o convincente?", "Tu sugerencia", "Propón la apertura, ideas distintivas, enfoque visual o cambios en una escena; indica el momento si resulta útil."],
-    pt: ["Propor um livro derivado", "Desenvolva este livro para outro público, direção ou perspectiva.", "O que deve ser mantido, alterado ou acrescentado?", "Descreva o objetivo, público, âmbito e relação com o livro original.", "Propor uma animação", "Este livro ainda não tem animação. Ajude a criar a sua introdução.", "Melhorar esta apresentação", "Como tornar esta introdução mais clara ou convincente?", "A sua sugestão", "Sugira a abertura, ideias distintivas, abordagem visual ou alterações numa cena; indique o momento se for útil."],
-    it: ["Proponi un libro derivato", "Sviluppa questo libro per un nuovo pubblico, una direzione o una prospettiva diversa.", "Cosa dovrebbe conservare, cambiare o aggiungere?", "Descrivi scopo, pubblico, ambito e rapporto con il libro di origine.", "Proponi un’animazione", "Questo libro non ha ancora un’animazione. Aiuta a idearne l’introduzione.", "Migliora questa presentazione", "Come rendere questa introduzione più chiara o convincente?", "Il tuo suggerimento", "Proponi l’apertura, idee distintive, stile visivo o modifiche a una scena; indica il momento se utile."],
-    pl: ["Zaproponuj książkę pochodną", "Rozwiń tę książkę dla nowych odbiorców, w nowym kierunku lub z innej perspektywy.", "Co należy zachować, zmienić lub dodać?", "Opisz cel, odbiorców, zakres i związek z książką źródłową.", "Zaproponuj animację", "Ta książka nie ma jeszcze animacji. Pomóż zaplanować jej wprowadzenie.", "Ulepsz tę prezentację", "Jak uczynić to wprowadzenie jaśniejszym lub bardziej przekonującym?", "Twoja sugestia", "Zaproponuj początek, wyróżniające idee, oprawę wizualną lub zmiany sceny; w razie potrzeby podaj czas."],
-  };
 
   function creationData(form, lang) {
     const data = new FormData(form);
@@ -716,28 +387,6 @@
     if (data.has("description")) data.set("prompt", [description, ...sections].join("\n\n"));
     return data;
   }
-  const creationCopy = {
-    en: {
-      title: "Create a book", manuscript: "Upload a manuscript", prompt: "Generate with AI",
-      manuscriptHint: "Publish a PDF or DOCX manuscript. Adjust its presentation and earn credits after publication.",
-      promptHint: "Describe your book and give the AI editorial direction. Generation uses credits.",
-      layout: "Reader layout", sourceLayout: "Standard reader layout", reflow: "Fit tables and images to the screen",
-      typography: "Typography", sourceType: "Standard reader typography", readable: "Use reader-friendly spacing and type size",
-      displayedTitle: "Display title (optional)", creditCost: count => `Cost to generate: ${count} ${count === 1 ? 'credit' : 'credits'}`,
-      unavailable: "The credit cost is unavailable. Reload to try again.", loading: "Loading credit cost…",
-      sendManuscript: "Submit manuscript", sendPrompt: "Generate book",
-    },
-    ro: {
-      title: "Creează o carte", manuscript: "Încarcă un manuscris", prompt: "Generează cu AI",
-      manuscriptHint: "Publică un manuscris PDF sau DOCX. Ajustează afișarea și primești credite după publicare.",
-      promptHint: "Descrie cartea și dă-i modelului indicații editoriale. Generarea consumă credite.",
-      layout: "Afișarea în cititor", sourceLayout: "Aranjare standard", reflow: "Adaptează tabelele și imaginile la ecran",
-      typography: "Tipografie", sourceType: "Tipografie standard", readable: "Folosește caractere și spațiere pentru citire pe ecran",
-      displayedTitle: "Titlu afișat (opțional)", creditCost: count => `Cost de generare: ${count} ${count === 1 ? 'credit' : 'credite'}`,
-      unavailable: "Costul în credite nu este disponibil. Reîncarcă pagina.", loading: "Se încarcă costul în credite…",
-      sendManuscript: "Trimite manuscrisul", sendPrompt: "Generează cartea",
-    }
-  };
   const costNotice = (form, lang, key) => {
     const copy = creationCopy[lang] || creationCopy.en;
     const notice = form.querySelector('[data-creation-cost]');
@@ -751,10 +400,9 @@
         if (!response.ok) throw Error();
         cost = (await response.json())[key];
         if (!Number.isSafeInteger(cost) || cost < 0) throw Error();
-        notice.textContent = key === 'animationCost'
-          ? (lang === 'ro' ? `Costul sugestiei: ${cost} ${cost === 1 ? 'credit' : 'credite'}`
-            : `Suggestion cost: ${cost} ${cost === 1 ? 'credit' : 'credits'}`)
-          : copy.creditCost(cost);
+        const [generate, suggest, single, plural, few] = copy.costs;
+        const unit = i18n.plural(lang, cost, { one: single, few, other: plural });
+        notice.textContent = (key === 'animationCost' ? suggest : generate) + ': ' + cost + ' ' + unit;
         form.dataset.contributionReady = 'true';
       } catch {
         cost = undefined;
@@ -791,12 +439,8 @@
     });
   }
 
-  const bookLanguageLabels = {
-    en: "Book language", fr: "Langue du livre", de: "Buchsprache", es: "Idioma del libro",
-    pt: "Idioma do livro", it: "Lingua del libro", ro: "Limba cărții", pl: "Język książki",
-  };
-
   function renderCreate(lang) {
+    const draft = creationDraft(root);
     const words = text[lang], copy = creationCopy[lang] || creationCopy.en, fields = createFieldLabels[lang];
     const [descriptionLabel, descriptionHint] = descriptionCopy[lang];
     const kinds = ['manuscript','book-proposal'];
@@ -837,12 +481,17 @@
       form.querySelector('[type="submit"]').textContent = kind === 'manuscript' ? copy.sendManuscript : copy.sendPrompt;
       const cost = kind === 'book-proposal' ? costNotice(form,lang,'promptBookCost') : null;
       if (form.elements.documents) showSelectedDocuments(form);
+      draft.restore(section);
       form.addEventListener('submit',async event => {
         event.preventDefault();
         if (section.hidden || form.dataset.contributionReady === 'false') return;
         const data = creationData(form,lang);
         if (cost) data.set('confirmedCost',String(cost.value()));
-        const received = await submitContribution(words.createSubject,[],lang,form,[],data,kind);
+        const picker = document.querySelector('[data-language-select]');
+        if (picker) picker.disabled = true;
+        let received;
+        try { received = await submitContribution(words.createSubject,[],lang,form,[],data,kind); }
+        finally { if (picker) picker.disabled = false; }
         if (!received?.duplicateOf && (received?.bookId || received?.state === 'waiting_for_input_guard')) {
           const destination = new URL('account/dashboard.html',siteRoot);
           destination.search = new URLSearchParams({lang,tab:'books',...(received.bookId ? { book:received.bookId } : {})});
@@ -853,7 +502,7 @@
         }
       });
     }
-    selectMode('manuscript');
+    selectMode(draft.active || 'manuscript');
   }
 
   function renderFork(lang) {
@@ -885,20 +534,6 @@
     };
   }
 
-  const revisionLabels = {
-    en: ['Propose changes', 'Annotate passages', 'General changes', 'Describe broader edits to the book, such as a new section or a revised chapter.'],
-    ro: ['Propune modificări', 'Adnotează pasaje', 'Modificări generale', 'Descrie schimbările de ansamblu, de exemplu o secțiune nouă sau rescrierea unui capitol.'],
-    fr: ['Proposer des modifications', 'Annoter des passages', 'Modifications générales', 'Décrivez les changements d’ensemble, par exemple une nouvelle section ou la révision d’un chapitre.'],
-    de: ['Änderungen vorschlagen', 'Textstellen kommentieren', 'Allgemeine Änderungen', 'Beschreibe größere Änderungen, etwa einen neuen Abschnitt oder ein überarbeitetes Kapitel.'],
-    es: ['Proponer cambios', 'Anotar pasajes', 'Cambios generales', 'Describe cambios amplios, como una sección nueva o la revisión de un capítulo.'],
-    pt: ['Propor alterações', 'Anotar passagens', 'Alterações gerais', 'Descreva alterações mais amplas, como uma nova secção ou a revisão de um capítulo.'],
-    it: ['Proponi modifiche', 'Annota i passaggi', 'Modifiche generali', 'Descrivi interventi più ampi, come una nuova sezione o la revisione di un capitolo.'],
-    pl: ['Zaproponuj zmiany', 'Dodaj uwagi do fragmentów', 'Zmiany ogólne', 'Opisz szersze zmiany, na przykład nową sekcję lub przeredagowanie rozdziału.'],
-  };
-  const changeCoverLabels = {
-    en:'Change the cover', ro:'Schimbă coperta', fr:'Modifier la couverture', de:'Cover ändern',
-    es:'Cambiar la portada', pt:'Alterar a capa', it:'Cambia la copertina', pl:'Zmień okładkę',
-  };
   function renderRevisionProposal(book, lang) {
     const words = text[lang];
     const [title, annotate, general, generalHint] = revisionLabels[lang];
@@ -962,7 +597,7 @@
       });
       import('./suggest.js?v=book-styles-1').then(({renderSuggest}) => {
         if (editor.isConnected) return renderSuggest({root:editor,form,book,lang,siteRoot,words});
-      }).catch(() => { editor.textContent = 'Could not open the annotation editor. Reload to try again.'; });
+      }).catch(() => { editor.textContent = annotationError[lang]; });
     }
     form.onsubmit = async event => {
       event.preventDefault();
@@ -981,7 +616,7 @@
 
   async function renderAnnotationRecheck(book,lang) {
     const [{dashboardText}, {renderSuggest}] = await Promise.all([
-      import('./dashboard-copy.js?v=edition-recheck-1'), import('./suggest.js?v=book-styles-1'),
+      import('./dashboard-copy.js'), import('./suggest.js?v=book-styles-1'),
     ]);
     const t = key => dashboardText(lang,key);
     const title = t('Confirm correction');
@@ -1079,10 +714,6 @@
     });
   }
 
-  const editionLanguageLabels = {
-    en:'Edition language', ro:'Limba ediției', fr:'Langue de l’édition', de:'Sprache der Ausgabe',
-    es:'Idioma de la edición', pt:'Idioma da edição', it:'Lingua dell’edizione', pl:'Język wydania',
-  };
   function editionDownloads(book, edition, lang) {
     const words = text[lang], readingWords = ScriptaReading.labels[lang];
     const languages = [...new Set([...Object.keys(edition.pdf || {}), ...Object.keys(edition.readers || {})])]
@@ -1176,7 +807,7 @@
 
   async function renderCollaborators(lang) {
     const [{dashboardText}, {creditedEditions, revealCollaboratorManagement}] = await Promise.all([
-      import(new URL("assets/dashboard-copy.js?v=published-contributions-1", siteRoot)),
+      import(new URL("assets/dashboard-copy.js", siteRoot)),
       import(new URL("assets/book-collaborators.js", siteRoot)),
     ]);
     const book = activeBook(), words = text[lang], title = dashboardText(lang, "Collaborators");

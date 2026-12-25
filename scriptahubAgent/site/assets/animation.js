@@ -1,18 +1,13 @@
+import { currentLanguage as lang } from './i18n/languages.js';
+import { words } from './i18n/locales/animation.js';
+import { shared } from './i18n/shared.js';
+import { localizePlayer } from './i18n/player.js';
+localizePlayer();
+document.addEventListener('scriptahub:language', event => localizePlayer(event.detail.language));
 (() => {
   'use strict';
   const context = document.getElementById("book-context");
-  const root = new URL('../', document.currentScript.src);
-  const words = {
-    en: { back: 'Back to book', loading: 'Loading the presentation…', error: 'The presentation could not load. Reload this page to try again.', preview: 'Narrated presentation' },
-    ro: { back: 'Înapoi la carte', loading: 'Se încarcă prezentarea…', error: 'Prezentarea nu s-a încărcat. Reîncarcă pagina pentru a încerca din nou.', preview: 'Prezentare cu narațiune' },
-    fr: { back: 'Retour au livre', loading: 'Chargement de la présentation…', error: 'La présentation n’a pas pu être chargée. Rechargez la page pour réessayer.', preview: 'Présentation commentée' },
-    de: { back: 'Zurück zum Buch', loading: 'Präsentation wird geladen…', error: 'Die Präsentation konnte nicht geladen werden. Laden Sie die Seite erneut.', preview: 'Präsentation mit Kommentar' },
-    es: { back: 'Volver al libro', loading: 'Cargando la presentación…', error: 'No se pudo cargar la presentación. Vuelve a cargar la página.', preview: 'Presentación narrada' },
-    pt: { back: 'Voltar ao livro', loading: 'A carregar a apresentação…', error: 'Não foi possível carregar a apresentação. Recarregue a página.', preview: 'Apresentação narrada' },
-    it: { back: 'Torna al libro', loading: 'Caricamento della presentazione…', error: 'Impossibile caricare la presentazione. Ricarica la pagina.', preview: 'Presentazione narrata' },
-    pl: { back: 'Powrót do książki', loading: 'Ładowanie prezentacji…', error: 'Nie udało się załadować prezentacji. Odśwież stronę.', preview: 'Prezentacja z narracją' }
-  };
-  const lang = () => words[document.documentElement.lang] ? document.documentElement.lang : 'en';
+  const root = new URL('../', import.meta.url);
   const url = (file, language=lang()) => { const u=new URL(file,root);u.searchParams.set('lang',language);return u.href; };
   const book = context ? JSON.parse(context.textContent) : globalThis.SCRIPTA_COLLECTION?.books?.find(b => b.id === document.body.dataset.animationBook);
   if(!book?.animation)return;
@@ -36,7 +31,7 @@
   document.body.prepend(shell);
   shell.querySelector('[data-create-link]').href=new URL('create/index.html',root).href;
   const player = shell.querySelector('shf-player');
-  player.lang=book.animation.language;player.setAttribute('aria-label',(book.title.en || Object.values(book.title).find(Boolean))+' · Animation');
+  player.lang=book.animation.language;
   let startTimer;
   const cancelStart=()=>{startRequested=false;clearInterval(startTimer);player.pause();};
   shell.querySelectorAll('[data-animation-back]').forEach(back=>back.addEventListener('click',cancelStart));
@@ -47,7 +42,10 @@
   function localize() {
     if(!book||!player)return;
     const w=words[lang()];
-    document.title=(book.title[lang()]||(book.title.en || Object.values(book.title).find(Boolean)))+' · Animation · ScriptaHub';
+    const title = book.title[lang()] || book.title.en || Object.values(book.title)[0];
+    const label = title + ' · ' + shared.Animation[lang()];
+    player.setAttribute('aria-label',label);
+    document.title = label + ' · ScriptaHub';
     for(const node of document.querySelectorAll('[data-animation-text]'))node.textContent=w[node.dataset.animationText];
     document.querySelectorAll('[data-animation-back]').forEach(back=>{back.href=url((book.editions[lang()] || book.editions.en || Object.values(book.editions)[0]).book);back.setAttribute('aria-label',w.back);});
     const status=document.querySelector('[data-animation-status]');status.textContent=loadError?w.error:loaded?'':w.loading;status.hidden=loaded&&!loadError;

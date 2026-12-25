@@ -12,6 +12,8 @@ import { defaultPoints } from '../points-policy.mjs';
 import { resolveSubmissionActor } from '../identity.mjs';
 import { inspectSubmission, removeScanInput } from '../inputGuard-scan.mjs';
 
+const documentMetrics = [{ index: 0, pages: 4, words: 800, repeated: 0, transitions: 3, linked: 3,
+  replacements: 0, form: 0, illustrated: 0, empty: 0 }];
 process.env.SCRIPTA_RECORD_KEY = 'test-record-key-0123456789abcdef0123456789';
 
 test('duplicate submissions keep only a receipt that follows the original contribution', async t => {
@@ -36,7 +38,7 @@ test('duplicate submissions keep only a receipt that follows the original contri
   const scanIds = [];
   await processQuarantine({ dataDir, store, policy: defaultPoints, queue: 'add-books', inspect: true,
     lock: process.platform === 'linux' ? undefined : async (_file, callback) => callback(),
-    scan: async (_directory, record) => { scanIds.push(record.id); return { state: 'passed', findings: [] }; },
+    scan: async (_directory, record) => { scanIds.push(record.id); return { state: 'passed', documentMetrics, findings: [] }; },
     resolveActor: async () => user });
   assert.deepEqual(scanIds, [originalId]);
   const immediateId = randomUUID();
@@ -130,14 +132,14 @@ test('inputGuard keeps uploads and text out of tasks, database and downloads unt
     : async (filename, callback) => { await fs.stat(path.dirname(filename)); return callback(); };
   const scan = async (_directory, record) => ({
     [rejectedId]: { state: 'rejected', findings: [{ state: 'rejected', index: 0, reason: 'macros' }, { state: 'rejected', index: 1, reason: 'password-protected' }] },
-    [reviewId]: { state: 'review', findings: [{ state: 'review', field: 'titles', reason: 'graphic_violence', range: { start: 11, end: 26 } }] },
-    [manualRejectId]: { state: 'review', findings: [{ state: 'review', field: 'titles', reason: 'graphic_violence', range: { start: 0, end: 7 } }] },
+    [reviewId]: { state: 'review', documentMetrics, findings: [{ state: 'review', field: 'titles', reason: 'graphic_violence', range: { start: 11, end: 26 } }] },
+    [manualRejectId]: { state: 'review', documentMetrics, findings: [{ state: 'review', field: 'titles', reason: 'graphic_violence', range: { start: 0, end: 7 } }] },
     [unreadableId]: { state: 'review', findings: [{ state: 'review', index: 0, reason: 'inspection-incomplete' }] },
-    [visualId]: { state: 'review', findings: [{ state: 'review', index: 0, page: 2, reason: 'visual-review-required', detail: 'uncertain-image-score', category: 'graphic_violence' },
+    [visualId]: { state: 'review', documentMetrics, findings: [{ state: 'review', index: 0, page: 2, reason: 'visual-review-required', detail: 'uncertain-image-score', category: 'graphic_violence' },
       {state:'review',index:0, page:3, reason:'classification-uncertain', detail:'uncertain-text-score', category:'sexually_explicit',
         score:0.295177, range:{start:5400,end:6200}, excerpt:fragment}] },
     [slowId]: { state: 'pending' },
-  })[record.id] ?? { state: 'passed', findings: [] };
+  })[record.id] ?? { state: 'passed', documentMetrics, findings: [] };
   const args = { dataDir, store, policy: defaultPoints, queue: 'add-books', inspect: true, lock, scan, resolveActor: async id => ({ id }) };
   let after = null;
   const reported = [];
@@ -149,7 +151,7 @@ test('inputGuard keeps uploads and text out of tasks, database and downloads unt
   const visual = reported.find(item => item.submissionId === visualId);
   assert.equal(visual.state, 'review');
   assert.equal(visual.findings[0].page, 2);
-  assert.match(visual.findings[1].message, /MiniLM score 0.295/);
+  assert.match(visual.findings[1].message, /Classification score 0.295/);
   assert.ok(!JSON.stringify(reported).includes(fragment));
   assert.match(visual.findings[0].message, /inconclusive.*Possible graphic violence/);
   const blocked = reported.find(item => item.submissionId === rejectedId);
@@ -300,7 +302,7 @@ test('inputGuard keeps uploads and text out of tasks, database and downloads unt
   assert.equal((await details(readyId)).state, 'accepted');
   for (const id of [lockedId, unavailableId]) assert.equal((await details(id)).state, 'waiting_for_input_guard');
   assert.equal((await processQuarantine({ ...args, scan: async (directory, record) => record.id === slowId
-    ? { state: 'passed', findings: [] } : scan(directory, record) })).deferred, 0);
+    ? { state: 'passed', documentMetrics, findings: [] } : scan(directory, record) })).deferred, 0);
   for (const id of [lockedId, unavailableId]) assert.equal((await details(id)).state, 'accepted');
   assert.equal(store.db.prepare('SELECT state FROM changes WHERE id=?').get(slowId).state, 'accepted');
 });
@@ -394,7 +396,7 @@ test('admission reconciles interrupted inbox links and policy changes', async t 
   const describe = () => describeScanPolicy({ revision: 'technical-editorial-v1', analysisId: process.env.INPUT_GUARD_ANALYSIS_ID });
   let reject = false;
   const scan = (directory, record) => inspectSubmission(directory, record, async input => input.action === 'describe' ? describe() :
-    sealScanResult(input.identity, { state: reject ? 'rejected' : 'passed', findings: reject ? [{ index: 0, state: 'rejected', reason: 'format-mismatch' }] : [], pendingChecks: [] }));
+    sealScanResult(input.identity, { documentMetrics, state: reject ? 'rejected' : 'passed', findings: reject ? [{ index: 0, state: 'rejected', reason: 'format-mismatch' }] : [], pendingChecks: [] }));
   const args = { dataDir, store, queue: 'add-books', policy: {}, inspect: true, lock: async (_file, callback) => callback(), resolveActor: async () => owner, scan };
   const a = await fixture();
   assert.equal((await processQuarantine({ ...args, describe: async () => ({ ...describe(), analysisId: 'b'.repeat(64) }) })).deferred, 1);

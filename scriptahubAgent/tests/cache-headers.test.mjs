@@ -60,8 +60,8 @@ test('legal URLs deliver the unified header and their own content without the ca
   t.after(() => close(server));
   const base = `http://127.0.0.1:${server.address().port}${mount}/legal/`;
   for (const [page, title] of Object.entries({
-    terms: 'Terms of use', privacy: 'Privacy notice', cookies: 'Cookies and local storage',
-    notice: 'Legal notice', ai: 'AI transparency',
+    terms: 'Termeni de utilizare', privacy: 'Notă de confidențialitate', cookies: 'Module cookie și stocare locală',
+    notice: 'Informații legale', ai: 'Transparență AI',
   })) {
     const response = await fetch(`${base}${page}.html?lang=ro`);
     assert.equal(response.status, 200);

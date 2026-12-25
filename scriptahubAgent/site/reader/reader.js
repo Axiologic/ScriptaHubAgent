@@ -1,3 +1,8 @@
+import { readerMessages } from '../assets/i18n/locales/reader.js';
+import { labels as bookLabels } from '../assets/i18n/locales/content-v2.js';
+import { controlText, nextTheme, themeTitle } from '../assets/i18n/controls.js';
+import { i18n, selectedLanguage, saveLanguage } from '../assets/i18n/languages.js';
+import { homeLabels, accountLabels } from '../assets/i18n/locales/common.js';
 const CDN = {
   pdf: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/pdf.min.mjs',
   pdfWorker: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/pdf.worker.min.mjs',
@@ -45,22 +50,36 @@ downloadLink.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentCo
 originalLink.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3h7v7m0-7L10 14M10 3H3v18h18v-7"/></svg>';
 
 const query = new URLSearchParams(window.location.search);
+const uiLanguage = i18n.resolve(query.get('lang'), query.get('language'), selectedLanguage());
+document.documentElement.lang = uiLanguage;
+const translate = i18n.dictionary(readerMessages);
+const t = (key, values) => translate(uiLanguage, key, values);
+const pageLabel = (page, total) => t('Page') + ' ' + page + ' ' + t('of {total}', { total });
+const aliases = { 'Next reading page':'Next page', 'Previous reading page':'Previous page' };
+for (const node of app.querySelectorAll('[aria-label]')) {
+  const name = node.getAttribute('aria-label');
+  const label = name === 'Download PDF' ? bookLabels[uiLanguage][2] : t(controlText(uiLanguage, aliases[name] || name));
+  node.setAttribute('aria-label', label);
+  if (node.title) node.title = label;
+}
+fitButton.textContent = t('Fit width');
+statusNode.textContent = t('Finding the best available edition…');
+loading.querySelector('p').textContent = t('Preparing your reading edition…');
+document.querySelector('.reader-page-label').firstChild.textContent = t('Page') + ' ';
 const homeLink = document.querySelector('[data-reader-home]');
 if (homeLink) {
-  const labels = { en: 'Home', fr: 'Accueil', de: 'Startseite', es: 'Inicio', pt: 'Início', it: 'Home', ro: 'Acasă', pl: 'Strona główna' };
-  const language = query.get('lang') || document.documentElement.lang || 'en';
-  const chosen = Object.hasOwn(labels, language) ? language : 'en';
+  const labels = homeLabels;
+  const chosen = uiLanguage;
   homeLink.href = new URL(`../index.html?lang=${chosen}`, location.href).href;
   homeLink.title = labels[chosen];
   homeLink.setAttribute('aria-label', labels[chosen]);
 }
 const validTypes = ['html', 'epub', 'pdf'];
-const themeOrder = ['light', 'orange', 'nord', 'dark', 'dark-orange'];
 const preferenceKey = 'axiologic-reader:preferences:v1';
 const siteThemeKey = 'scripta-site-theme';
 const sourceFromParam = (name) => query.get(name) ? new URL(query.get(name), window.location.href).href : '';
 const supplied = Object.fromEntries([...validTypes, 'audio'].map((type) => [type, sourceFromParam(type)]));
-const title = query.get('title') || 'ScriptaHub Reader';
+const title = query.get('title') || 'ScriptaHub · ' + t('Reader');
 const readingMode = query.get('mode') === 'ten-minute' ? 'ten-minute' : 'full';
 const sourceId = query.get('id') || supplied.html || supplied.epub || supplied.pdf || title;
 const progressKey = `axiologic-reader:progress:v1:${sourceId}`;
@@ -89,11 +108,10 @@ function configureLanguageSelector(context) {
     const preferred = reading.locale(query.get('language'));
     const historicalEdition = query.get('pdf')?.match(/\/edition-files\/edition-(\d+)\//);
     downloadLink.download = reading.pdfDownloadName(reading.localized(book.title, preferred), historicalEdition?.[1]);
-    const uiLanguage = reading.locale(query.get('lang') || preferred);
     const format = query.get('format') || (readingMode === 'ten-minute' ? 'short' : 'read');
     const words = reading.labels[uiLanguage];
     document.documentElement.lang = uiLanguage;
-    languageSelect.setAttribute('aria-label', 'Language');
+    languageSelect.setAttribute('aria-label', words.language);
     languageSelect.innerHTML = supportedLanguages.map(({ code, name }) => `<option value="${escapeHtml(code)}"${code === uiLanguage ? ' selected' : ''}>${escapeHtml(name)}</option>`).join('');
     languageWrap.hidden = false;
     const notice = document.querySelector('[data-reader-translation-notice]');
@@ -107,7 +125,7 @@ function configureLanguageSelector(context) {
       const url = reading.readingUrl(book, languageSelect.value, format, languageSelect.value, new URL('../', location.href), preferred);
       if (url && query.get('view') === 'suggest') url.searchParams.set('view', 'suggest');
       if (url) {
-        try { localStorage.setItem('scripta-language', languageSelect.value); } catch { /* Storage is optional. */ }
+        saveLanguage(languageSelect.value);
         window.location.href = url.href;
       }
       else languageSelect.value = uiLanguage;
@@ -151,11 +169,11 @@ function savePreferences() {
 }
 
 function setStatus(message, location = '') {
-  statusNode.textContent = message;
-  locationNode.textContent = location;
+  statusNode.textContent = t(message);
+  locationNode.textContent = t(location);
 }
 
-function showLoading(message = 'Preparing your reading edition…') {
+function showLoading(message = t('Preparing your reading edition…')) {
   loading.hidden = false;
   loading.querySelector('p').textContent = message;
 }
@@ -164,7 +182,7 @@ function hideLoading() { loading.hidden = true; }
 
 function showError(message) {
   loading.hidden = true;
-  stage.innerHTML = `<div class="reader-error"><p>${escapeHtml(message)}</p>${state.source ? `<p><a href="${escapeAttribute(state.source)}" target="_blank" rel="noreferrer">Open the original file instead →</a></p>` : ''}</div>`;
+  stage.innerHTML = `<div class="reader-error"><p>${escapeHtml(t(message))}</p>${state.source ? `<p><a href="${escapeAttribute(state.source)}" target="_blank" rel="noreferrer">${escapeHtml(t('Open the original file'))} →</a></p>` : ''}</div>`;
   setStatus('This edition could not be opened here.');
 }
 
@@ -251,11 +269,11 @@ function setControls(type) {
   readingControls.hidden = type === 'pdf';
   zoomControls.hidden = type !== 'pdf';
   textControls.hidden = type === 'pdf';
-  formatNode.textContent = type === 'epub'
+  formatNode.textContent = t(type === 'epub'
     ? 'Reflowable EPUB edition'
     : type === 'html'
       ? readingMode === 'ten-minute' ? 'Adaptable 10-minute synthesis' : 'Adaptable web edition'
-      : 'PDF edition';
+      : 'PDF edition');
 }
 
 function updateReadingProgress(position, page, total) {
@@ -263,7 +281,7 @@ function updateReadingProgress(position, page, total) {
   const safeTotal = Math.max(1, Math.round(Number(total) || 1));
   const safePage = Math.max(1, Math.min(safeTotal, Math.round(Number(page) || Math.ceil(safePosition * safeTotal) || 1)));
   seekInput.value = String(safePosition * 100);
-  virtualPageNode.textContent = `Page ${safePage} of ${safeTotal}`;
+  virtualPageNode.textContent = pageLabel(safePage, safeTotal);
   readingPreviousButton.disabled = safePosition <= 0;
   readingNextButton.disabled = safePosition >= .9999;
   return { position: safePosition, page: safePage, total: safeTotal };
@@ -290,8 +308,7 @@ function applyTheme() {
     ? '<path d="M20.5 13a8.5 8.5 0 0 1-9.5-9.5A8.5 8.5 0 1 0 20.5 13Z"/>'
     : '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5"/>';
   themeButton.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icon}</svg>`;
-  const names = { light: 'Light Green', orange: 'Light Orange', nord: 'Light Linen', dark: 'Dark Green', 'dark-orange': 'Dark Orange' };
-  themeButton.title = `${names[appearance]} · Switch to ${names[themeOrder[(themeOrder.indexOf(appearance) + 1) % themeOrder.length]]}`;
+  themeButton.title = themeTitle(uiLanguage, appearance);
   themeButton.setAttribute('aria-label', themeButton.title);
   postHtmlFrameSettings();
   if (state.type === 'epub' && state.epub.rendition) {
@@ -367,7 +384,7 @@ function prepareBookDocument(sourceDocument, sourceUrl, embeddedBookCsp) {
 }
 
 async function renderHtml(url) {
-  showLoading('Loading the adaptable web edition…');
+  showLoading(t('Loading {format}…', {format:'HTML'}));
   if (isLocalFilePreview || new URL(url).protocol === 'file:') {
     renderLocalHtml(url);
     return;
@@ -421,7 +438,7 @@ async function renderHtml(url) {
   const restore = Number(state.progress.htmlPosition) || 0;
   scrollRoot.scrollTop = Math.max(0, (scrollRoot.scrollHeight - scrollRoot.clientHeight) * restore);
   setStatus(restore ? 'Resumed where you left off.' : 'Reading position is saved on this device.',
-    restore ? `${Math.round(restore * 100)}% read` : 'Beginning');
+    restore ? `${Math.round(restore * 100)}%` : 'Beginning');
   updateHtmlProgress(restore, scrollRoot);
   highlightAnnotationPassage(content);
   book.addEventListener('scroll', scheduleHtmlSave, { passive: true });
@@ -441,7 +458,7 @@ function renderLocalHtml(url) {
     postHtmlFrameSettings(true);
     hideLoading();
     const restored = Number(state.progress.htmlPosition) || 0;
-    setStatus(restored > 0 ? 'Resumed where you left off.' : 'Reading position is saved on this device.', restored > 0 ? `${Math.round(restored * 100)}% read` : 'Beginning');
+    setStatus(restored > 0 ? 'Resumed where you left off.' : 'Reading position is saved on this device.', restored > 0 ? `${Math.round(restored * 100)}%` : 'Beginning');
   }, { once: true });
 }
 
@@ -516,7 +533,7 @@ function scheduleHtmlSave() {
     const position = available > 0 ? root.scrollTop / available : 0;
     saveProgress({ htmlPosition: Math.max(0, Math.min(1, position)) });
     const metrics = updateHtmlProgress(position, root);
-    setStatus('Reading position saved.', `${Math.round(metrics.position * 100)}% · Page ${metrics.page} of ${metrics.total}`);
+    setStatus('Reading position saved.', `${Math.round(metrics.position * 100)}% · ${pageLabel(metrics.page, metrics.total)}`);
   }, 180);
 }
 
@@ -542,7 +559,7 @@ function loadScript(url, timeout = 10000) {
 }
 
 async function renderEpub(url) {
-  showLoading('Loading the reflowable EPUB edition…');
+  showLoading(t('Loading {format}…', {format:'EPUB'}));
   if (!window.JSZip) await loadScript(CDN.jszip);
   if (!window.ePub) await loadScript(CDN.epub);
   stage.innerHTML = '<div class="reader-epub" data-reader-epub></div>';
@@ -557,17 +574,17 @@ async function renderEpub(url) {
   state.epub.rendition.on('relocated', (location) => {
     const progress = state.epub.book.locations?.length() ? state.epub.book.locations.percentageFromCfi(location.start?.cfi) : location.start?.percentage;
     saveProgress({ epubCfi: location.start?.cfi, epubPosition: Number.isFinite(progress) ? progress : undefined });
-    const label = Number.isFinite(progress) ? `${Math.round(progress * 100)}% read` : 'Position saved';
+    const label = Number.isFinite(progress) ? `${Math.round(progress * 100)}%` : 'Reading position saved.';
     updateReadingProgress(progress, Math.round((progress || 0) * 100) + 1, 101);
     setStatus('Reading position saved.', label);
   });
-  if (state.progress.epubCfi) setStatus('Resumed where you left off.', state.progress.epubPosition ? `${Math.round(state.progress.epubPosition * 100)}% read` : '');
+  if (state.progress.epubCfi) setStatus('Resumed where you left off.', state.progress.epubPosition ? `${Math.round(state.progress.epubPosition * 100)}%` : '');
   else setStatus('Reading position is saved on this device.', 'Beginning');
   hideLoading();
 }
 
 async function renderPdf(url) {
-  showLoading('Loading the PDF edition…');
+  showLoading(t('Loading {format}…', {format:'PDF'}));
   if (isLocalFilePreview || new URL(url).protocol === 'file:') {
     renderNativePdf(url);
     hideLoading();
@@ -581,7 +598,7 @@ async function renderPdf(url) {
   state.pdf.document = await pdfjsLib.getDocument({ url }).promise;
   state.pdf.page = Math.min(Math.max(1, Number(state.progress.pdfPage) || 1), state.pdf.document.numPages);
   pageInput.max = state.pdf.document.numPages;
-  pageTotal.textContent = `of ${state.pdf.document.numPages}`;
+  pageTotal.textContent = t('of {total}', {total:state.pdf.document.numPages});
   await renderPdfPage(state.pdf.page);
   hideLoading();
 }
@@ -617,7 +634,7 @@ async function renderPdfPage(pageNumber) {
   pageInput.value = requestedPage;
   previousButton.disabled = requestedPage <= 1;
   nextButton.disabled = requestedPage >= pdf.numPages;
-  const location = `Page ${requestedPage} of ${pdf.numPages}`;
+  const location = pageLabel(requestedPage, pdf.numPages);
   const resumed = requestedPage === Number(state.progress.pdfPage);
   saveProgress({ pdfPage: requestedPage });
   seekInput.value = String(pdf.numPages > 1 ? ((requestedPage - 1) / (pdf.numPages - 1)) * 100 : 0);
@@ -641,7 +658,7 @@ function renderNativePdfPage(pageNumber) {
   const frame = document.createElement('iframe');
   frame.className = 'reader-native-pdf';
   frame.src = source.href;
-  frame.title = `${title}, PDF page ${requestedPage}`;
+  frame.title = `${title}, PDF · ${t('Page')} ${requestedPage}`;
   stage.replaceChildren(frame);
   state.pdf.page = requestedPage;
   pageInput.value = requestedPage;
@@ -649,7 +666,7 @@ function renderNativePdfPage(pageNumber) {
   nextButton.disabled = false;
   saveProgress({ pdfPage: requestedPage });
   seekInput.value = '0';
-  setStatus('This PDF has no adaptable HTML edition available.', `Page ${requestedPage}`);
+  setStatus('This PDF has no adaptable HTML edition available.', `${t('Page')} ${requestedPage}`);
 }
 
 function setupAudio(url) {
@@ -664,7 +681,7 @@ function setupAudio(url) {
 }
 
 function resetProgress() {
-  if (!window.confirm('Start this edition from the beginning? Your saved position will be cleared.')) return;
+  if (!window.confirm(t('Start this edition from the beginning? Your saved position will be cleared.'))) return;
   state.progress = {};
   try { window.localStorage.removeItem(progressKey); } catch { /* Storage is optional. */ }
   if (state.type === 'pdf') renderPdfPage(1);
@@ -691,7 +708,7 @@ function bindControls() {
   sizeButton.addEventListener('click', resetDisplay);
   fitButton.addEventListener('click', () => { state.pdf.fit = true; renderPdfPage(state.pdf.page); });
   themeButton.addEventListener('click', () => {
-    const next = themeOrder[(themeOrder.indexOf(sharedSiteTheme()) + 1) % themeOrder.length];
+    const next = nextTheme(sharedSiteTheme());
     saveSharedSiteTheme(next);
     state.preferences.theme = next.startsWith('dark') ? 'night' : 'paper';
     applyTheme();
@@ -711,12 +728,12 @@ function bindControls() {
     const position = Math.max(0, Math.min(1, Number(event.data.position) || 0));
     const metrics = updateReadingProgress(position, event.data.page, event.data.total);
     saveProgress({ htmlPosition: metrics.position });
-    setStatus('Reading position saved.', `${Math.round(metrics.position * 100)}% · Page ${metrics.page} of ${metrics.total}`);
+    setStatus('Reading position saved.', `${Math.round(metrics.position * 100)}% · ${pageLabel(metrics.page, metrics.total)}`);
   });
 }
 
 async function start() {
-  document.title = `${title} · Reader · ScriptaHub`;
+  document.title = `${title} · ${t('Reader')} · ScriptaHub`;
   titleNode.textContent = title;
   backLink.href = usableBackHref();
   applyTheme();
@@ -755,20 +772,20 @@ async function start() {
         console.error('Reader could not load the PDF fallback.', pdfError);
       }
     }
-    showError(error?.message || 'This edition could not be loaded.');
+    showError(error?.message === 'The HTML edition could not be displayed.' ? error.message : 'This edition could not be loaded.');
   }
 }
 
 start().catch((error) => {
   console.error('Reader could not start.', error);
-  showError(error?.message || 'The reader could not be started.');
+  showError('The reader could not be started.');
 });
 
 // Keep account navigation available without loading the catalogue application shell.
 const readerAccount = document.querySelector('[data-reader-account]');
 if (readerAccount) {
-  const language = query.get('lang') || 'en';
-  const labels = { en: 'My account', ro: 'Contul meu', fr: 'Mon compte', de: 'Mein Konto', es: 'Mi cuenta', pt: 'A minha conta', it: 'Il mio account', pl: 'Moje konto' };
+  const language = uiLanguage;
+  const labels = accountLabels;
   readerAccount.title = labels[language] || labels.en;
   readerAccount.setAttribute('aria-label', readerAccount.title);
   readerAccount.href = `../account/index.html?lang=${encodeURIComponent(language)}`;

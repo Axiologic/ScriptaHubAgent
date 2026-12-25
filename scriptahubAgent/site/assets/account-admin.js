@@ -1,33 +1,30 @@
+import { accountText as t } from './dashboard-copy.js';
 import { createPricingFields } from './account-pricing.js?v=stripe-units-1';
 import { pointsApi } from './account-points.js?v=credit-release-1';
 
 export async function mountAdministration(host, api = pointsApi, {creditPurchasesEnabled = false} = {}) {
-  const ro=document.documentElement.lang==='ro';
-  const t=(en,romanian)=>ro?romanian:en;
   const el=(tag,text,props={})=>Object.assign(document.createElement(tag),{textContent:text,...props});
   const form=el('form','',{className:'account-settings-form'});
-  const status=el('p',t('Loading credit settings…','Se încarcă regulile creditelor…'),{role:'status'});
+  const status=el('p',t("Loading credit settings…"),{role:'status'});
   const fields=new Map();
   const groups=[
-    [t('New users','Utilizatori noi'),[
-      ['initialCredits',t('Initial credits','Credite inițiale')],
-    ],t('Granted once when a user first uses ScriptaHub. To grant more credits to a specific user, open the Users tab.',
-      'Se acordă o singură dată, la prima utilizare a ScriptaHub. Pentru credite suplimentare, deschide fila Utilizatori.')],
-    [t('Contribution rewards','Recompense pentru contribuții'),[
-      ['bookReward',t('Published manuscript reward','Recompensă pentru manuscris publicat')],
-      ['correctionReward',t('Correction reward per collaborator and published edition','Recompensă pentru corecturi, per colaborator și ediție publicată')],
-    ],t('Rewards are awarded only after publication. All accepted corrections from one collaborator in an edition receive one reward.',
-      'Recompensele se acordă doar după publicare. Toate corecturile acceptate ale unui colaborator incluse într-o ediție primesc o singură recompensă.')],
-    [t('Processing costs in credits','Costuri de procesare în credite'),[
-      ['editionCost',t('New edition cost','Cost pentru ediție nouă')],
-      ['promptBookCost',t('AI book generation cost','Cost pentru generare carte cu AI')],
-      ['forkCost',t('Derived book cost','Cost pentru carte derivată')],
-      ['animationCost',t('Animation suggestion cost','Cost pentru sugestie de animație')],
+    [t("New users"),[
+      ['initialCredits',t("Initial credits")],
+    ],t("Granted once when a user first uses ScriptaHub. To grant more credits to a specific user, open the Users tab.")],
+    [t("Contribution rewards"),[
+      ['bookReward',t("Published manuscript reward")],
+      ['correctionReward',t("Correction reward per collaborator and published edition")],
+    ],t("Rewards are awarded only after publication. All accepted corrections from one collaborator in an edition receive one reward.")],
+    [t("Processing costs in credits"),[
+      ['editionCost',t("New edition cost")],
+      ['promptBookCost',t("AI book generation cost")],
+      ['forkCost',t("Derived book cost")],
+      ['animationCost',t("Animation suggestion cost")],
     ]],
-    [t('Expiration and notifications','Expirare și notificări'),[
-      ['rewardValidityDays',t('Reward validity in days (0: no expiration)','Valabilitatea recompensei în zile (0: fără expirare)')],
-      ['firstNoticeDays',t('First reminder, days before expiration (0: disabled)','Prima notificare, zile înainte de expirare (0: dezactivată)')],
-      ['lastNoticeDays',t('Last reminder, days before expiration (0: disabled)','Ultima notificare, zile înainte de expirare (0: dezactivată)')],
+    [t("Expiration and notifications"),[
+      ['rewardValidityDays',t("Reward validity in days (0: no expiration)")],
+      ['firstNoticeDays',t("First reminder, days before expiration (0: disabled)")],
+      ['lastNoticeDays',t("Last reminder, days before expiration (0: disabled)")],
     ]],
   ];
   for(const [title,definitions,note] of groups){
@@ -41,8 +38,8 @@ export async function mountAdministration(host, api = pointsApi, {creditPurchase
   }
   const pricing=creditPurchasesEnabled ? createPricingFields() : null;
   if(pricing)form.append(pricing.group);
-  const submit=el('button',t('Save','Salvează'),{type:'submit',className:'button button-quiet',disabled:true});
-  const reset=el('button',t('Reset','Reset'),{type:'button',className:'button button-quiet button-no-icon account-settings-reset',disabled:true});
+  const submit=el('button',t("Save"),{type:'submit',className:'button button-quiet',disabled:true});
+  const reset=el('button',t("Reset"),{type:'button',className:'button button-quiet button-no-icon account-settings-reset',disabled:true});
   const resetIcon=document.createElementNS('http://www.w3.org/2000/svg','svg');
   for(const [name,value] of Object.entries({viewBox:'0 0 24 24',fill:'none',stroke:'currentColor','stroke-width':'1.8','stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true',focusable:'false'}))resetIcon.setAttribute(name,value);
   const resetPath=document.createElementNS(resetIcon.namespaceURI,'path');
@@ -62,7 +59,7 @@ export async function mountAdministration(host, api = pointsApi, {creditPurchase
     event.preventDefault();if(pending || loading || (!pricing && !savedPolicy) || !form.reportValidity())return;
     const points=Object.fromEntries([...fields].map(([name,input])=>[name,input.valueAsNumber]));
     if(points.firstNoticeDays && points.lastNoticeDays>points.firstNoticeDays){
-      status.textContent=t('The first reminder must be at least as early as the last one.','Prima notificare trebuie să fie cel puțin la fel de devreme ca ultima.');return;
+      status.textContent=t("The first reminder must be at least as early as the last one.");return;
     }
     const price=pricing?.read();if(pricing && !price)return;
     pending=true;controls.forEach(input=>{input.disabled=true;});status.textContent='';let priceSaved=false;
@@ -76,11 +73,10 @@ export async function mountAdministration(host, api = pointsApi, {creditPurchase
         document.dispatchEvent(new CustomEvent('scriptahub:points-policy'));
       }
       applyPolicy(savedPolicy);pricing?.apply(savedPricing);edited.clear();
-      status.textContent=t('Settings saved.','Setările au fost salvate.');
+      status.textContent=t("Settings saved.");
     } catch(error) {
       status.textContent=priceSaved
-        ? t('The price was saved, but the credit rules were not. Your edits are kept; save again to finish.',
-          'Prețul a fost salvat, dar regulile creditelor nu. Modificările sunt păstrate; apasă din nou Salvează pentru a termina.')
+        ? t("The price was saved, but the credit rules were not. Your edits are kept; save again to finish.")
         : error.message;
     } finally {pending=false;controls.forEach(input=>{input.disabled=false;});}
   };
@@ -90,7 +86,6 @@ export async function mountAdministration(host, api = pointsApi, {creditPurchase
   if(results[0].status==='fulfilled'){savedPolicy={...results[0].value.points};applyPolicy(savedPolicy,true);}
   if(results[1]?.status==='fulfilled'){savedPricing={...results[1].value};pricing.apply(savedPricing,{preserveEdits:true});}
   status.textContent=results.some(result=>result.status==='rejected')
-    ? t('Some settings could not be loaded. Enter all required values to save, or refresh the page to try loading again.',
-      'Unele setări nu au putut fi încărcate. Completează câmpurile necesare pentru a salva sau reîncarcă pagina pentru a încerca din nou încărcarea.') : '';
+    ? t("Some settings could not be loaded. Enter all required values to save, or refresh the page to try loading again.") : '';
   loading=false;submit.disabled=reset.disabled=!pricing && !savedPolicy;
 }

@@ -1,10 +1,8 @@
+import { i18n } from './i18n/languages.js';
+import { activityText, localizedNotice } from './activity-text.js';
 import { createNotificationClient } from '/base-agent-additional-server/notificationAgent/3019/client.js';
 
 const controllers = new WeakMap();
-const labels = {
-  en: ['Notifications','Mark all as read','No updates yet.','Enable alerts on this browser','Disable alerts on this browser','Notifications are temporarily unavailable.','Browser alerts could not be changed. Check this site’s permissions.'],
-  ro: ['Notificări','Marchează toate ca citite','Momentan nu ai actualizări.','Activează alertele în acest browser','Dezactivează alertele în acest browser','Notificările sunt momentan indisponibile.','Alertele nu au putut fi modificate. Verifică permisiunile site-ului.'],
-};
 const node = (tag, text, className) => {
   const element = document.createElement(tag);
   if (text) element.textContent = text;
@@ -13,9 +11,24 @@ const node = (tag, text, className) => {
 };
 
 function mount(menu, root, language) {
+  const worker = () => 'notification-worker.js?lang=' + encodeURIComponent(language);
   const client = createNotificationClient({ root });
+  async function syncPushLanguage() {
+    if (!client.canPush()) return;
+    try {
+      const current = await navigator.serviceWorker.getRegistration(root.href);
+      const active = current?.installing || current?.waiting || current?.active;
+      if (current?.scope !== root.href || !active) return;
+      const script = new URL(active.scriptURL);
+      const desired = new URL(worker(), root);
+      if (script.pathname === desired.pathname && script.href !== desired.href) {
+        await navigator.serviceWorker.register(desired, { scope: root.href });
+      }
+    } catch { /* Notification preferences remain usable if an update fails. */ }
+  }
+  void syncPushLanguage();
   const wrapper = node('div', '', 'header-activity');
-  const label = () => labels[language] || labels.en;
+  const t = key => activityText(language, key);
   const bell = node('button','','header-home site-icon-button');
   bell.type = 'button';
   bell.setAttribute('aria-expanded','false');
@@ -43,18 +56,17 @@ function mount(menu, root, language) {
   menu.before(wrapper);
   let attached = true, unread = 0, subscribed = false, pushPending = false, revision = 0, deviceRevision = 0;
   let visit;
-  const dateLocale = value => { try { return Intl.getCanonicalLocales(value)[0] || 'en'; } catch { return 'en'; } };
   function paint() {
-    const [heading,readAll,,enable,disable] = label();
+    const heading = t("Notifications");
     title.textContent = heading;
-    mark.textContent = readAll;
+    mark.textContent = t("Mark all as read");
     mark.hidden = unread === 0;
     bell.title = heading;
     bell.setAttribute('aria-label', unread ? heading + ' (' + unread + ')' : heading);
     panel.setAttribute('aria-label',heading);
     badge.textContent = unread > 99 ? '99+' : String(unread);
     badge.hidden = !unread;
-    push.textContent = subscribed ? disable : enable;
+    push.textContent = subscribed ? t("Disable alerts on this browser") : t("Enable alerts on this browser");
   }
   async function refresh() {
     const requested = ++revision;
@@ -78,7 +90,8 @@ function mount(menu, root, language) {
       if (!opened || panel.hidden) return;
       list.replaceChildren();
       status.textContent = '';
-      for (const item of feed.items.filter(item => !item.seen)) {
+      for (const notice of feed.items.filter(item => !item.seen)) {
+        const item = localizedNotice(notice, language);
         const href = client.localLink(item.href);
         if (!href) continue;
         const entry = node('a','','account-menu-link header-activity-entry');
@@ -87,7 +100,8 @@ function mount(menu, root, language) {
         entry.title = [item.title, item.message !== item.title && item.message].filter(Boolean).join('\n');
         entry.append(node('strong',item.title));
         if (item.message !== item.title) entry.append(node('span',item.message));
-        entry.append(node('small',new Date(item.created).toLocaleString(dateLocale(language))));
+        const created = i18n.date(language, item.created, {dateStyle:'short',timeStyle:'medium'});
+        if (created) entry.append(node('small', created));
         const open = event => {
           if (event.defaultPrevented || (event.type === 'auxclick' ? event.button !== 1 : event.button !== 0)) return;
           const sameTab = event.type === 'click' && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
@@ -96,7 +110,7 @@ function mount(menu, root, language) {
           const reading = client.read(item.id);
           const remove = () => {
             entry.remove();
-            if (!list.childElementCount) list.append(node('p',label()[2]));
+            if (!list.childElementCount) list.append(node('p',t("No updates yet.")));
             unread = Math.max(0, unread - 1);
             paint();
           };
@@ -105,15 +119,15 @@ function mount(menu, root, language) {
             void reading.catch(() => {}).finally(() => location.assign(href));
           } else {
             // Preserve the browser's new-tab navigation before changing the link's DOM.
-            void reading.then(() => refresh()).catch(() => { status.textContent = label()[5]; });
+            void reading.then(() => refresh()).catch(() => { status.textContent = t("Notifications are temporarily unavailable."); });
           }
         };
         entry.addEventListener('click', open);
         entry.addEventListener('auxclick', open);
         list.append(entry);
       }
-      if (!list.childElementCount) list.append(node('p',label()[2]));
-    } catch { if (attached && requested === revision && !panel.hidden) status.textContent = label()[5]; }
+      if (!list.childElementCount) list.append(node('p',t("No updates yet.")));
+    } catch { if (attached && requested === revision && !panel.hidden) status.textContent = t("Notifications are temporarily unavailable."); }
   }
   async function refreshDevice() {
     const requested = ++deviceRevision;
@@ -136,17 +150,17 @@ function mount(menu, root, language) {
   mark.onclick = async () => {
     mark.disabled = true;
     try { await client.read(); await refresh(); }
-    catch { status.textContent = label()[5]; }
+    catch { status.textContent = t("Notifications are temporarily unavailable."); }
     finally { mark.disabled = false; }
   };
   push.onclick = async () => {
     if (pushPending) return;
     pushPending = push.disabled = true;
     try {
-      await (subscribed ? client.disable() : client.enable());
+      await (subscribed ? client.disable() : createNotificationClient({ root, worker: worker() }).enable());
       await refreshDevice();
       status.textContent = '';
-    } catch { status.textContent = label()[6]; }
+    } catch { status.textContent = t("Browser alerts could not be changed. Check this site’s permissions."); }
     finally { pushPending = push.disabled = false; }
   };
   const events = new AbortController();
@@ -167,7 +181,13 @@ function mount(menu, root, language) {
   paint();
   void refresh();
   return {
-    localize(value) { language=value; paint(); },
+    localize(value) {
+      if (language === value) return;
+      language = value;
+      paint();
+      void syncPushLanguage();
+      if (!panel.hidden) void refresh();
+    },
     close() { attached=false; events.abort(); clearInterval(timer); wrapper.remove(); },
   };
 }

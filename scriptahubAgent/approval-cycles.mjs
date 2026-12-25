@@ -1,3 +1,4 @@
+import { notice } from './site/assets/i18n/notice.js';
 import { queueActivity } from './activity-notifications.mjs';
 import crypto from 'node:crypto';
 
@@ -181,13 +182,18 @@ export class ApprovalCycles {
     }
   }
 
-  notify(row, subject, message) {
+  notifyEvent(row, type, params) {
+    const { title, message, i18n } = notice(type, params);
+    return this.notify(row, title, message, i18n);
+  }
+
+  notify(row, subject, message, i18n) {
     const key = `${row.id}:${row.attempt}:${subject}`;
     this.db.prepare(`INSERT OR IGNORE INTO cycle_notifications (id,recipient,subject,message,next_attempt_at)
       SELECT ?,email,?,?,? FROM people WHERE id=?`)
       .run(key, `ScriptaHub: ${subject}`, `${message}\nScriptaHub reference: ${row.id}`, Date.now(), row.owner);
     if (!['Book processing complete','Edition could not be published'].includes(subject)) {
-      queueActivity(this.db, { key: 'cycle:'+key, user: row.owner, title: subject, message,
+      queueActivity(this.db, { key: 'cycle:'+key, user: row.owner, title: subject, message, i18n,
         tab: /points/i.test(subject) ? 'points' : 'books' });
     }
     return key;

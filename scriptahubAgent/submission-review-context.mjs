@@ -2,8 +2,8 @@ import { copy, intakeReviewDetail } from './site/assets/intake-review-reason.js'
 import { submissionFields } from './inputGuard-scan.mjs';
 
 export function findingSummaries(findings, files) {
-  return findings.map(({ reason, field, index, page, detail, category, fileName }) => ({
-    reason, ...(intakeReviewDetail(detail) && { detail }),
+  return findings.map(({ reason, field, index, page, detail, category, fileName, words, pages }) => ({
+    reason, ...(Number.isSafeInteger(words) && { words, pages }), ...(intakeReviewDetail(detail) && { detail }),
     ...(['uncertain-text-score', 'uncertain-image-score'].includes(detail) && Object.hasOwn(copy.en.reasons, category) && { category }),
     ...(Number.isSafeInteger(index) && (files?.[index]?.originalName || fileName) && { fileName: files?.[index]?.originalName || fileName }),
     ...(typeof field === 'string' && { field }), ...(Number.isSafeInteger(index) && { index }),

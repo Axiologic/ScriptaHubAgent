@@ -1,6 +1,6 @@
+import { closeLabels } from './i18n/locales/notifications.js';
 // One application notification, independent of page layout and scroll position.
 let container, copy, closeButton, outline, symbol, timer, pending, currentKind;
-const closeLabels = {en:'Dismiss notification',ro:'Închide notificarea',fr:'Fermer la notification',de:'Benachrichtigung schließen',es:'Cerrar notificación',pt:'Fechar notificação',it:'Chiudi notifica',pl:'Zamknij powiadomienie'};
 function dismiss() {
   clearTimeout(timer);cancelAnimationFrame(pending);
   if (!container) return;

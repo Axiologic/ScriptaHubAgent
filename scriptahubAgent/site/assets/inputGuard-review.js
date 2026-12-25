@@ -1,19 +1,15 @@
 import { copy, findingMessage } from './intake-review-reason.js';
-import { contributionFieldLabels } from './dashboard-copy.js?v=ethics-safety-1';
+import { contributionFieldLabels } from './dashboard-copy.js';
 
-const holdCopy = {
-  en: { held: 'Security check on hold', retry: 'Your files are saved. The next processing run will check again.', check: 'Verification needs attention. Check the scanner version and availability before retrying.' },
-  ro: { held: 'Verificarea de securitate este suspendată', retry: 'Fișierele tale sunt păstrate. Verificarea se va relua la următoarea procesare.', check: 'Verificarea necesită atenție. Verifică versiunea și disponibilitatea scanerului înainte de a reîncerca.' },
-};
 export function pendingStatus(item) {
-  return item.holdReason ? (holdCopy[document.documentElement.lang] || holdCopy.en).held : 'Pending';
+  return item.holdReason ? (copy[document.documentElement.lang] || copy.en).held : 'Pending';
 }
 
-function fieldLabel(field, kind, t, language) {
+function fieldLabel(field, kind, t, text) {
   const annotation = /^annotations\.(\d+)\.(\w+)$/.exec(field);
   if (annotation) {
     const labels = { quote: 'Original passage', feedback: 'Suggested correction', sources: 'Notes' };
-    const prefix = language === 'ro' ? 'Adnotarea ' : 'Annotation ';
+    const prefix = text.annotation + ' ';
     return prefix + (Number(annotation[1]) + 1) + ' · ' + t(Object.hasOwn(labels, annotation[2]) ? labels[annotation[2]] : annotation[2]);
   }
   if (kind === 'edit' && field === 'prompt') return t('General changes');
@@ -61,7 +57,7 @@ function preview(item, query, label, name, { element, button, loadPreview, text 
 
 export function renderInputGuard(items, { element, card, button, mutate, requestTypes, t, date, confirmDecision, loadPreview }) {
   const language = document.documentElement.lang;
-  const text = { ...(copy[language] || copy.en), ...(holdCopy[language] || holdCopy.en) };
+  const text = copy[language] || copy.en;
   const container = element('section', undefined, confirmDecision ? 'dashboard-change-group' : 'dashboard-book-list');
   if (confirmDecision) {
     container.append(element('h2', t('Ethics & safety')));
@@ -80,28 +76,28 @@ export function renderInputGuard(items, { element, card, button, mutate, request
     for (const finding of item.findings) {
       const reason = findingMessage(finding, language);
       const attachment = Number.isSafeInteger(finding.index)
-        ? (language === 'ro' ? 'Atașamentul ' : 'Attachment ') + (finding.index + 1) : '';
-      const page = finding.page ? (language === 'ro' ? 'Pagina ' : 'Page ') + finding.page : '';
+        ? text.attachment + ' ' + (finding.index + 1) : '';
+      const page = finding.page ? text.page + ' ' + finding.page : '';
       const score = confirmDecision && Number.isFinite(finding.score)
-        ? (language === 'ro' ? 'Scor MiniLM ' : 'MiniLM score ') +
+        ? text.score + ' ' +
           finding.score.toLocaleString(language, { minimumFractionDigits: 3, maximumFractionDigits: 3 }) : '';
       row.append(element('p', [attachment, finding.fileName, page, reason, score].filter(Boolean).join(' · '), 'dashboard-meta'));
       if (confirmDecision && finding.range && finding.excerpt) {
         const { start, end } = finding.range;
-        const field = finding.field ? fieldLabel(finding.field, item.kind, t, language) + ' · ' : '';
-        const label = field + (language === 'ro' ? 'Fragment analizat · caracterele ' : 'Text assessed · characters ');
+        const field = finding.field ? fieldLabel(finding.field, item.kind, t, text) + ' · ' : '';
+        const label = field + text.characters + ' ';
         row.append(element('strong', label + (start + 1) + '–' + end + (page ? ' · ' + page : ''), 'dashboard-meta'));
         const passage = element('blockquote', finding.excerpt, 'input-guard-excerpt');
         passage.dir = 'auto';
         row.append(passage);
       }
       if (confirmDecision && finding.field) {
-        const field = fieldLabel(finding.field, item.kind, t, language);
+        const field = fieldLabel(finding.field, item.kind, t, text);
         fields.add(finding.field);
         if (finding.range) continue;
         const context = element('dl', undefined, 'dashboard-contribution-facts');
         const pair = element('div');
-        const excerpt = element('dd', finding.excerpt || (language === 'ro' ? 'Fragment indisponibil.' : 'Excerpt unavailable.'));
+        const excerpt = element('dd', finding.excerpt || text.excerpt);
         excerpt.dir = 'auto';
         pair.append(element('dt', field), excerpt);
         context.append(pair);
@@ -111,7 +107,7 @@ export function renderInputGuard(items, { element, card, button, mutate, request
     if (confirmDecision && item.state === 'review' && item.reviewId) {
       const options = { element, button, loadPreview, text };
       for (const field of fields) {
-        const label = fieldLabel(field, item.kind, t, language);
+        const label = fieldLabel(field, item.kind, t, text);
         row.append(...preview(item, { field }, text.inspectText + ' · ' + label, label, options));
       }
       for (const { index, name } of item.reviewAttachments ?? []) {

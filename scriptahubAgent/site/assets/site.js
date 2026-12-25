@@ -1,136 +1,20 @@
+import { controlText, nextTheme, themeTitle } from './i18n/controls.js';
+import { languages as supported, selectedLanguage, saveLanguage } from './i18n/languages.js';
+import { discoveryTitles, featuredBookLabels, featuredNextLabels, featuredPreviousLabels, librarianSectionLabels, librarianMissionPrompt, copy, cloudInstruction, cloudPreviewInstruction, cloudCloseLabel, homeLoadingLabels, emptyShelfLabels, clearFilterLabels } from './i18n/locales/site.js';
+import { homeLabels, createLabels, allBooksLabels, legalFooterLabels, loginLabels, accountLabels, errorLabels as homeErrorLabels, moreLabels } from './i18n/locales/common.js';
 (() => {
   "use strict";
 
-  import(new URL("notifications.js", document.currentScript.src));
-  import(new URL("book-covers.js", document.currentScript.src));
+  import(new URL("notifications.js", import.meta.url));
+  import(new URL("book-covers.js", import.meta.url));
 
-  const scriptUrl = document.currentScript.src;
+  const scriptUrl = import.meta.url;
   const loadCatalogue = (view, params, signal) => import(new URL("catalogue-client.js", scriptUrl)).then(client => client.catalogue(view, params, signal));
   const staticCollection = globalThis.SCRIPTA_COLLECTION;
   const bookContext = document.getElementById("book-context");
   const currentBook = bookContext ? JSON.parse(bookContext.textContent) :
     staticCollection?.books?.find(book => book.id === document.body.dataset.bookId);
 
-  const discoveryTitles = { en: "Discover", fr: "Explorer", de: "Entdecken", es: "Descubre", pt: "Descubra", it: "Scopri", ro: "Descoperă", pl: "Odkrywaj" };
-  const featuredBookLabels = { en: "From the shelf", fr: "Dans les rayons", de: "Aus dem Regal", es: "De la biblioteca", pt: "Da estante", it: "Dallo scaffale", ro: "Din bibliotecă", pl: "Z biblioteki" };
-  const featuredNextLabels = { en: "Next Book", fr: "Livre suivant", de: "Nächstes Buch", es: "Libro siguiente", pt: "Próximo livro", it: "Libro successivo", ro: "Cartea următoare", pl: "Następna książka" };
-  const featuredPreviousLabels = { en: "Previous Book", fr: "Livre précédent", de: "Vorheriges Buch", es: "Libro anterior", pt: "Livro anterior", it: "Libro precedente", ro: "Cartea anterioară", pl: "Poprzednia książka" };
-  const librarianSectionLabels = {
-    en: { kicker: "Find your next book", title: "Ask AI Librarian" },
-    fr: { kicker: "Trouvez votre prochaine lecture", title: "Demandez au bibliothécaire IA" },
-    de: { kicker: "Finden Sie Ihr nächstes Buch", title: "KI-Bibliothekar fragen" },
-    es: { kicker: "Encuentra tu próxima lectura", title: "Pregunta al Bibliotecario IA" },
-    pt: { kicker: "Encontre a sua próxima leitura", title: "Pergunte ao Bibliotecário IA" },
-    it: { kicker: "Trova la tua prossima lettura", title: "Chiedi al Bibliotecario IA" },
-    ro: { kicker: "Găsește următoarea carte", title: "Întreabă Bibliotecarul AI" },
-    pl: { kicker: "Znajdź następną książkę", title: "Zapytaj Bibliotekarza AI" },
-  };
-  const homeLabels = { en: "Home", fr: "Accueil", de: "Startseite", es: "Inicio", pt: "Início", it: "Home", ro: "Acasă", pl: "Strona główna" };
-  const createLabels = { en: "Create", fr: "Créer", de: "Erstellen", es: "Crear", pt: "Criar", it: "Crea", ro: "Creează", pl: "Utwórz" };
-  const allBooksLabels = { en: "All Books", fr: "Tous les livres", de: "Alle Bücher", es: "Todos los libros", pt: "Todos os livros", it: "Tutti i libri", ro: "Toate cărțile", pl: "Wszystkie książki" };
-  const legalFooterLabels = {
-    en: { terms: "Terms", privacy: "Privacy", cookies: "Cookies", notice: "Legal notice", ai: "AI transparency" },
-    fr: { terms: "Conditions", privacy: "Confidentialité", cookies: "Cookies", notice: "Mentions légales", ai: "Transparence IA" },
-    de: { terms: "Nutzungsbedingungen", privacy: "Datenschutz", cookies: "Cookies", notice: "Impressum", ai: "KI-Transparenz" },
-    es: { terms: "Condiciones", privacy: "Privacidad", cookies: "Cookies", notice: "Aviso legal", ai: "Transparencia de IA" },
-    pt: { terms: "Termos", privacy: "Privacidade", cookies: "Cookies", notice: "Aviso legal", ai: "Transparência da IA" },
-    it: { terms: "Termini", privacy: "Privacy", cookies: "Cookie", notice: "Note legali", ai: "Trasparenza IA" },
-    ro: { terms: "Termeni", privacy: "Confidențialitate", cookies: "Cookies", notice: "Informații legale", ai: "Transparență AI" },
-    pl: { terms: "Warunki", privacy: "Prywatność", cookies: "Pliki cookie", notice: "Informacje prawne", ai: "Przejrzystość AI" },
-  };
-
-  const librarianMissionPrompt = {
-    en: "Ask in your own words and add any interests or goals that matter. The AI Librarian will recommend up to ten books chosen for you.",
-    fr: "Posez votre question avec vos propres mots et ajoutez les intérêts ou objectifs qui comptent. Le Bibliothécaire IA vous recommandera jusqu’à dix livres choisis pour vous.",
-    de: "Fragen Sie mit eigenen Worten und nennen Sie wichtige Interessen oder Ziele. Der KI-Bibliothekar empfiehlt Ihnen bis zu zehn passende Bücher.",
-    es: "Pregunta con tus propias palabras y añade los intereses u objetivos que te importan. El Bibliotecario IA te recomendará hasta diez libros elegidos para ti.",
-    pt: "Pergunte com as suas próprias palavras e acrescente os interesses ou objetivos importantes. O Bibliotecário IA recomendará até dez livros escolhidos para si.",
-    it: "Fai la domanda con parole tue e aggiungi gli interessi o gli obiettivi che contano. Il Bibliotecario IA ti consiglierà fino a dieci libri scelti per te.",
-    ro: "Întreabă în cuvintele tale și adaugă interesele sau obiectivele importante. Bibliotecarul AI îți va recomanda până la zece cărți alese pentru tine.",
-    pl: "Zapytaj własnymi słowami i dodaj ważne zainteresowania lub cele. Bibliotekarz AI poleci Ci do dziesięciu dobranych książek.",
-  };
-  const copy = {
-    en: {
-      heroKicker: "About",
-      heroTitle: "Books for the <em>long tail</em> of thought.",
-      heroLead: "ScriptaHub brings together free books that are made to be read slowly, challenged, corrected and taken somewhere new. ScriptaHub combines YouTube’s breadth of discovery with the depth of text: complete books and concise summaries, with audio and video editions planned. Like a new kind of Wikipedia, readers can challenge, improve and extend every edition, while generative AI helps turn useful feedback into better versions. Contributions are judged openly by the value they add, without censorship that can feel arbitrary. Some books make little economic sense for one person to write: an advanced research question, a new idea or a difficult philosophy may have only hundreds or thousands of readers scattered worldwide, making conventional publication and distribution unrealistic. AI can make those books possible as collective works that a community clarifies, challenges and improves; one book can even answer another, with their relationship made visible. Niche thinkers and experts can leave a durable mark and contribute in ways that were previously impractical. That is AI’s value here, beyond the inevitable slop.",
-      heroPoints: ["Long-form work for questions that do not fit a feed.", "Niche knowledge, research programmes and speculative worlds.", "A library that improves when readers leave useful traces."],
-      missionKicker: "Why this exists", missionTitle: "A public workshop for valuable, unusual books.",
-      mission: [
-        "ScriptaHub is a platform for content created with generative AI through a research programme on generating intellectually valuable long-form work. It is built for the long tail: distinctive books with few readers, focused niche books, and science fiction that explores different corners of possibility.",
-        "The point is to involve a community that can give feedback, propose valuable books and help improve the editions. Access will be free. Collaborators whose accepted ideas materially improve a book may be credited in its copyright pages. Instead of asking every reader to pay for an expensive subscription and generate a book alone, the library aims to make niche books discoverable, quality-checked, corrected and strengthened by a community.",
-        "ScriptaHub invests in neuro-symbolic technologies for writing and, especially, for checking the quality of generated books. As the collection grows, it will also develop more personal recommendation and value-estimation methods based on interaction history and what a reader explicitly says matters. Those technologies remain private and are not available on this site. You can help now with feedback and ideas for books worth making."
-      ],
-      discoverKicker: "Find a starting point", discoverTitle: "Discover", search: "Search by keyword", searchEmpty: "No books match that search yet.",
-      libraryKicker: "Random books", libraryTitle: "A growing shelf of arguments and worlds.",
-      keyword: "Keyword", booksTagged: (count) => `${count} ${count === 1 ? "book" : "books"} tagged`, read: "Read online", short: "Read in 10 min", inLanguage: (label) => `in ${label}`,
-    },
-    fr: {
-      heroKicker: "À propos", heroTitle: "Des livres pour la <em>longue traîne</em> de la pensée.", heroLead: "ScriptaHub réunit des livres gratuits faits pour être lus lentement, discutés, corrigés et emmenés plus loin. ScriptaHub associe l’ampleur de découverte de YouTube à la profondeur du texte : des livres complets et des résumés concis, puis des éditions audio et vidéo à venir. Comme une nouvelle forme de Wikipédia, les lecteurs peuvent discuter, améliorer et prolonger chaque édition, tandis que l’IA générative transforme les retours utiles en meilleures versions. Les contributions sont évaluées ouvertement selon la valeur qu’elles apportent, sans censure pouvant sembler arbitraire. Certains livres n’ont guère de sens économique pour un auteur isolé : une question de recherche avancée, une idée nouvelle ou une philosophie complexe peut ne réunir que quelques centaines ou milliers de lecteurs dispersés dans le monde, rendant l’édition et la distribution classiques irréalistes. L’IA peut rendre ces livres possibles comme œuvres collectives que la communauté clarifie, conteste et améliore ; un livre peut même répondre à un autre, et leur relation devenir visible. Penseurs de niche et experts peuvent laisser une empreinte durable et contribuer de façons autrefois impraticables. C’est ici que réside la valeur de l’IA, au-delà de l’inévitable contenu médiocre.", heroPoints: ["Des textes longs pour les questions qui ne tiennent pas dans un fil.", "Savoirs de niche, programmes de recherche et mondes spéculatifs.", "Une bibliothèque qui s’améliore lorsque les lecteurs laissent des traces utiles."],
-      missionKicker: "Pourquoi ce projet", missionTitle: "Un atelier public pour des livres singuliers et précieux.", mission: [
-        "ScriptaHub est une plateforme de contenus créés avec l’IA générative dans le cadre d’un programme de recherche sur la production de textes longs à valeur intellectuelle. Elle vise la longue traîne : des livres singuliers à faible lectorat, des ouvrages de niche et de la science-fiction qui explore différentes possibilités.",
-        "Le but est d’impliquer une communauté capable de donner des retours, de proposer des livres utiles et d’améliorer les éditions. L’accès sera gratuit. Les collaborateurs dont les idées acceptées améliorent réellement un livre pourront être cités dans ses pages de copyright. Plutôt que de demander à chacun de payer un abonnement coûteux pour générer seul son livre, la bibliothèque rend des livres de niche découvrables, contrôlés, corrigés et renforcés par une communauté.",
-        "ScriptaHub investit dans des technologies neuro-symboliques d’écriture et surtout de vérification de la qualité des livres générés. À mesure que la collection grandira, nous développerons aussi des recommandations plus personnelles et des méthodes d’estimation de valeur fondées sur l’historique d’interaction et sur ce que le lecteur déclare important. Ces technologies restent privées et ne sont pas disponibles ici. Vous pouvez déjà aider par vos retours et vos idées de livres qui méritent d’exister."
-      ],
-      discoverKicker: "Trouver un point de départ", discoverTitle: "Explorer", search: "Rechercher par mot-clé", searchEmpty: "Aucun livre ne correspond encore à cette recherche.", libraryKicker: "Livres au hasard", libraryTitle: "Une étagère grandissante d’arguments et de mondes.", keyword: "Mot-clé", booksTagged: (count) => `${count} livre${count > 1 ? "s" : ""} associé${count > 1 ? "s" : ""}`, read: "Lire en ligne", short: "Lire en 10 min", inLanguage: (label) => `en ${label}`,
-    },
-    de: {
-      heroKicker: "Über ScriptaHub", heroTitle: "Bücher für den <em>Long Tail</em> des Denkens.", heroLead: "ScriptaHub versammelt kostenlose Bücher, die langsam gelesen, hinterfragt, korrigiert und weitergedacht werden sollen. ScriptaHub verbindet die Entdeckungsbreite von YouTube mit der Tiefe von Text: vollständige Bücher und prägnante Zusammenfassungen, später auch Audio- und Videoausgaben. Wie bei einer neuen Art Wikipedia können Leser jede Ausgabe hinterfragen, verbessern und erweitern, während generative KI hilfreiches Feedback in bessere Versionen überführt. Beiträge werden transparent nach ihrem Mehrwert beurteilt – ohne Zensur, die willkürlich wirken kann. Manche Bücher ergeben für einen einzelnen Autor wirtschaftlich kaum Sinn: Eine fortgeschrittene Forschungsfrage, eine neue Idee oder eine komplexe Philosophie findet vielleicht nur einige Hundert oder Tausend über die Welt verstreute Leser, sodass herkömmliche Veröffentlichung und Verbreitung unrealistisch sind. KI kann solche Bücher als kollektive Werke ermöglichen, die eine Gemeinschaft klärt, hinterfragt und verbessert; ein Buch kann sogar auf ein anderes antworten und diese Beziehung sichtbar machen. Nischendenker und Fachleute können bleibende Spuren hinterlassen und auf früher kaum mögliche Weise beitragen. Darin liegt hier der Wert der KI – jenseits des unvermeidlichen KI-Einheitsbreis.", heroPoints: ["Langform für Fragen, die nicht in einen Feed passen.", "Nischenwissen, Forschungsprogramme und spekulative Welten.", "Eine Bibliothek, die besser wird, wenn Leser hilfreiche Spuren hinterlassen."],
-      missionKicker: "Warum es das gibt", missionTitle: "Eine öffentliche Werkstatt für wertvolle, ungewöhnliche Bücher.", mission: [
-        "ScriptaHub ist eine Plattform für mit generativer KI geschaffene Inhalte aus einem Forschungsprogramm zu intellektuell wertvollen Langformtexten. Sie ist für den Long Tail gedacht: unverwechselbare Bücher mit wenigen Lesern, fokussierte Nischenbücher und Science-Fiction für unterschiedliche Möglichkeiten.",
-        "Ziel ist eine Gemeinschaft, die Feedback geben, wertvolle Bücher vorschlagen und Ausgaben verbessern kann. Der Zugang bleibt kostenlos. Mitwirkende, deren angenommene Ideen ein Buch wesentlich verbessern, können auf seinen Copyright-Seiten genannt werden. Statt jeden Leser ein teures Abonnement zahlen und allein ein Buch erzeugen zu lassen, macht die Bibliothek Nischenbücher auffindbar, qualitätsgeprüft, korrigiert und durch eine Gemeinschaft stärker.",
-        "ScriptaHub investiert in neurosymbolische Technologien für das Schreiben und vor allem für die Qualitätsprüfung generierter Bücher. Mit wachsender Sammlung werden auch persönlichere Empfehlungen und Verfahren zur Wertschätzung entstehen, basierend auf Interaktionsverlauf und ausdrücklich genannten Interessen. Diese Technologien sind privat und auf dieser Website nicht verfügbar. Feedback und Ideen für lohnende Bücher helfen schon jetzt."
-      ],
-      discoverKicker: "Einen Anfang finden", discoverTitle: "Entdecken", search: "Nach Schlagwort suchen", searchEmpty: "Noch kein Buch passt zu dieser Suche.", libraryKicker: "Zufällige Bücher", libraryTitle: "Ein wachsendes Regal aus Argumenten und Welten.", keyword: "Schlagwort", booksTagged: (count) => `${count} markierte${count === 1 ? "s Buch" : " Bücher"}`, read: "Online lesen", short: "In 10 Min. lesen", inLanguage: (label) => `auf ${label}`,
-    },
-    es: {
-      heroKicker: "Acerca de", heroTitle: "Libros para la <em>larga cola</em> del pensamiento.", heroLead: "ScriptaHub reúne libros gratuitos hechos para leerse despacio, cuestionarse, corregirse y llevarse más lejos. ScriptaHub combina la amplitud de descubrimiento de YouTube con la profundidad del texto: libros completos y resúmenes concisos, y más adelante ediciones de audio y vídeo. Como una nueva clase de Wikipedia, los lectores pueden cuestionar, mejorar y ampliar cada edición, mientras la IA generativa convierte los comentarios útiles en versiones mejores. Las contribuciones se valoran abiertamente por lo que aportan, sin una censura que pueda parecer arbitraria. Algunos libros tienen poco sentido económico para una sola persona: una pregunta de investigación avanzada, una idea nueva o una filosofía compleja quizá solo reúna a cientos o miles de lectores dispersos por el mundo, por lo que publicarla y distribuirla de forma convencional resulta inviable. La IA puede hacer posibles esos libros como obras colectivas que una comunidad aclara, cuestiona y mejora; incluso un libro puede responder a otro y hacer visible su relación. Pensadores de nicho y especialistas pueden dejar una huella duradera y contribuir de maneras antes impracticables. Ahí está el valor de la IA, más allá del inevitable contenido basura.", heroPoints: ["Obras largas para preguntas que no caben en un feed.", "Conocimiento de nicho, programas de investigación y mundos especulativos.", "Una biblioteca que mejora cuando los lectores dejan señales útiles."],
-      missionKicker: "Por qué existe", missionTitle: "Un taller público para libros valiosos y poco comunes.", mission: [
-        "ScriptaHub es una plataforma de contenidos creados con IA generativa mediante un programa de investigación sobre trabajo intelectual valioso de formato largo. Está pensada para la larga cola: libros singulares con pocos lectores, obras de nicho y ciencia ficción que explora distintas posibilidades.",
-        "El objetivo es implicar a una comunidad que pueda aportar comentarios, proponer libros valiosos y mejorar las ediciones. El acceso será gratuito. Las personas cuyas ideas aceptadas mejoren materialmente un libro podrán figurar en sus páginas de copyright. En lugar de pedir a cada lector que pague una suscripción costosa y genere un libro en solitario, la biblioteca busca hacer descubribles libros de nicho, revisados, corregidos y fortalecidos por una comunidad.",
-        "ScriptaHub invierte en tecnologías neurosimbólicas para escribir y, sobre todo, verificar la calidad de los libros generados. A medida que crezca la colección, desarrollará recomendaciones más personales y métodos para estimar valor a partir del historial de interacción y de lo que cada lector declara importante. Estas tecnologías son privadas y no están disponibles en el sitio. Ya puedes ayudar con comentarios e ideas de libros que valga la pena crear."
-      ],
-      discoverKicker: "Encuentra un punto de partida", discoverTitle: "Descubre", search: "Buscar por palabra clave", searchEmpty: "Aún no hay libros que coincidan con esa búsqueda.", libraryKicker: "Libros al azar", libraryTitle: "Un estante creciente de argumentos y mundos.", keyword: "Palabra clave", booksTagged: (count) => `${count} libro${count !== 1 ? "s" : ""} etiquetado${count !== 1 ? "s" : ""}`, read: "Leer en línea", short: "Leer en 10 min", inLanguage: (label) => `en ${label}`,
-    },
-    pt: {
-      heroKicker: "Sobre", heroTitle: "Livros para a <em>cauda longa</em> do pensamento.", heroLead: "ScriptaHub reúne livros gratuitos feitos para serem lidos devagar, questionados, corrigidos e levados adiante. A ScriptaHub combina a amplitude de descoberta do YouTube com a profundidade do texto: livros completos e resumos concisos, com edições em áudio e vídeo previstas para o futuro. Como uma nova forma de Wikipédia, os leitores podem questionar, melhorar e ampliar cada edição, enquanto a IA generativa transforma feedback útil em versões melhores. As contribuições são avaliadas abertamente pelo valor que acrescentam, sem censura que possa parecer arbitrária. Alguns livros fazem pouco sentido econômico para uma única pessoa escrever: uma questão avançada de pesquisa, uma ideia nova ou uma filosofia complexa talvez encontre apenas centenas ou milhares de leitores espalhados pelo mundo, tornando inviáveis a publicação e a distribuição convencionais. A IA pode tornar esses livros possíveis como obras coletivas que uma comunidade esclarece, questiona e melhora; um livro pode até responder a outro, deixando visível a relação entre eles. Pensadores de nicho e especialistas podem deixar uma marca duradoura e contribuir de formas antes impraticáveis. É aí que está o valor da IA, para além do inevitável conteúdo descartável.", heroPoints: ["Textos longos para perguntas que não cabem em um feed.", "Conhecimento de nicho, programas de pesquisa e mundos especulativos.", "Uma biblioteca que melhora quando leitores deixam rastros úteis."],
-      missionKicker: "Por que isto existe", missionTitle: "Uma oficina pública para livros valiosos e incomuns.", mission: [
-        "ScriptaHub é uma plataforma de conteúdo criado com IA generativa por meio de um programa de pesquisa sobre obras longas de valor intelectual. Ela é feita para a cauda longa: livros distintos com poucos leitores, obras de nicho e ficção científica que explora diferentes possibilidades.",
-        "O objetivo é envolver uma comunidade que possa dar feedback, propor livros valiosos e melhorar as edições. O acesso será gratuito. Pessoas cujas ideias aceitas melhorem materialmente um livro poderão ser mencionadas em suas páginas de copyright. Em vez de pedir que cada leitor pague uma assinatura cara e gere sozinho um livro, a biblioteca torna livros de nicho descobríveis, avaliados, corrigidos e fortalecidos por uma comunidade.",
-        "ScriptaHub investe em tecnologias neurossimbólicas para escrita e, principalmente, para verificar a qualidade dos livros gerados. Conforme a coleção crescer, desenvolverá recomendações mais pessoais e métodos de estimativa de valor baseados no histórico de interação e no que cada leitor declara importante. Essas tecnologias são privadas e não estão disponíveis no site. Você já pode ajudar com feedback e ideias de livros que valha a pena criar."
-      ],
-      discoverKicker: "Encontre um ponto de partida", discoverTitle: "Descubra", search: "Buscar por palavra-chave", searchEmpty: "Ainda não há livros para essa busca.", libraryKicker: "Livros aleatórios", libraryTitle: "Uma prateleira crescente de argumentos e mundos.", keyword: "Palavra-chave", booksTagged: (count) => `${count} livro${count !== 1 ? "s" : ""} marcado${count !== 1 ? "s" : ""}`, read: "Ler online", short: "Ler em 10 min", inLanguage: (label) => `em ${label}`,
-    },
-    it: {
-      heroKicker: "Informazioni", heroTitle: "Libri per la <em>coda lunga</em> del pensiero.", heroLead: "ScriptaHub riunisce libri gratuiti fatti per essere letti lentamente, messi in discussione, corretti e portati oltre. ScriptaHub unisce l’ampiezza della scoperta di YouTube alla profondità del testo: libri completi e sintesi concise, con edizioni audio e video previste in futuro. Come una nuova forma di Wikipedia, i lettori possono mettere alla prova, migliorare ed estendere ogni edizione, mentre l’IA generativa trasforma i feedback utili in versioni migliori. I contributi vengono valutati apertamente per il valore che aggiungono, senza una censura che possa sembrare arbitraria. Alcuni libri hanno poco senso economico per un singolo autore: una domanda di ricerca avanzata, un’idea nuova o una filosofia complessa può interessare soltanto centinaia o migliaia di lettori sparsi nel mondo, rendendo irrealistiche pubblicazione e distribuzione tradizionali. L’IA può rendere possibili questi libri come opere collettive che una comunità chiarisce, mette alla prova e migliora; un libro può persino rispondere a un altro, rendendo visibile il loro legame. Pensatori di nicchia ed esperti possono lasciare un’impronta duratura e contribuire in modi prima impraticabili. È questo il valore dell’IA, oltre l’inevitabile contenuto scadente.", heroPoints: ["Opere lunghe per domande che non entrano in un feed.", "Conoscenza di nicchia, programmi di ricerca e mondi speculativi.", "Una biblioteca che migliora quando i lettori lasciano tracce utili."],
-      missionKicker: "Perché esiste", missionTitle: "Un laboratorio pubblico per libri preziosi e insoliti.", mission: [
-        "ScriptaHub è una piattaforma di contenuti creati con IA generativa attraverso un programma di ricerca sulla produzione di opere lunghe di valore intellettuale. È pensata per la coda lunga: libri distintivi con pochi lettori, testi di nicchia e fantascienza che esplora possibilità diverse.",
-        "Lo scopo è coinvolgere una comunità capace di offrire feedback, proporre libri preziosi e migliorare le edizioni. L’accesso sarà gratuito. I contributori le cui idee accettate migliorano materialmente un libro potranno essere citati nelle sue pagine di copyright. Invece di chiedere a ogni lettore di pagare un costoso abbonamento e generare da solo il proprio libro, la biblioteca rende i libri di nicchia scopribili, controllati, corretti e rafforzati dalla comunità.",
-        "ScriptaHub investe in tecnologie neuro-simboliche per la scrittura e soprattutto per verificare la qualità dei libri generati. Con la crescita della collezione svilupperà anche raccomandazioni più personali e metodi di stima del valore basati sulla cronologia delle interazioni e su ciò che il lettore dichiara importante. Queste tecnologie restano private e non sono disponibili sul sito. Puoi già aiutare con feedback e idee di libri che meritano di essere creati."
-      ],
-      discoverKicker: "Trova un punto di partenza", discoverTitle: "Scopri", search: "Cerca per parola chiave", searchEmpty: "Non ci sono ancora libri per questa ricerca.", libraryKicker: "Libri casuali", libraryTitle: "Uno scaffale crescente di argomenti e mondi.", keyword: "Parola chiave", booksTagged: (count) => `${count} libr${count === 1 ? "o" : "i"} associat${count === 1 ? "o" : "i"}`, read: "Leggi online", short: "Leggi in 10 min", inLanguage: (label) => `in ${label}`,
-    },
-    ro: {
-      heroKicker: "Despre", heroTitle: "Cărți pentru <em>coada lungă</em> a gândirii.", heroLead: "ScriptaHub reunește cărți gratuite făcute pentru a fi citite lent, puse sub semnul întrebării, corectate și duse mai departe. ScriptaHub combină varietatea și ușurința descoperirii de pe YouTube cu profunzimea textului: cărți complete și rezumate concise, iar în viitor ediții audio și video. Ca un nou tip de Wikipedia, cititorii pot pune sub semnul întrebării, îmbunătăți și extinde fiecare ediție, iar IA generativă transformă feedbackul valoros în versiuni mai bune. Contribuțiile sunt evaluate deschis după valoarea adăugată, fără o cenzură ce poate părea arbitrară. Unele cărți nu au sens economic pentru un singur autor: o temă avansată de cercetare, o idee nouă sau o filosofie complexă poate avea doar sute ori mii de cititori răspândiți în întreaga lume, ceea ce face nerealiste publicarea și distribuția convenționale. AI-ul poate face posibile aceste cărți ca opere colective pe care comunitatea le clarifică, le pune la încercare și le îmbunătățește; o carte poate chiar răspunde alteia, iar legătura dintre ele poate deveni vizibilă. Gânditorii de nișă și experții își pot lăsa amprenta și pot contribui în moduri care înainte nu erau practice. Aici se află valoarea AI-ului, dincolo de inevitabilul conținut superficial.", heroPoints: ["Conținut lung pentru întrebări care nu încap într-un feed.", "Cunoaștere de nișă, programe de cercetare și lumi speculative.", "O bibliotecă ce devine mai bună când cititorii lasă urme utile."],
-      missionKicker: "De ce există", missionTitle: "Un atelier public pentru cărți valoroase și neobișnuite.", mission: [
-        "ScriptaHub este o platformă de conținut creat cu IA generativă printr-un program de cercetare privind generarea de conținut lung valoros intelectual. Este construită pentru coada lungă: cărți distincte cu puțini cititori, cărți de nișă și science-fiction care explorează colțuri diferite ale posibilului.",
-        "Scopul este implicarea unei comunități care poate oferi feedback, propune cărți valoroase și îmbunătăți edițiile. Accesul va fi gratuit. Colaboratorii ale căror idei acceptate îmbunătățesc substanțial o carte pot fi menționați în paginile ei de copyright. În loc ca fiecare cititor să plătească un abonament scump și să își genereze singur o carte, biblioteca face cărțile de nișă ușor de găsit, verificate calitativ, corectate și întărite de comunitate.",
-        "ScriptaHub investește în tehnologii neuro-simbolice pentru scriere și mai ales pentru verificarea calității cărților generate. Pe măsură ce colecția crește, va dezvolta recomandări mai personalizate și metode de estimare a valorii bazate pe istoricul interacțiunilor și pe ceea ce cititorul declară explicit că este important. Aceste tehnologii sunt private și nu sunt disponibile pe site. Ne poți ajuta deja prin feedback și idei de cărți care merită create."
-      ],
-      discoverKicker: "Găsește un punct de plecare", discoverTitle: "Descoperă", search: "Caută după cuvânt-cheie", searchEmpty: "Încă nu există cărți potrivite pentru această căutare.", libraryKicker: "Cărți aleatorii", libraryTitle: "Un raft în creștere de argumente și lumi.", keyword: "Cuvânt-cheie", booksTagged: (count) => `${count} ${count === 1 ? "carte etichetată" : "cărți etichetate"}`, read: "Citește online", short: "Citește în 10 min", inLanguage: (label) => `în ${label}`,
-    },
-    pl: {
-      heroKicker: "O projekcie", heroTitle: "Książki dla <em>długiego ogona</em> myśli.", heroLead: "ScriptaHub łączy bezpłatne książki stworzone po to, by czytać je powoli, podważać, poprawiać i rozwijać dalej. ScriptaHub łączy zasięg odkrywania znany z YouTube z głębią tekstu: pełne książki i zwięzłe podsumowania, a w przyszłości także wydania audio i wideo. Jak nowy rodzaj Wikipedii, pozwala czytelnikom kwestionować, ulepszać i rozwijać każde wydanie, a generatywna AI przekształca wartościowe opinie w lepsze wersje. Wkład jest oceniany otwarcie według wartości, którą wnosi, bez cenzury mogącej sprawiać wrażenie arbitralnej. Pisanie niektórych książek przez jedną osobę nie ma ekonomicznego sensu: zaawansowane pytanie badawcze, nowa idea lub złożona filozofia może znaleźć zaledwie setki albo tysiące czytelników rozsianych po świecie, przez co tradycyjne wydanie i dystrybucja są nierealne. AI może umożliwić powstawanie takich książek jako dzieł zbiorowych, które społeczność objaśnia, podważa i ulepsza; jedna książka może nawet odpowiadać drugiej, a ich związek staje się widoczny. Niszowi myśliciele i eksperci mogą pozostawić trwały ślad i wnosić wkład w sposób wcześniej niepraktyczny. Na tym polega wartość AI — poza nieuniknioną zalewą miałkich treści.", heroPoints: ["Długa forma dla pytań, które nie mieszczą się w feedzie.", "Wiedza niszowa, programy badawcze i spekulatywne światy.", "Biblioteka, która staje się lepsza, gdy czytelnicy zostawiają użyteczne ślady."],
-      missionKicker: "Dlaczego istnieje", missionTitle: "Publiczna pracownia dla wartościowych i niezwykłych książek.", mission: [
-        "ScriptaHub to platforma treści tworzonych z generatywną AI w ramach programu badawczego nad wartościową intelektualnie długą formą. Jest przeznaczona dla długiego ogona: wyróżniających się książek z niewielką liczbą czytelników, książek niszowych i science fiction badającego różne możliwości.",
-        "Celem jest zaangażowanie społeczności, która może dawać opinie, proponować wartościowe książki i ulepszać wydania. Dostęp będzie bezpłatny. Współpracownicy, których przyjęte pomysły istotnie poprawią książkę, mogą zostać wymienieni na jej stronach copyright. Zamiast wymagać od każdego czytelnika drogiej subskrypcji i samodzielnego generowania książki, biblioteka czyni niszowe książki odkrywalnymi, sprawdzonymi jakościowo, poprawionymi i wzmocnionymi przez społeczność.",
-        "ScriptaHub inwestuje w neurosymboliczne technologie pisania, a przede wszystkim w weryfikację jakości generowanych książek. Wraz ze wzrostem kolekcji będą powstawać bardziej osobiste rekomendacje i metody szacowania wartości na podstawie historii interakcji oraz tego, co czytelnik wyraźnie deklaruje jako ważne. Technologie te pozostają prywatne i nie są dostępne na stronie. Już teraz możesz pomóc opiniami i pomysłami na książki warte stworzenia."
-      ],
-      discoverKicker: "Znajdź punkt wyjścia", discoverTitle: "Odkrywaj", search: "Szukaj po słowie kluczowym", searchEmpty: "Nie ma jeszcze książek pasujących do tego wyszukiwania.", libraryKicker: "Losowe książki", libraryTitle: "Rosnąca półka argumentów i światów.", keyword: "Słowo kluczowe", booksTagged: (count) => `${count} oznaczon${count === 1 ? "a książka" : "ych książek"}`, read: "Czytaj online", short: "Czytaj w 10 min", inLanguage: (label) => `po ${label}`,
-    },
-  };
-
-  const supported = ["en", "fr", "de", "es", "pt", "it", "ro", "pl"];
   const supportedLanguages = supported.map(code => {
     const name = new Intl.DisplayNames([code], { type: "language" }).of(code);
     return { code, name: name.charAt(0).toLocaleUpperCase(code) + name.slice(1) };
@@ -140,48 +24,6 @@
   let headerSignedIn = null;
   const siteScaleKey = "scripta-site-scale-v2";
   const siteThemeKey = "scripta-site-theme";
-  const cloudInstruction = {
-    en: "drag to rotate · Ctrl-drag to move · scroll to zoom", fr: "glisser pour tourner · Ctrl-glisser pour déplacer · défiler pour zoomer",
-    de: "ziehen zum Drehen · Strg-Ziehen zum Verschieben · scrollen zum Zoomen", es: "arrastra para girar · Ctrl-arrastrar para mover · desplázate para ampliar",
-    pt: "arraste para girar · Ctrl-arraste para mover · role para ampliar", it: "trascina per ruotare · Ctrl-trascina per spostare · scorri per ingrandire",
-    ro: "trage pentru rotire · Ctrl-trage pentru deplasare · derulează pentru zoom", pl: "przeciągnij, aby obrócić · Ctrl-przeciągnij, aby przesunąć · przewiń, aby przybliżyć",
-  };
-  const cloudPreviewInstruction = {
-    en: "click to enlarge", fr: "cliquez pour agrandir", de: "zum Vergrößern klicken", es: "haz clic para ampliar",
-    pt: "clique para ampliar", it: "clicca per ingrandire", ro: "apasă pentru mărire", pl: "kliknij, aby powiększyć",
-  };
-  const cloudCloseLabel = {
-    en: "Close keyword cloud", fr: "Fermer le nuage de mots-clés", de: "Schlagwortwolke schließen", es: "Cerrar nube de palabras clave",
-    pt: "Fechar nuvem de palavras-chave", it: "Chiudi nuvola di parole chiave", ro: "Închide norul de cuvinte-cheie", pl: "Zamknij chmurę słów kluczowych",
-  };
-  const homeLoadingLabels = {
-    en: "Loading the library…", fr: "Chargement de la bibliothèque…", de: "Bibliothek wird geladen…", es: "Cargando la biblioteca…",
-    pt: "A carregar a biblioteca…", it: "Caricamento della biblioteca…", ro: "Se încarcă biblioteca…", pl: "Ładowanie biblioteki…",
-  };
-  const homeErrorLabels = { en: "The library could not be loaded.", ro: "Biblioteca nu s-a putut încărca.",
-    fr: "La bibliothèque n’a pas pu être chargée.", de: "Die Bibliothek konnte nicht geladen werden.",
-    es: "No se pudo cargar la biblioteca.", pt: "Não foi possível carregar a biblioteca.",
-    it: "Non è stato possibile caricare la biblioteca.", pl: "Nie udało się wczytać biblioteki." };
-  const emptyShelfLabels = {
-    en: "There are no books in the catalogue yet.",
-    fr: "Le catalogue ne contient encore aucun livre.",
-    de: "Der Katalog enthält noch keine Bücher.",
-    es: "Todavía no hay libros en el catálogo.",
-    it: "Non ci sono ancora libri nel catalogo.",
-    pt: "Ainda não há livros no catálogo.",
-    ro: "Catalogul nu conține încă nicio carte.",
-    pl: "W katalogu nie ma jeszcze książek.",
-  };
-  const queryLanguage = () => new URLSearchParams(location.search).get("lang")?.toLowerCase().split("-")[0];
-  const browserLanguage = () => (navigator.languages || [navigator.language || "en"])
-    .map((item) => String(item).toLowerCase().split("-")[0]).find((item) => supported.includes(item));
-  const selectedLanguage = () => {
-    const requested = queryLanguage();
-    const pageLanguage = document.body.dataset.bookLanguage;
-    let stored;
-    try { stored = localStorage.getItem("scripta-language"); } catch { /* Storage is optional. */ }
-    return [requested, pageLanguage, stored, browserLanguage(), "en"].find((item) => supported.includes(item));
-  };
   const headerIcon = name => {
     const shapes = {
       home: '<path d="m3 10 9-7 9 7M5 9v12h5v-7h4v7h5V9"/>',
@@ -216,11 +58,19 @@
     if (!textSize) {
       textSize = document.createElement('div'); textSize.className = 'header-text-size';
       const toggle = document.createElement('button'); toggle.type = 'button'; toggle.className = 'header-text-toggle';
-      toggle.textContent = 'Aa'; toggle.setAttribute('aria-label', 'Text size'); toggle.title = 'Text size';
+      toggle.textContent = 'Aa';
       toggle.setAttribute('aria-expanded', 'false');
       textSize.append(toggle, tools.querySelector('.site-scale')); preferences.append(textSize);
     }
     const sizeToggle = textSize.querySelector('.header-text-toggle');
+    sizeToggle.title = controlText(language, 'Text size');
+    for (const [selector,key] of [
+      ['.header-text-toggle','Text size'], ['.site-scale','Text size'],
+      ['[data-site-smaller]','Decrease text size'], ['[data-site-larger]','Increase text size'],
+      ['[data-site-size]','Reset text size'], ['[data-language-select]','Language'],
+    ]) tools.querySelector(selector)?.setAttribute('aria-label', controlText(language, key));
+    const label = tools.querySelector('.language-picker .sr-only');
+    if (label) label.textContent = controlText(language, 'Language');
     if (!sizeToggle.onclick) {
       const panel = textSize.querySelector('.site-scale');
       panel.id ||= `header-text-size-${document.querySelectorAll('.header-text-size').length}`;
@@ -279,8 +129,7 @@
     document.documentElement.dataset.theme = selected;
     document.querySelectorAll("[data-theme-toggle]").forEach((button) => {
       button.innerHTML = headerIcon(selected.startsWith("dark") ? "moon" : "sun");
-      const next={light:"Light Orange",orange:"Light Linen",nord:"Dark Green",dark:"Dark Orange","dark-orange":"Light Green"}[selected];
-      button.title = `${{light:"Light Green",orange:"Light Orange",nord:"Light Linen",dark:"Dark Green","dark-orange":"Dark Orange"}[selected]} · Switch to ${next}`;
+      button.title = themeTitle(document.documentElement.lang, selected);
       button.setAttribute("aria-label", button.title);
       button.removeAttribute("aria-pressed");
       button.dataset.themeCurrent = selected;
@@ -318,7 +167,7 @@
     ensureThemeToggle();
     applyTheme(storedTheme());
     document.querySelectorAll("[data-theme-toggle]").forEach((button) => {
-      button.addEventListener("click", () => applyTheme({light:"orange",orange:"nord",nord:"dark",dark:"dark-orange","dark-orange":"light"}[document.documentElement.dataset.theme]||"light", true));
+      button.addEventListener("click", () => applyTheme(nextTheme(document.documentElement.dataset.theme), true));
     });
   };
   const displayKeyword = (value) => String(value).split(" ").map((word) => word ? word[0].toLocaleUpperCase() + word.slice(1) : word).join(" ");
@@ -344,12 +193,7 @@
     const logout = menu.querySelector('[data-header-logout]');
     const toggle = menu.querySelector('button');
     const panel = menu.querySelector('.header-account-options');
-    const labels = {
-      en: ['Log in', 'Log out'], ro: ['Autentificare', 'Deconectare'],
-      fr: ['Connexion', 'Déconnexion'], de: ['Anmelden', 'Abmelden'],
-      es: ['Iniciar sesión', 'Cerrar sesión'], pt: ['Iniciar sessão', 'Terminar sessão'],
-      it: ['Accedi', 'Esci'], pl: ['Zaloguj się', 'Wyloguj się'],
-    };
+    const labels = loginLabels;
     const [loginLabel, logoutLabel] = labels[language] || labels.en;
     login.textContent = loginLabel;
     logout.textContent = logoutLabel;
@@ -387,7 +231,10 @@
   }
 
   function localizeGlobalHeader(language) {
-    const accountLabels = { en: 'My account', ro: 'Contul meu', fr: 'Mon compte', de: 'Mein Konto', es: 'Mi cuenta', pt: 'A minha conta', it: 'Il mio account', pl: 'Moje konto' };
+    for (const button of document.querySelectorAll('[data-theme-toggle]')) {
+      button.title = themeTitle(language, document.documentElement.dataset.theme);
+      button.setAttribute('aria-label', button.title);
+    }
     document.querySelectorAll('.site-header .header-tools').forEach(tools => {
       let link = tools.querySelector('[data-account-link]');
       if (!link) {
@@ -415,7 +262,6 @@
         panel.id = `header-account-options-${document.querySelectorAll('.header-account-menu').length}`;
         panel.hidden = true;
         toggle.setAttribute('aria-controls', panel.id);
-        panel.setAttribute('aria-label', 'Account');
         tools.append(menu);
         const login = menu.querySelector('.header-login') || document.createElement('a');
         login.className = 'header-login';
@@ -456,9 +302,9 @@
         dashboard = document.createElement('a');
         dashboard.dataset.dashboardLink = '';
         dashboard.className = 'account-menu-link';
-        dashboard.textContent = 'Dashboard';
         link.before(dashboard);
       }
+      dashboard.textContent = controlText(language, 'Dashboard');
       dashboard.href = new URL(`account/dashboard.html?lang=${language}`, siteRootUrl).href;
       for (const item of [link, dashboard]) {
         if (new URL(item.href).pathname === location.pathname) item.setAttribute('aria-current', 'page');
@@ -811,9 +657,13 @@
   }
 
   function setLanguage(language) {
-    try { localStorage.setItem("scripta-language", language); } catch { /* Storage is optional. */ }
+    saveLanguage(language);
     const url = new URL(location.href);
     url.searchParams.set("lang", language);
+    if (document.body.dataset.workflowPage === 'legal') {
+      location.assign(url.href);
+      return;
+    }
     history.replaceState({}, "", url);
     if (isAppPage()) {
       document.documentElement.lang = language;
@@ -829,10 +679,6 @@
     return ScriptaBookView.markup(book, { language });
   }
 
-  const clearFilterLabels = { en: "Clear filter", ro: "Șterge filtrul", fr: "Effacer le filtre", de: "Filter zurücksetzen",
-    es: "Quitar filtro", pt: "Limpar filtro", it: "Azzera filtro", pl: "Wyczyść filtr" };
-  const moreLabels = { en: "Show more", ro: "Arată mai multe", fr: "Afficher plus", de: "Mehr anzeigen",
-    es: "Mostrar más", pt: "Mostrar mais", it: "Mostra altro", pl: "Pokaż więcej" };
   function moreResults(container, language, next, load) {
     if (next === null) return;
     const button = document.createElement("button");
@@ -1200,6 +1046,13 @@
   }
 
   const language = selectedLanguage();
+  if (document.body.dataset.workflowPage === 'legal' && document.documentElement.lang !== language) {
+    // Direct links may not carry the reader's saved language to the server.
+    const url = new URL(location.href);
+    url.searchParams.set('lang', language);
+    location.replace(url.href);
+    return;
+  }
   ensureHeaderBranding();
   setupTheme();
   setupSiteScale();

@@ -1,3 +1,4 @@
+import { labels } from './site/assets/i18n/locales/content-v2.js';
 // Shared by the agent and the ScriptaHub static publisher. No book-specific UI lives in content repositories.
 import { posix as path } from 'node:path';
 
@@ -6,16 +7,6 @@ import {creditedEditions} from './site/assets/book-collaborators.js';
 import {dashboardText} from './site/assets/dashboard-copy.js';
 export {LANGUAGES, contentPath, validateContentBook};
 
-const labels = {
-  en: ['Read in 10 Min', 'Read Online', 'Download PDF', 'About Book', 'Suggest', 'Editions', 'Create', 'Home', 'Keywords'],
-  fr: ['Lire en 10 min', 'Lire en ligne', 'Télécharger le PDF', 'À propos du livre', 'Suggérer', 'Éditions', 'Créer', 'Accueil', 'Mots-clés'],
-  de: ['In 10 Min. lesen', 'Online lesen', 'PDF herunterladen', 'Über das Buch', 'Vorschlagen', 'Ausgaben', 'Erstellen', 'Startseite', 'Schlüsselwörter'],
-  es: ['Leer en 10 min', 'Leer en línea', 'Descargar PDF', 'Sobre el libro', 'Sugerir', 'Ediciones', 'Crear', 'Inicio', 'Palabras clave'],
-  pt: ['Ler em 10 min', 'Ler online', 'Descarregar PDF', 'Sobre o livro', 'Sugerir', 'Edições', 'Criar', 'Início', 'Palavras-chave'],
-  it: ['Leggi in 10 min', 'Leggi online', 'Scarica PDF', 'Sul libro', 'Suggerisci', 'Edizioni', 'Crea', 'Home', 'Parole chiave'],
-  ro: ['Citește în 10 min', 'Citește online', 'Descarcă PDF', 'Despre carte', 'Sugerează', 'Ediții', 'Creează', 'Acasă', 'Cuvinte-cheie'],
-  pl: ['Przeczytaj w 10 min', 'Czytaj online', 'Pobierz PDF', 'O książce', 'Zaproponuj', 'Wydania', 'Utwórz', 'Strona główna', 'Słowa kluczowe'],
-};
 const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const localized = (value, language) => value?.[language] ?? value?.en ?? Object.values(value || {}).find(value => value != null) ?? '';
 const editionLanguage = (book, language, key) => [language, 'en', ...Object.keys(book.editions)].find(code => book.editions[code]?.[key]);
@@ -72,7 +63,7 @@ export function renderBookPage(book, language, relative = book.editions[editionL
   const keywords = (book.keywordIds || []).map((id, i) => ({ label: book.keywords?.[language]?.[i] || Object.values(book.keywords || {}).find(values => values?.[i])?.[i] || id, count: book.keywordWeights?.[id] || book.keywordStats?.[language]?.[id]?.count || 1, href: root + 'index.html?' + query({ lang: language, keyword: id }) }));
   const keywordJSON = JSON.stringify(keywords).replace(/</g, '\\u003c');
   const options = Object.entries(LANGUAGES).map(([code, name]) => `<option value="${escape(root + (book.editions[editionLanguage(book, code, 'book')].book) + '?lang=' + code)}"${code === language ? ' selected' : ''}>${name}</option>`).join('');
-  const scripts = ['reading.js', 'text-show.js', 'book-view.js', 'site.js'].map(name => `<script src="${root}assets/${name}?v=${name === 'site.js' ? 'shared-dialog-1' : 'cover-fallback-1'}"></script>`).join('');
+  const scripts = ['reading.js', 'text-show.js', 'book-view.js', 'site.js'].map(name => `<script${name === "text-show.js" || name.startsWith("shf/") ? "" : ' type="module"'} src="${root}assets/${name}?v=${name === 'site.js' ? 'shared-dialog-1' : 'cover-fallback-1'}"></script>`).join('');
   const fullLanguages = Object.entries(book.editions).filter(([, edition]) => edition.fullContent).map(([code]) => code.toUpperCase()).join(', ');
   return `<!doctype html>
 <html lang="${language}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -84,10 +75,10 @@ export function renderBookPage(book, language, relative = book.editions[editionL
 <article class="book-hero"><button class="cover-link" type="button" data-cover-preview aria-label="${escape(title)}"><img data-book-cover data-book-id="${escape(book.id)}" ${localized(book.coverUrl, language) ? `src="${escape(root + localized(book.coverUrl, language))}"` : ""} alt="${escape(title)}"></button><div class="book-details"><div class="book-copy"><p class="eyebrow">${escape(book.category)} · ScriptaHub</p><h1>${escape(title)}</h1><p class="book-subtitle">${escape(localized(book.subtitle, language))}</p><p class="lead" data-text-show>${escape(description)}</p></div><div class="book-actions">${actions.join('')}</div><nav class="book-side-actions" aria-label="Book tools"><a class="button button-quiet" data-animation-link href="${escape(animation)}">Animation</a>${tools}${collaborators}</nav><p class="book-availability-note" data-book-availability-note><span>Full text: ${escape(fullLanguages)}</span><span>Editions: ${book.editionCount || 1}</span></p></div><aside class="book-keyword-widget" aria-label="${escape(words[8])}"><div class="keyword-cloud book-keyword-cloud" data-book-keyword-cloud></div></aside></article>
 <section class="book-introduction" id="about-book" aria-labelledby="about-book-title"><div><p class="eyebrow">ScriptaHub</p><h2 id="about-book-title">${escape(words[3])}</h2>${paragraphs.map(p => `<p>${escape(p)}</p>`).join('')}</div></section>
 <footer class="site-footer"><a class="footer-wordmark" href="${root}index.html">ScriptaHub.com</a><nav aria-label="Legal">${['terms', 'privacy', 'cookies', 'notice', 'ai'].map(key => `<a data-footer-${key} data-legal-link href="${root}legal/${key}.html?lang=${language}">${key}</a>`).join('')}</nav><span class="footer-status">© ${new Date().getUTCFullYear()} ScriptaHub</span></footer></main>
-<script src="${root}assets/keyword-cloud.js?v=shared-dialog-1"></script><script>ScriptaKeywordCloud.mount(document.querySelector('[data-book-keyword-cloud]'),${keywordJSON},{showInstruction:false});</script>${bookContext(book, root, agent)}${scripts}</body></html>\n`;
+<script type="module" src="${root}assets/keyword-cloud.js?v=i18n-1"></script><script type="module">ScriptaKeywordCloud.mount(document.querySelector('[data-book-keyword-cloud]'),${keywordJSON},{showInstruction:false});</script>${bookContext(book, root, agent)}${scripts}</body></html>\n`;
 }
 
 export function renderAnimationPage(book, relative = book.directory + '/Animation/index.html', { agent = false } = {}) {
   const root = pageRoot(relative);
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(localized(book.title, Object.keys(book.editions)[0]))} · Animation · ScriptaHub</title><link rel="stylesheet" href="${root}assets/site.css?v=book-workflow-header-1"><link rel="stylesheet" href="${root}assets/animation.css"><link rel="stylesheet" href="${root}assets/controls.css?v=uniform-controls-2"></head><body data-app-page="true" data-animation-book="${book.id}">${bookContext(book, root, agent)}${['shf/shf-player.js', 'animation.js', 'reading.js', 'text-show.js', 'book-view.js?v=animation-layout-4', 'site.js', ...(agent ? ['workflow-bridge.js?v=animation-cost-1'] : []), 'workflow.js?v=book-workflow-header-1'].map(name => `<script src="${root}assets/${name}"></script>`).join('')}</body></html>\n`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(localized(book.title, Object.keys(book.editions)[0]))} · Animation · ScriptaHub</title><link rel="stylesheet" href="${root}assets/site.css?v=book-workflow-header-1"><link rel="stylesheet" href="${root}assets/animation.css"><link rel="stylesheet" href="${root}assets/controls.css?v=uniform-controls-2"></head><body data-app-page="true" data-animation-book="${book.id}">${bookContext(book, root, agent)}${['shf/shf-player.js', 'animation.js', 'reading.js', 'text-show.js', 'book-view.js?v=animation-layout-4', 'site.js', ...(agent ? ['workflow-bridge.js?v=animation-cost-1'] : []), 'workflow.js?v=book-workflow-header-1'].map(name => `<script${name === "text-show.js" || name.startsWith("shf/") ? "" : ' type="module"'} src="${root}assets/${name}"></script>`).join('')}</body></html>\n`;
 }

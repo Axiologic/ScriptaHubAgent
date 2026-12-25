@@ -411,15 +411,13 @@ export class DashboardStore {
         const phase = state === 'accepted' ? 'active' : cycle.cost ? 'restoring' : 'rejected';
         this.db.prepare('UPDATE approval_cycles SET phase=?,reviewer=?,updated_at=? WHERE id=?')
           .run(phase,user.id,now(),changeId);
-        if (phase !== 'restoring') this.cycles.notify(cycle,
-          state === 'accepted' ? 'Animation suggestion approved' : 'Animation suggestion declined',
-          state === 'accepted' ? 'Your animation suggestion was approved.' : 'Your animation suggestion was declined.');
+        if (phase !== 'restoring') this.cycles.notifyEvent(cycle,
+          state === 'accepted' ? 'animationApproved' : 'animationDeclined');
       } else if (cycle) {
         const phase = state === 'rejected' ? 'rejected' : 'awaiting_publication';
         this.db.prepare('UPDATE approval_cycles SET phase=?,reviewer=?,updated_at=? WHERE id=?')
           .run(phase,user.id,now(),changeId);
-        this.cycles.notify(cycle,state === 'accepted' ? 'Corrections approved' : 'Corrections declined',
-          state === 'accepted' ? 'Your corrections were approved. Any reward will be awarded after an edition containing them is published, once per contributor and edition.' : 'Your corrections were declined.');
+        this.cycles.notifyEvent(cycle, state === 'accepted' ? 'correctionsApproved' : 'correctionsDeclined');
       }
       return this.receipt(this.db.prepare('SELECT * FROM changes WHERE id=?').get(changeId));
     });

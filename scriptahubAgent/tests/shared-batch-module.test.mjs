@@ -49,7 +49,7 @@ test('image dependency discovery accepts callable skills without optional descri
     'scriptahub-tasks/shared/css-references.mjs':'c'.repeat(64), 'validate-book/src/browser.mjs':'b'.repeat(64)
   });
   assert.deepEqual(Object.keys(dependencies).sort(),[...skills,'book-pdf','validate-book'].sort());
-  assert.deepEqual(dependencies['book-pdf'],['validate-book/src']);
+  assert.deepEqual(dependencies['book-pdf'],['validate-book/src','scriptahub-tasks/shared']);
   assert.deepEqual(dependencies['validate-book'],['scriptahub-tasks/shared']);
   assert.equal(Object.hasOwn(dependencies,'shf-presentation-creator'),false);
 });

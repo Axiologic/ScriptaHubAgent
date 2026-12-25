@@ -1,4 +1,4 @@
-import { findingMessage } from './site/assets/intake-review-reason.js';
+import { notice, reviewParams } from './site/assets/i18n/notice.js';
 
 export const adminAudience = 'role:admin';
 export const safetyHref = 'account/dashboard.html?tab=admin&section=inputGuard';
@@ -13,17 +13,19 @@ export function queueIntakeNotifications(db, record, decision) {
   const { id, owner, metadata } = record;
   const rejected = decision.state === 'rejected';
   const key = 'intake:' + id + ':' + decision.state;
-  const kind = metadata.kind === 'manuscript' ? 'Manuscript' : metadata.kind === 'book-proposal' ? 'Book proposal' : 'Submission';
+  const kind = metadata.kind === 'manuscript' ? 'manuscript' : metadata.kind === 'book-proposal' ? 'proposal' : 'submission';
   const declined = decision.findings.some(item => item.reason === 'declined-by-reviewer');
-  const reasons = [...new Set(decision.findings.map(item => findingMessage(item)))].join(' ');
-  const message = (reasons || 'Open the dashboard for details.').slice(0, 4000);
-  const title = rejected ? kind + (declined ? ' rejected by an administrator' : ' rejected') : kind + ' needs review';
-  const queue = db.prepare('INSERT OR IGNORE INTO activity_outbox(key,user,title,message,href) VALUES (?,?,?,?,?)');
+  const params = reviewParams(decision.findings);
+  const queue = db.prepare('INSERT OR IGNORE INTO activity_outbox(key,user,title,message,href,i18n) VALUES (?,?,?,?,?,?)');
+  function send(id, user, type, href) {
+    const { title, message, i18n } = notice(type, params);
+    queue.run(id, user, title, message, href, JSON.stringify(i18n));
+  }
   if (rejected) {
     discardPendingIntakeReview(db, id);
-    queue.run(key, owner, 'Your submission was rejected', message, 'account/dashboard.html?tab=books');
+    send(key, owner, 'userRejected', 'account/dashboard.html?tab=books');
   }
-  queue.run(key + ':admins', adminAudience, title, message, safetyHref);
+  send(key + ':admins', adminAudience, kind + (!rejected ? 'Review' : declined ? 'Declined' : 'Rejected'), safetyHref);
 }
 
 export async function publishAdminActivity(db, item, publish, getAdmins) {

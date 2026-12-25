@@ -1,3 +1,4 @@
+import { notice } from './site/assets/i18n/notice.js';
 import { adminAudience, publishAdminActivity } from './intake-notifications.mjs';
 import { callAgent } from './identity.mjs';
 import { readBody } from './submissions.mjs';
@@ -10,20 +11,23 @@ export function createActivityOutbox(db) {
     key TEXT PRIMARY KEY, user TEXT NOT NULL, title TEXT NOT NULL, message TEXT NOT NULL,
     href TEXT NOT NULL, sent INTEGER, retry INTEGER NOT NULL DEFAULT 0
   ); CREATE INDEX IF NOT EXISTS activity_pending ON activity_outbox(retry) WHERE sent IS NULL;`);
+  if (!db.prepare('PRAGMA table_info(activity_outbox)').all().some(column => column.name === 'i18n')) {
+    db.exec('ALTER TABLE activity_outbox ADD COLUMN i18n TEXT');
+  }
 }
 
-export function queueActivity(db, { key, user, title, message = title, tab = 'books', book }) {
+export function queueActivity(db, { key, user, title, message = title, i18n, tab = 'books', book }) {
   if (!user?.startsWith('user:')) return;
   const query = new URLSearchParams({tab});
   if (book) query.set('book',book);
-  db.prepare('INSERT OR IGNORE INTO activity_outbox(key,user,title,message,href) VALUES(?,?,?,?,?)')
-    .run(key,user,title,message,dashboard + '?' + query);
+  db.prepare('INSERT OR IGNORE INTO activity_outbox(key,user,title,message,href,i18n) VALUES(?,?,?,?,?,?)')
+    .run(key,user,title,message,dashboard + '?' + query, i18n ? JSON.stringify(i18n) : null);
 }
 
 const taskTitles = {
-  'task.completed': 'Your book update was published',
-  'task.failed': 'Your book request could not be completed',
-  'task.cancelled': 'Your book request was cancelled',
+  'task.completed': 'published',
+  'task.failed': 'failed',
+  'task.cancelled': 'cancelled',
 };
 
 export function queueDashboardEvent(db, { action, change, task, book, subjectUser, eventId }) {
@@ -31,13 +35,13 @@ export function queueDashboardEvent(db, { action, change, task, book, subjectUse
     const entry = db.prepare('SELECT kind FROM tasks WHERE id=?').get(task);
     const requester = db.prepare("SELECT actor FROM events WHERE task_id=? AND action='edition.submitted' ORDER BY id LIMIT 1").get(task)?.actor
       || db.prepare('SELECT author FROM changes WHERE id=?').get(change)?.author;
-    const title = action === 'task.completed' && entry?.kind === 'animation'
-      ? 'Your animation is ready' : taskTitles[action];
-    queueActivity(db, { key: 'activity:' + eventId, user: requester, title,
-      message: db.prepare('SELECT title FROM books WHERE id=?').get(book)?.title || title, book });
+    const type = action === 'task.completed' && entry?.kind === 'animation'
+      ? 'animationReady' : taskTitles[action];
+    queueActivity(db, { key: 'activity:' + eventId, user: requester, book,
+      ...notice(type, { book: db.prepare('SELECT title FROM books WHERE id=?').get(book)?.title }) });
   } else if (action === 'access.granted') {
-    queueActivity(db, { key: 'activity:' + eventId, user: subjectUser, title: 'You were added as a book collaborator',
-      message: db.prepare('SELECT title FROM books WHERE id=?').get(book)?.title || 'Open My Books to see your books.', tab: 'books', book });
+    queueActivity(db, { key: 'activity:' + eventId, user: subjectUser, book,
+      ...notice('collaborator', { book: db.prepare('SELECT title FROM books WHERE id=?').get(book)?.title }) });
   }
 }
 
@@ -56,8 +60,10 @@ export function startActivityDelivery(getStore, { publish = notify, report = con
     for (const item of pending) {
       if (!stillPending.get(item.key)) continue;
       try {
-        if (item.user === adminAudience) await publishAdminActivity(db, item, publish, recipients);
-        else await publish({ action: 'publish', key: item.key, userId: item.user, title: item.title, message: item.message, href: item.href });
+        const i18n = item.i18n && JSON.parse(item.i18n);
+        const send = input => publish(i18n ? { ...input, i18n } : input);
+        if (item.user === adminAudience) await publishAdminActivity(db, item, send, recipients);
+        else await send({ action: 'publish', key: item.key, userId: item.user, title: item.title, message: item.message, href: item.href });
         db.prepare('UPDATE activity_outbox SET sent=? WHERE key=?').run(Date.now(),item.key);
       } catch {
         db.prepare('UPDATE activity_outbox SET retry=? WHERE key=?').run(Date.now()+60_000,item.key);

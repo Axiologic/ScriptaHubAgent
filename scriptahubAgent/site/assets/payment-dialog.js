@@ -1,3 +1,4 @@
+import { accountText as t, accountLanguage } from './dashboard-copy.js';
 let sdkPromise;
 export function loadStripeSdk() {
   if (globalThis.Stripe) return Promise.resolve(globalThis.Stripe);
@@ -28,14 +29,13 @@ export function paymentAppearance() {
 }
 
 export function openPaymentDialog({quantity,create,verify,onSession,onUnpaid,loadSdk=loadStripeSdk}) {
-  const ro=document.documentElement.lang==='ro',t=(en,romanian)=>ro?romanian:en;
   const el=(tag,text,props={})=>Object.assign(document.createElement(tag),{textContent:text,...props});
   const dialog=el('dialog','',{className:'site-dialog account-payment-dialog'});
-  const title=el('h2',t('Buy credits','Cumpără credite'),{id:'account-payment-title'});
+  const title=el('h2',t("Buy credits"),{id:'account-payment-title'});
   dialog.setAttribute('aria-labelledby',title.id);
-  const close=el('button','',{type:'button',className:'site-icon-button site-dialog-close',title:t('Close','Închide')});close.setAttribute('aria-label',close.title);
+  const close=el('button','',{type:'button',className:'site-icon-button site-dialog-close',title:t("Close")});close.setAttribute('aria-label',close.title);
   const header=el('header','',{className:'site-dialog-header'});header.append(title,close);
-  const summary=el('p',quantity===1?t('1 credit','1 credit'):t(`${quantity} credits`,`${quantity} credite`),{className:'account-payment-summary'});
+  const summary=el('p',quantity===1?t("1 credit"):t("{count} credits", {count: quantity}),{className:'account-payment-summary'});
   const total=el('p','',{className:'account-payment-total'});
   const totalAmount=el('span','');
   total.append('Total: ',totalAmount);
@@ -44,11 +44,11 @@ export function openPaymentDialog({quantity,create,verify,onSession,onUnpaid,loa
   const loader=el('p','',{className:'account-payment-loader',role:'status'});
   const loadingSpinner=el('span','',{className:'account-payment-spinner'});
   loadingSpinner.setAttribute('aria-hidden','true');
-  loader.append(loadingSpinner,el('span',t('Loading secure payment…','Se încarcă formularul de plată…')));
+  loader.append(loadingSpinner,el('span',t("Loading secure payment…")));
   const pay=el('button','',{type:'submit',className:'button button-no-icon',disabled:true});
   const processingSpinner=el('span','',{className:'account-payment-spinner',hidden:true});
   processingSpinner.setAttribute('aria-hidden','true');
-  const payText=el('span',t('Pay','Plătește'));
+  const payText=el('span',t("Pay"));
   pay.append(processingSpinner,payText);
   const footer=el('footer','',{className:'site-dialog-actions'});
   footer.append(pay);
@@ -66,10 +66,7 @@ export function openPaymentDialog({quantity,create,verify,onSession,onUnpaid,loa
   let checkout, payment, actions, purchaseSession, sessionId, done, layoutTimer, layoutObserver;
   let elementReady=false, prepared=false;
   const result=new Promise(resolve=>{done=resolve;});
-  const preparationTimer=setTimeout(()=>failPreparation(t(
-    'The payment form took too long to load. Try again.',
-    'Formularul de plată s-a încărcat prea lent. Încearcă din nou.'
-  )),30000);
+  const preparationTimer=setTimeout(()=>failPreparation(t("The payment form took too long to load. Try again.")),30000);
 
   function stopPreparation() {
     clearTimeout(preparationTimer);
@@ -116,8 +113,8 @@ export function openPaymentDialog({quantity,create,verify,onSession,onUnpaid,loa
     close.disabled=paying;
     mount.inert=paying || submitted;
     form.setAttribute('aria-busy',String(paying));
-    if (paying) payText.textContent=t('Processing payment…','Se procesează plata…');
-    else if (totalAmount.textContent) payText.textContent=t(`Pay ${totalAmount.textContent}`,`Plătește ${totalAmount.textContent}`);
+    if (paying) payText.textContent=t("Processing payment…");
+    else if (totalAmount.textContent) payText.textContent=t("Pay {amount}", {amount: totalAmount.textContent});
   }
 
   const closeDialog=()=>finish({status:submitted?'pending':'cancelled'});
@@ -141,10 +138,7 @@ export function openPaymentDialog({quantity,create,verify,onSession,onUnpaid,loa
       const state=await verify(sessionId);
       outcome=['paid','expired','failed'].includes(state.status) ? state : {...state,status:'pending'};
     } catch {
-      outcome={status:'error',message:t(
-        'We couldn’t check the payment. Refresh the page to try again.',
-        'Nu am putut verifica plata. Reîncarcă pagina pentru a încerca din nou.'
-      )};
+      outcome={status:'error',message:t("We couldn’t check the payment. Refresh the page to try again.")};
     } finally {
       paying=false;
       if (outcome) finish(outcome);
@@ -173,7 +167,7 @@ export function openPaymentDialog({quantity,create,verify,onSession,onUnpaid,loa
         await processPayment(false);
         return;
       }
-      checkout=Stripe(session.publishableKey,{locale:ro?'ro':'en'}).initCheckoutElementsSdk({
+      checkout=Stripe(session.publishableKey,{locale:accountLanguage()}).initCheckoutElementsSdk({
         clientSecret:session.clientSecret,
         elementsOptions:{appearance:paymentAppearance(),savedPaymentMethod:{enableSave:'never'}},
       });
@@ -191,7 +185,7 @@ export function openPaymentDialog({quantity,create,verify,onSession,onUnpaid,loa
         waitForLayout();
       });
       payment.on('loaderror',()=>{
-        failPreparation(t('The secure payment form could not be loaded. Try again.','Formularul securizat de plată nu a putut fi încărcat. Încearcă din nou.'));
+        failPreparation(t("The secure payment form could not be loaded. Try again."));
       });
       layoutObserver=new ResizeObserver(waitForLayout);
       layoutObserver.observe(content);
@@ -202,7 +196,7 @@ export function openPaymentDialog({quantity,create,verify,onSession,onUnpaid,loa
       actions=loaded.actions;
       update(actions.getSession());
     } catch {
-      failPreparation(t('The payment form could not be opened. Try again.','Formularul de plată nu a putut fi deschis. Încearcă din nou.'));
+      failPreparation(t("The payment form could not be opened. Try again."));
     }
   })();
   return result;

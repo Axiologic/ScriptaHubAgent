@@ -1,3 +1,11 @@
+import { selectedLanguage, i18n } from './i18n/languages.js';
+import { t } from './status-copy.js';
+
+const language = selectedLanguage();
+document.documentElement.lang = language;
+document.title = t('Book and presentation progress') + ' · ScriptaHub';
+i18n.render(document, 'data-progress-text', t);
+
 (() => {
   const root = document.querySelector('[data-book-release-status]');
   if (!root) return;
@@ -8,35 +16,32 @@
     entry.readers?.ro?.['full_content.html'], entry.readers?.ro?.['short_content.html'],
     entry.englishPdfReady, entry.coverReady, entry.keywordsRefreshed].filter(Boolean).length;
   const progress = entry => {
+    const translation = (locale, kind) => {
+      const prefix = locale + kind;
+      const total = entry[prefix + 'SegmentCount'];
+      const done = entry[prefix + 'SegmentsComplete'] || 0;
+      const label = t(kind === 'Full' ? 'Full translation' : 'Short translation');
+      return label + ' ' + locale.toUpperCase() + ' · ' + Math.min(done, total) + '/' + total + ' · ' +
+        t(done >= total ? 'Assembly and checks next' : 'Segments');
+    };
     if (!entry.readers?.en?.['full_content.html']) return entry.enFullSegmentCount
-      ? entry.enFullSegmentsComplete >= entry.enFullSegmentCount
-        ? `Traducere integrală EN: ${entry.enFullSegmentCount}/${entry.enFullSegmentCount}; urmează asamblarea și verificarea`
-        : `Traducere integrală EN: ${entry.enFullSegmentsComplete}/${entry.enFullSegmentCount} segmente`
-      : 'Urmează conversia textului integral EN';
-    if (entry.roFullSegmentCount && !entry.readers?.ro?.['full_content.html']) return entry.roFullSegmentsComplete >= entry.roFullSegmentCount
-      ? `Traducere integrală RO: ${entry.roFullSegmentCount}/${entry.roFullSegmentCount}; urmează asamblarea și verificarea`
-      : `Traducere integrală RO: ${entry.roFullSegmentsComplete}/${entry.roFullSegmentCount} segmente`;
+      ? translation('en', 'Full') : t('Full English text conversion next');
+    if (entry.roFullSegmentCount && !entry.readers?.ro?.['full_content.html']) return translation('ro', 'Full');
     if (!entry.readers?.en?.['short_content.html']) return entry.enShortSegmentCount
-      ? entry.enShortSegmentsComplete >= entry.enShortSegmentCount
-        ? `Traducere scurtă EN: ${entry.enShortSegmentCount}/${entry.enShortSegmentCount}; urmează asamblarea și verificarea`
-        : `Traducere scurtă EN: ${entry.enShortSegmentsComplete}/${entry.enShortSegmentCount} segmente`
-      : 'Urmează ediția EN de zece minute';
-    if (!entry.readers?.ro?.['full_content.html']) return 'Urmează traducerea integrală RO';
+      ? translation('en', 'Short') : t('Ten-minute edition next') + ' · EN';
+    if (!entry.readers?.ro?.['full_content.html']) return t('Full Romanian translation next');
     if (!entry.readers?.ro?.['short_content.html']) return entry.roShortSegmentCount
-      ? entry.roShortSegmentsComplete >= entry.roShortSegmentCount
-        ? `Traducere scurtă RO: ${entry.roShortSegmentCount}/${entry.roShortSegmentCount}; urmează asamblarea și verificarea`
-        : `Traducere scurtă RO: ${entry.roShortSegmentsComplete}/${entry.roShortSegmentCount} segmente`
-      : 'Urmează ediția RO de zece minute';
-    if (!entry.englishPdfReady) return 'Urmează PDF-ul EN nou';
-    if (!entry.coverReady) return 'Urmează verificarea copertei';
+      ? translation('ro', 'Short') : t('Ten-minute edition next') + ' · RO';
+    if (!entry.englishPdfReady) return t('New English PDF next');
+    if (!entry.coverReady) return t('Cover check next');
     if (!entry.keywordsRefreshed) return entry.keywordReviewCount
-      ? `Metadate: ${entry.keywordReviewCount} expresii revizuite; urmează setul final de 100 de cuvinte-cheie`
-      : `Metadate și cuvinte-cheie: ${entry.keywordCount || 0}/100`;
-    return 'Verificarea finală și publicarea';
+      ? t('Reviewed phrases') + ': ' + entry.keywordReviewCount + ' · ' + t('Metadata and keywords') + ': 100'
+      : t('Metadata and keywords') + ': ' + (entry.keywordCount || 0) + '/100';
+    return t('Final checks and publication');
   };
   function render() {
     const data = window.SCRIPTA_BOOK_RELEASE_STATUS;
-    if (!data) { root.textContent = 'Progresul cărților nu a fost generat încă.'; return; }
+    if (!data) { root.textContent = t("No book progress data yet."); return; }
     const oldSearch = root.querySelector('[data-release-search]');
     const query = oldSearch?.value || '';
     const focus = document.activeElement === oldSearch;
@@ -55,22 +60,22 @@
     installed.sort((a,b) => String(b.changedAt || '').localeCompare(String(a.changedAt || '')));
     const completion = incoming.length ? Math.round(installed.length / incoming.length * 100) : 0;
     const item = entry => {
-      const state = entry.status === 'installed' ? 'Publicată' : focusSet.has(entry.source) ? 'În lucru acum' : started(entry) ? 'Conversie începută' : 'În așteptare';
-      return `<li data-release-title="${escape(entry.title.toLocaleLowerCase('ro-RO'))}"><a href="${escape(entry.bookPage)}?lang=ro">${escape(entry.title)}</a><span class="release-state">${state}</span><small>${escape(entry.status === 'installed' ? 'Edițiile EN/RO, coperta și PDF-ul sunt publicate.' : progress(entry))}</small>${entry.status === 'installed' ? '' : `<div class="release-progress" role="meter" aria-label="Etape pregătite" aria-valuemin="0" aria-valuemax="7" aria-valuenow="${stepsDone(entry)}"><span style="width:${Math.round(stepsDone(entry)/7*100)}%"></span></div><small>${stepsDone(entry)}/7 etape pregătite</small>`}</li>`;
+      const state = entry.status === 'installed' ? t("Published") : focusSet.has(entry.source) ? t("In progress now") : started(entry) ? t("Conversion started") : t("Pending");
+      return `<li data-release-title="${escape(entry.title.toLocaleLowerCase(language))}"><a href="${escape(entry.bookPage)}?lang=${language}">${escape(entry.title)}</a><span class="release-state">${state}</span><small>${escape(entry.status === 'installed' ? t("EN/RO editions, cover and PDF published.") : progress(entry))}</small>${entry.status === 'installed' ? '' : `<div class="release-progress" role="meter" aria-label="${t('Steps ready')}" aria-valuemin="0" aria-valuemax="7" aria-valuenow="${stepsDone(entry)}"><span style="width:${Math.round(stepsDone(entry)/7*100)}%"></span></div><small>${stepsDone(entry)}/7 ${t('Steps ready')}</small>`}</li>`;
     };
-    root.innerHTML = `<p class="status-updated">Date actualizate: ${escape(new Date(data.updatedAt).toLocaleString('ro-RO'))} · pagina verifică progresul la fiecare minut</p>
-      <div class="status-counts"><div><strong>${installed.length}</strong><span>Publicate din income</span></div><div><strong>${preparing.length}</strong><span>Rămase de publicat</span></div><div><strong>${active.length}</strong><span>În lucru acum</span></div><div><strong>${startedOther.length}</strong><span>Alte conversii începute</span></div><div><strong>${waiting.length}</strong><span>Conversie neîncepută</span></div><div><strong>${incoming.length}</strong><span>Total titluri</span></div></div>
-      <div class="release-overall"><strong>${completion}% din lot publicat</strong><span>${installed.length} din ${incoming.length} titluri</span><div class="release-progress" role="meter" aria-label="Cărți publicate din income" aria-valuemin="0" aria-valuemax="${incoming.length}" aria-valuenow="${installed.length}"><span style="width:${completion}%"></span></div></div>
-      <p class="status-note">Lotul de ${incoming.length} titluri exclude ${alreadyInstalled.length} surse deja instalate și ${historicalReview.length} surse aflate în verificare ca posibile ediții istorice; acestea nu sunt procesate automat. „În lucru acum” urmărește cărțile la care se lucrează în această sesiune. Etapa următoare apare sub fiecare titlu. Cititoarele se pregătesc numai în EN și RO. Sursele din income se curăță după verificarea tuturor cărților.</p>
-      <label class="status-search">Caută o carte din lot<input type="search" placeholder="Titlu" data-release-search></label>
-      <section class="status-group"><h2>În lucru acum <small>${active.length}</small></h2><ul class="release-list">${active.map(item).join('') || '<li>Nu există conversii pornite.</li>'}</ul></section>
-      <details class="status-group release-fold" data-release-group="started"><summary>Alte conversii începute (${startedOther.length})</summary><ul class="release-list">${startedOther.map(item).join('')}</ul></details>
-      <details class="status-group release-fold" data-release-group="waiting"><summary>Conversie neîncepută (${waiting.length})</summary><ul class="release-list">${waiting.map(item).join('')}</ul></details>
-      <details class="status-group release-fold" data-release-group="installed"><summary>Publicate din income (${installed.length})</summary><ul class="release-list">${installed.map(item).join('')}</ul></details>
-      <details class="status-group release-fold" data-release-group="excluded"><summary>Surse excluse din conversia automată (${excluded.length})</summary><ul class="release-list">${excluded.map(entry => `<li data-release-title="${escape(entry.title.toLocaleLowerCase('ro-RO'))}"><strong>${escape(entry.title)}</strong><span class="release-state">${entry.status === 'already-installed' ? 'Deja instalată' : 'Posibilă ediție istorică'}</span><small>${escape(entry.source)}</small></li>`).join('')}</ul></details>`;
+    root.innerHTML = `<p class="status-updated">${t('Updated')}: ${escape(new Date(data.updatedAt).toLocaleString(language))} · ${t('Checked every minute')}</p>
+      <div class="status-counts"><div><strong>${installed.length}</strong><span>${t('Published from income')}</span></div><div><strong>${preparing.length}</strong><span>${t('Awaiting publication')}</span></div><div><strong>${active.length}</strong><span>${t('In progress now')}</span></div><div><strong>${startedOther.length}</strong><span>${t('Other conversions started')}</span></div><div><strong>${waiting.length}</strong><span>${t('Conversion not started')}</span></div><div><strong>${incoming.length}</strong><span>${t('Total titles')}</span></div></div>
+      <div class="release-overall"><strong>${t('Published share')}: ${completion}%</strong><span>${installed.length} / ${incoming.length}</span><div class="release-progress" role="meter" aria-label="${t('Published from income')}" aria-valuemin="0" aria-valuemax="${incoming.length}" aria-valuenow="${installed.length}"><span style="width:${completion}%"></span></div></div>
+      <p class="status-note">${t('Sources excluded from automatic conversion')} · ${t('Already installed')}: ${alreadyInstalled.length} · ${t('Possible historical edition')}: ${historicalReview.length}</p>
+      <label class="status-search">${t('Search this batch')}<input type="search" placeholder="${t('Title')}" data-release-search></label>
+      <section class="status-group"><h2>${t('In progress now')} <small>${active.length}</small></h2><ul class="release-list">${active.map(item).join('') || '<li>' + t('No active conversions.') + '</li>'}</ul></section>
+      <details class="status-group release-fold" data-release-group="started"><summary>${t('Other conversions started')} (${startedOther.length})</summary><ul class="release-list">${startedOther.map(item).join('')}</ul></details>
+      <details class="status-group release-fold" data-release-group="waiting"><summary>${t('Conversion not started')} (${waiting.length})</summary><ul class="release-list">${waiting.map(item).join('')}</ul></details>
+      <details class="status-group release-fold" data-release-group="installed"><summary>${t('Published from income')} (${installed.length})</summary><ul class="release-list">${installed.map(item).join('')}</ul></details>
+      <details class="status-group release-fold" data-release-group="excluded"><summary>${t('Sources excluded from automatic conversion')} (${excluded.length})</summary><ul class="release-list">${excluded.map(entry => `<li data-release-title="${escape(entry.title.toLocaleLowerCase(language))}"><strong>${escape(entry.title)}</strong><span class="release-state">${entry.status === 'already-installed' ? t("Already installed") : t("Possible historical edition")}</span><small>${escape(entry.source)}</small></li>`).join('')}</ul></details>`;
     const search = root.querySelector('[data-release-search]');
     const applySearch = () => {
-      const value = search.value.toLocaleLowerCase('ro-RO').trim();
+      const value = search.value.toLocaleLowerCase(language).trim();
       root.querySelectorAll('[data-release-title]').forEach(node => { node.hidden = !node.dataset.releaseTitle.includes(value); });
       if (value) root.querySelectorAll('.release-fold').forEach(node => { node.open = true; });
     };

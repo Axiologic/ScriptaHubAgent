@@ -1,18 +1,23 @@
+import { translations } from './i18n/locales/workflow-bridge.js';
 (() => {
   'use strict';
-  const policy = import(new URL('submission-policy.js?v=duplicate-receipt-1', document.currentScript.src));
-  const inputGuard = import(new URL('inputGuard.js?v=input-guard-1', document.currentScript.src));
-  const translations = {
-    en: ['Submitting your request…', 'Your request was submitted.', 'Submitting this form sends it to ScriptaHub. Selected documents are uploaded after you accept the agreement.'],
-    ro: ['Se trimite cererea…', 'Cererea a fost trimisă.', 'Trimiterea formularului îl transmite către ScriptaHub. Documentele selectate sunt încărcate după acceptarea acordului.'],
-    fr: ['Envoi de votre demande…', 'Votre demande a été envoyée.', 'Ce formulaire envoie votre contribution à ScriptaHub. Les documents sont téléversés après votre accord.'],
-    de: ['Anfrage wird gesendet…', 'Ihre Anfrage wurde gesendet.', 'Dieses Formular sendet Ihren Beitrag an ScriptaHub. Dokumente werden nach Ihrer Zustimmung hochgeladen.'],
-    es: ['Enviando tu solicitud…', 'Tu solicitud se ha enviado.', 'Este formulario envía tu contribución a ScriptaHub. Los documentos se cargan después de aceptar el acuerdo.'],
-    pt: ['A enviar o seu pedido…', 'O seu pedido foi enviado.', 'Este formulário envia a contribuição à ScriptaHub. Os documentos são carregados após aceitar o acordo.'],
-    it: ['Invio della richiesta…', 'La tua richiesta è stata inviata.', 'Questo modulo invia il contributo a ScriptaHub. I documenti vengono caricati dopo l’accettazione dell’accordo.'],
-    pl: ['Wysyłanie zgłoszenia…', 'Twoje zgłoszenie zostało wysłane.', 'Ten formularz przesyła zgłoszenie do ScriptaHub. Dokumenty są wysyłane po zaakceptowaniu umowy.'],
-  };
-  const lang = () => new URL(location.href).searchParams.get('lang') || 'en';
+  const policy = import(new URL('submission-policy.js?v=duplicate-receipt-1', import.meta.url));
+  const inputGuard = import(new URL('inputGuard.js?v=input-guard-1', import.meta.url));
+  const lang = () => document.documentElement?.lang || new URL(location.href).searchParams.get('lang') || 'en';
+  async function submissionError(message) {
+    if (!message || lang() === 'en') return message;
+    try {
+      const { dashboardText, contributionFieldLabels } = await import(new URL('assets/dashboard-copy.js', root));
+      const control = 'Remove unsupported control characters from the field:';
+      if (message.startsWith(control)) {
+        const field = message.slice(control.length).trim();
+        return dashboardText(lang(), control) + ' ' + dashboardText(lang(), contributionFieldLabels[field] || field);
+      }
+      const suffix = message.indexOf(' (');
+      const key = suffix < 0 ? message : message.slice(0, suffix);
+      return dashboardText(lang(), key) + message.slice(key.length);
+    } catch { return message; }
+  }
   const words = () => translations[lang()] || translations.en;
   const dbName = 'scriptahub-agent-uploads';
   function database() {
@@ -45,7 +50,7 @@
       });
     } finally { db.close(); }
   }
-  const root = new URL('../', document.currentScript.src);
+  const root = new URL('../', import.meta.url);
   async function loadDraftFiles(key, expectedNames) {
     const files=await retrieve(key);
     if(!Array.isArray(files)||files.length!==expectedNames.length||files.some((file,index)=>file.name!==expectedNames[index])) throw new Error('The draft documents are no longer available. Select them again before submitting.');
@@ -109,7 +114,7 @@
       if (received.duplicateOf) {
         status.textContent = (await policy).duplicateContributionMessage(lang());
       } else if (received.state === 'waiting_for_input_guard') {
-        status.textContent = lang() === 'ro' ? 'Cererea a fost trimisă și este în așteptare.' : 'Your request was submitted and is pending.';
+        status.textContent = words()[3];
       }
       if (received.duplicateOf || received.cycle || received.state === 'waiting_for_input_guard') {
         const link = document.createElement('a');
@@ -117,7 +122,7 @@
         const query = { lang: language, ...(metadata.kind === 'animation' && { tab: 'books', book: metadata.bookId, dialog: 'requests' }),
           ...(received.duplicateOf && received.bookId && { tab: 'books', book: received.bookId, dialog: 'requests' }) };
         link.href = new URL('account/dashboard.html?' + new URLSearchParams(query), root);
-        link.textContent = language === 'ro' ? 'Vezi starea cererii' : 'View request status';
+        link.textContent = words()[4];
         status.append(' · ',link);
       }
       button.dataset.submissionComplete = 'true';
@@ -129,8 +134,8 @@
         delete button.dataset.submissionId;
       }
       status.textContent = error.message === 'The points cost has changed. Review it before continuing.'
-        ? (lang() === 'ro' ? 'Costul în credite s-a schimbat. Verifică-l înainte să continui.' : 'The credit cost has changed. Review it before continuing.')
-        : error.message;
+        ? words()[5]
+        : await submissionError(error.message);
       button.disabled = false;
       return false;
     } finally { sending.delete(button);button.form?.updateContributionState?.(); }
@@ -147,7 +152,7 @@
     }
     return submitDirect(metadata,files,status,button,draft.coverImage,Boolean(draft.kind));
   }
-  globalThis.ScriptaContributionBridge = {bindFormValidity,loadDraftFiles,deleteDraftFiles:remove,submitContribution,submitDirect,
+  globalThis.ScriptaContributionBridge = {submissionError,bindFormValidity,loadDraftFiles,deleteDraftFiles:remove,submitContribution,submitDirect,
     newSubmissionId:async()=>(await policy).newSubmissionId(),
     agreementVersion:async()=>(await policy).contributionAgreementVersion,
     note:language=>(translations[language]||translations.en)[2]};
@@ -168,7 +173,7 @@
       notice.className = 'workflow-account';
       const link = document.createElement('a');
       link.href = `/auth/login?returnTo=${encodeURIComponent(location.pathname + location.search)}`;
-      link.textContent = lang() === 'ro' ? 'Autentifică-te pentru a trimite o sugestie' : 'Sign in to send a suggestion';
+      link.textContent = words()[6];
       notice.append(link);
       form.prepend(notice);
     }

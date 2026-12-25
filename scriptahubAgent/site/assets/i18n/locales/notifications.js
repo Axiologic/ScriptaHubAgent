@@ -1,0 +1,1 @@
+export const closeLabels = {en:'Dismiss notification',ro:'Închide notificarea',fr:'Fermer la notification',de:'Benachrichtigung schließen',es:'Cerrar notificación',pt:'Fechar notificação',it:'Chiudi notifica',pl:'Zamknij powiadomienie'};

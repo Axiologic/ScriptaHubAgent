@@ -1,3 +1,4 @@
+import { assessManuscript, isManuscriptReview } from './manuscript-assessment.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import fs from 'node:fs/promises';
@@ -54,13 +55,17 @@ export function assessSubmission(result, record) {
   if (state === 'unavailable') return { state: 'operational_hold', holdReason: 'unavailable' };
   if (state === 'pending') return findings === undefined || (Array.isArray(findings) && !findings.length) ? { state } : invalid();
   if (!Array.isArray(findings)) return invalid();
-  if (state === 'passed') return findings.length ? invalid() : { state, findings: [] };
-  if (!findings.length || !['review', 'rejected'].includes(state)) return invalid();
+  if (state === 'passed' && findings.length) return invalid();
+  if (state !== 'passed' && (!findings.length || !['review', 'rejected'].includes(state))) return invalid();
+  if (state === 'passed' && record.metadata.kind !== 'manuscript') return { state, findings: [] };
   const fields = submissionFields(record.metadata);
   const sources = scanSources(record);
   const verified = findings.map(item => findingForSource(item, fields, sources));
   if (verified.some(item => !item) || (state === 'rejected') !== verified.some(item => item.state === 'rejected')) return invalid();
-  return { state: verified.every(item => editorialReasons.has(item.reason)) ? 'review' : 'rejected', findings: verified };
+  if (verified.some(item => !editorialReasons.has(item.reason))) return { state: 'rejected', findings: verified };
+  const combined = assessManuscript(record, result.documentMetrics, verified);
+  if (!combined) return invalid();
+  return { state: combined.some(item => item.state === 'rejected') ? 'rejected' : combined.length ? 'review' : 'passed', findings: combined };
 }
 
 function decisionDigest(record, decision) {
@@ -88,7 +93,8 @@ function currentBinding(decision) {
 export function validReview(record, decision) {
   return decision?.state === 'review' && currentBinding(decision) && decision.recordProof === record.proof && typeof decision.generation === 'string'
     && Array.isArray(decision.findings) && decision.findings.length > 0
-    && decision.findings.every(item => item?.state === 'review' && editorialReasons.has(item.reason))
+    && decision.findings.every(item => item?.state === 'review' && (editorialReasons.has(item.reason)
+      || isManuscriptReview(record, item)))
     && decision.reviewId === decisionDigest(record, decision);
 }
 

@@ -462,7 +462,7 @@ async function reviewItem(directory, control, decision) {
   const findings = findingSummaries(decision.findings).map((finding, findingsIndex) => {
     const { field, index, page } = finding;
     const score = decision.findings[findingsIndex].score;
-    const label = Number.isFinite(score) && score >= 0 && score <= 1 ? ' · MiniLM score ' + score.toFixed(3) : '';
+    const label = Number.isFinite(score) && score >= 0 && score <= 1 ? ' · Classification score ' + score.toFixed(3) : '';
     return { field, index, page, message: findingMessage(finding) + label };
   });
   return { submissionId: control.id, createdAt: control.createdAt, kind: control.metadata.kind, state: decision.state, findings };

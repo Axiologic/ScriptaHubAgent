@@ -1,3 +1,4 @@
+import { duplicateMessages } from './i18n/locales/submission-policy.js';
 // Shared by the browser forms and the server. MB denotes decimal bytes.
 export const contributionAgreementVersion = '2026-12-09';
 export const contributionLicence = 'CC0-1.0';
@@ -8,16 +9,6 @@ export function isPendingBookRequest(item) {
 
 export const documentExtensions = Object.freeze(['.pdf', '.docx']);
 export const documentFormatMessage = 'Only PDF and DOCX manuscripts are accepted';
-const duplicateMessages = {
-  en: 'You already submitted an identical request.',
-  ro: 'Ai trimis deja o cerere identică.',
-  fr: 'Vous avez déjà envoyé une demande identique.',
-  de: 'Du hast bereits eine identische Anfrage eingereicht.',
-  es: 'Ya enviaste una solicitud idéntica.',
-  pt: 'Já enviaste um pedido idêntico.',
-  it: 'Hai già inviato una richiesta identica.',
-  pl: 'Takie samo zgłoszenie zostało już wysłane.',
-};
 export const duplicateContributionMessage = language => duplicateMessages[language] || duplicateMessages.en;
 
 export const uploadLimits = Object.freeze({ count: 8, fileBytes: 50_000_000, totalBytes: 100_000_000 });

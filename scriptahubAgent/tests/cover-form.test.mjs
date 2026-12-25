@@ -1,10 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs/promises';
+import { browserSource } from './browser-source.mjs';
 import vm from 'node:vm';
 
 async function formApi() {
-  const source = await fs.readFile(new URL('../site/assets/workflow.js', import.meta.url), 'utf8');
   const context = vm.createContext({
     URL, URLSearchParams,
     ScriptaSiteLanguages: [],
@@ -14,6 +13,7 @@ async function formApi() {
       constructor(entries) { super(); for (const [name,value] of entries) this.append(name,value); }
     },
   });
+  const source = await browserSource('workflow.js', context);
   vm.runInContext(source.replace('  const initialize = () => {',
     '  globalThis.formApi = {bookCover, creationData, bookInstructions, instructionLabels, coverCopy}; return;\n  const initialize = () => {'), context);
   return context.formApi;

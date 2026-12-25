@@ -436,7 +436,7 @@ class AudioBus{
   }
   const choice=scene.music===null?null:scene.music||this.owner.film.soundtrack;
   let music=null;
-  if(choice?.assetId)try{music={...choice,buffer:await this.decode(choice.assetId)};}catch(e){this.owner.notice('Music cannot play: '+e.message);}
+  if(choice?.assetId)try{music={...choice,buffer:await this.decode(choice.assetId)};}catch(e){this.owner.notice('Music cannot play.');}
   return {clips,music};
  }
  schedule(prepared,localMs,globalMs,when,rate){
@@ -459,7 +459,7 @@ class AudioBus{
 class SHFPlayer extends HTMLElement{
  constructor(){super();this.attachShadow({mode:'open'});this.film=null;this.time=0;this.rate=1;this.playing=false;this.state='empty';this.theme=themes[saved('shf-theme','color')]?saved('shf-theme','color'):'color';this.palette=null;this.volume=C.clamp(Number(saved('shf-volume','.58'))||0,0,1);this.muted=saved('shf-muted','false')==='true';this.musicVolume=C.clamp(Number(saved('shf-music-volume','.5'))||0,0,1);this.musicEnabled=saved('shf-music-enabled','false')==='true';this.captions=saved('shf-captions','true')!=='false';this.reduced=!!root.matchMedia?.('(prefers-reduced-motion: reduce)').matches;this.sceneIndex=-1;this.token=0;this.frame=0;this.audio=new AudioBus(this);this.lastInteraction=performance.now();
  this.shadowRoot.innerHTML=`<style>${css}</style><div class="shell" id="shell"><div class="stage" id="stage"><div class="art" id="art"></div><div class="heading"><strong id="sceneTitle">SHF</strong><span class="count" id="count"></span></div><span class="muted-label" id="audioLabel"></span>${btn('centerPlay','play','Play film')}<div class="captionbox" id="captionbox"><span class="caption" id="caption"></span></div><div class="notice" id="notice" role="status"></div><div class="transport" id="transport"><input id="seek" class="progress" type="range" min="0" max="1" value="0" step="1" aria-label="Film position"><div class="controls">${btn('play','play','Play / pause (Space)')}${btn('prev','prev','Previous scene')}${btn('next','next','Next scene')}${btn('mute','volume','Mute (M)')}<input id="volume" class="volume" type="range" min="0" max="1" step="0.01" value="0.58" aria-label="Volume"><span id="clock" class="clock">0:00 / 0:00</span><span class="spacer"></span><div class="theme-controls" role="group" aria-label="Visual theme"><button type="button" data-player-theme="color" aria-label="Color theme" title="Color theme" aria-pressed="true"><span></span></button><button type="button" data-player-theme="paper" aria-label="Light theme" title="Light theme" aria-pressed="false"><span></span></button><button type="button" data-player-theme="night" aria-label="Dark theme" title="Dark theme" aria-pressed="false"><span></span></button></div>${btn('cc','captions','Captions (C)')}${btn('music','music','Background music')}${btn('transcriptBtn','text','Transcript')}${btn('chaptersBtn','chapters','Scenes')}${btn('settingsBtn','settings','Settings')}${btn('full','full','Fullscreen (F)')}</div></div></div><section id="drawer" class="drawer" hidden><div class="drawerheader"><h3 id="drawerTitle"></h3>${btn('closeDrawer','close','Close panel')}</div><div id="transcript" class="panel" hidden></div><div id="chapters" class="chaptergrid panel" hidden></div><div id="settings" class="panel" hidden><div class="settingsgrid"><label><span class="settings-label">Subtitle size <output id="captionScaleValue">100%</output></span><input id="captionScale" type="range" min="75" max="150" step="5" value="100"></label><label><span class="settings-label">Music level <output id="musicVolumeValue">50%</output></span><input id="musicVolume" type="range" min="0" max="1" step="0.01" value="0.5"></label></div><p class="hint">Music ducks automatically under narration. Muting changes volume while speech and animation stay synchronized.</p></div></section></div>`;
- this.$=id=>this.shadowRoot.getElementById(id);this.$('centerPlay').className='centerplay';this.$('volume').value=String(this.volume);this.$('musicVolume').value=String(this.musicVolume);this.$('musicVolumeValue').textContent=Math.round(this.musicVolume*100)+'%';this.$('cc').setAttribute('aria-pressed',String(this.captions));this.$('captionbox').hidden=!this.captions;this.$('music').setAttribute('aria-pressed',String(this.musicEnabled));this.setAttribute('data-theme',this.theme);this.shadowRoot.querySelectorAll('[data-player-theme]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.playerTheme===this.theme)));this.setCaptionScale(this.readCaptionScale(),false);
+ this.$=id=>this.shadowRoot.getElementById(id);this.$('centerPlay').className='centerplay';this.$('volume').value=String(this.volume);this.$('musicVolume').value=String(this.musicVolume);this.$('musicVolumeValue').textContent=Math.round(this.musicVolume*100)+'%';this.$('cc').setAttribute('aria-pressed',String(this.captions));this.$('captionbox').hidden=!this.captions;this.$('music').setAttribute('aria-pressed',String(this.musicEnabled));this.shadowRoot.querySelectorAll('[data-player-theme]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.playerTheme===this.theme)));this.setCaptionScale(this.readCaptionScale(),false);
  const bind=(id,fn)=>this.$(id).addEventListener('click',fn);
  bind('play',()=>this.toggle());bind('centerPlay',()=>this.toggle());bind('prev',()=>this.jump(Math.max(0,this.sceneIndex-1)));bind('next',()=>this.jump(this.sceneIndex+1));bind('mute',()=>this.setMuted(!this.muted));bind('cc',()=>this.setCaptions(!this.captions));bind('music',()=>this.setMusic(!this.musicEnabled));bind('full',()=>this.fullscreen());
  for(const [id,panel,title] of [['transcriptBtn','transcript','Transcript'],['chaptersBtn','chapters','Scenes'],['settingsBtn','settings','Settings']])bind(id,()=>this.openPanel(panel,title));bind('closeDrawer',()=>this.closePanel());
@@ -470,7 +470,26 @@ class SHFPlayer extends HTMLElement{
  this.onVisibility=()=>{if(document.hidden&&this.playing)this.pause();};
  this.onOutsidePointer=e=>{if(!e.composedPath().includes(this)){this.controlsHovered=false;this.keyboardControls=false;this.lastInteraction=0;if(this.playing)this.$('shell').classList.add('idle');}};this.onDocumentPointerMove=e=>{if(e.pointerType==='touch')return;const r=this.$('transport').getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom){this.controlsHovered=false;this.keyboardControls=false;}};
  }
- connectedCallback(){if(!this.hasAttribute('tabindex'))this.tabIndex=0;document.addEventListener('visibilitychange',this.onVisibility);document.addEventListener('pointerdown',this.onOutsidePointer,true);document.addEventListener('pointermove',this.onDocumentPointerMove,true);}
+ static translate = key => key;
+ localize(){
+  const t = SHFPlayer.translate;
+  if (!this.labels) {
+   this.labels = [...this.shadowRoot.querySelectorAll('[aria-label]')].map(node => [node,node.getAttribute('aria-label'),node.getAttribute('title')]);
+  }
+  for(const [node,label,title] of this.labels){
+   node.setAttribute('aria-label',t(label));
+   if(title)node.title=t(title);
+  }
+  const settings=this.$('settings');
+  settings.querySelectorAll('.settings-label').forEach((label,i)=>{label.firstChild.data=t(i?'Music level':'Subtitle size')+' ';});
+  const hint=settings.querySelector('.hint');
+  this.hintKey ??= hint.textContent;
+  hint.textContent=t(this.hintKey);
+  if(this.panelTitle)this.$('drawerTitle').textContent=t(this.panelTitle);
+  if(this.noticeKey)this.notice(this.noticeKey);
+  this.buttons();
+ }
+ connectedCallback(){this.setAttribute('data-theme',this.theme);this.localize();if(!this.hasAttribute('tabindex'))this.tabIndex=0;document.addEventListener('visibilitychange',this.onVisibility);document.addEventListener('pointerdown',this.onOutsidePointer,true);document.addEventListener('pointermove',this.onDocumentPointerMove,true);}
  disconnectedCallback(){this.pause();this.audio.destroy().catch(()=>{});document.removeEventListener('visibilitychange',this.onVisibility);document.removeEventListener('pointerdown',this.onOutsidePointer,true);document.removeEventListener('pointermove',this.onDocumentPointerMove,true);}
  get durationMs(){return this.film?.scenes.reduce((t,s)=>t+s.durationMs,0)||0;}
  get currentTimeMs(){
@@ -480,7 +499,7 @@ class SHFPlayer extends HTMLElement{
  }
  snapshot(){return {filmId:this.film?.id,sceneId:this.film?.scenes[this.sceneIndex]?.id,timeMs:Math.round(this.currentTimeMs),state:this.state,rate:this.rate,volume:this.volume,muted:this.muted,theme:this.theme};}
  emit(name,detail=this.snapshot()){this.dispatchEvent(new CustomEvent(name,{detail,bubbles:true,composed:true}));}
- notice(message){this.$('notice').textContent=message||'';}
+ notice(message){this.noticeKey=message;this.$('notice').textContent=SHFPlayer.translate(message||'');}
  wake(){this.lastInteraction=performance.now();this.$('shell').classList.remove('idle');}
  async setFilm(film){
   await root.SHFPresentationFonts?.ready();
@@ -513,7 +532,7 @@ class SHFPlayer extends HTMLElement{
    this.anchorNow=needsAudio?this.audio.ctx.currentTime+(continuation?0:.025):performance.now()/1000;
    if(needsAudio)this.audio.schedule(prepared,loc.localMs,this.time,this.anchorNow,this.rate);else this.audio.stop();
    this.playing=true;this.state='playing';this.buttons();if(!continuation)this.emit('shf-play');this.tick();const next=film.scenes[loc.index+1];if(next&&this.audio.ctx){const promise=this.audio.prepare(next);promise.catch(()=>{});this.nextAudio={film,scene:next,promise};}else this.nextAudio=null;
-  }catch(e){if(token!==this.token)return;this.playing=false;this.state='error';this.audio.stop();this.buttons();this.notice(e.message+' Playback stopped because the required narration could not play.');this.emit('shf-error',{message:e.message});}
+  }catch(e){if(token!==this.token)return;this.playing=false;this.state='error';this.audio.stop();this.buttons();this.notice('Playback stopped because the required narration could not play.');this.emit('shf-error',{message:e.message});}
  }
  pause(){
   this.token++;if(this.playing)this.time=this.currentTimeMs;this.playing=false;cancelAnimationFrame(this.frame);this.frame=0;this.audio.stop();this.state=this.film?(this.time>=this.durationMs?'ended':'paused'):'empty';this.buttons();if(this.film)this.render(this.time);this.emit('shf-pause');
@@ -533,8 +552,8 @@ class SHFPlayer extends HTMLElement{
  setTheme(name){if(!themes[name])throw new Error('Unknown theme.');this.theme=name;save('shf-theme',name);this.palette=null;this.setAttribute('data-theme',name);this.shadowRoot.querySelectorAll('[data-player-theme]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.playerTheme===name)));this.sceneIndex=-1;if(this.film)this.render(this.currentTimeMs);}
  setPalette(patch){const colors={...themes[this.theme],...patch};for(const v of Object.values(colors))if(typeof v!=='string'||!/^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(v))throw new Error('Palette colors must be hex.');this.palette=colors;this.sceneIndex=-1;if(this.film)this.render(this.currentTimeMs);}
  setReducedMotion(on){this.reduced=!!on;if(this.film)this.render(this.currentTimeMs);}
- buttons(){if(!this.$)return;this.$('play').innerHTML=icon(this.playing?'pause':this.state==='ended'?'replay':'play');this.$('play').setAttribute('aria-label',this.playing?'Pause':'Play');this.$('centerPlay').hidden=this.playing;this.$('centerPlay').innerHTML=icon(this.state==='ended'?'replay':'play');this.$('mute').innerHTML=icon(this.muted||this.volume===0?'mute':'volume');this.$('mute').setAttribute('aria-pressed',String(this.muted));this.$('audioLabel').textContent=this.muted?'MUTE':this.state==='loading'?'Preparing audio…':'';this.$('shell').classList.toggle('playing',this.playing);if(!this.playing)this.$('shell').classList.remove('idle');}
- openPanel(name,title){if(!this.$(name).hidden){this.closePanel();return;}this.$('drawer').hidden=false;this.$('drawerTitle').textContent=title;for(const id of ['transcript','chapters','settings'])this.$(id).hidden=id!==name;for(const id of ['transcript','chapters','settings'])this.$(id+'Btn').setAttribute('aria-expanded',String(id===name));this.wake();}
+ buttons(){if(!this.$)return;this.$('play').innerHTML=icon(this.playing?'pause':this.state==='ended'?'replay':'play');this.$('play').setAttribute('aria-label',SHFPlayer.translate(this.playing?'Pause':'Play'));this.$('centerPlay').hidden=this.playing;this.$('centerPlay').innerHTML=icon(this.state==='ended'?'replay':'play');this.$('mute').innerHTML=icon(this.muted||this.volume===0?'mute':'volume');this.$('mute').setAttribute('aria-pressed',String(this.muted));this.$('audioLabel').textContent=SHFPlayer.translate(this.muted?'Muted':this.state==='loading'?'Preparing audio…':'');this.$('shell').classList.toggle('playing',this.playing);if(!this.playing)this.$('shell').classList.remove('idle');}
+ openPanel(name,title){if(!this.$(name).hidden){this.closePanel();return;}this.$('drawer').hidden=false;this.panelTitle=title;this.$('drawerTitle').textContent=SHFPlayer.translate(title);for(const id of ['transcript','chapters','settings'])this.$(id).hidden=id!==name;for(const id of ['transcript','chapters','settings'])this.$(id+'Btn').setAttribute('aria-expanded',String(id===name));this.wake();}
  closePanel(){this.$('drawer').hidden=true;for(const id of ['transcript','chapters','settings']){this.$(id).hidden=true;this.$(id+'Btn').setAttribute('aria-expanded','false');}}
  tick(){
   if(!this.playing)return;const t=this.currentTimeMs;
